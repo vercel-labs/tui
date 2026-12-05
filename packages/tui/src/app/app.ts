@@ -345,14 +345,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.redraw()
   }
 
-  /** Presses one key by its shortcut: `"down"`, `"enter"`, `"ctrl+k"`, `"x"`. */
+  /** Presses one key by its shortcut: `"down"`, `"enter"`, `"ctrl+k"`, `"x"`, `"space"`. */
   function press(shortcut: string) {
     const parts = shortcut.split("+")
     const name = parts[parts.length - 1]
-    const single = name.length === 1
+    const single = name.length === 1 || name === "space"
     return key({
       name: single ? "char" : (name as Key["name"]),
-      text: single ? name : "",
+      text: single ? (name === "space" ? " " : name) : "",
       base: single ? (name === " " ? "space" : name.toLowerCase()) : name,
       event: "press",
       ctrl: parts.includes("ctrl"),
@@ -695,7 +695,7 @@ function createTestApp(
     frame: loop.frame,
     /** Sends what the terminal would: `"\r"`, `"\x1b[B"`, a bracketed paste. */
     input,
-    /** Presses one key by its shortcut: `"down"`, `"enter"`, `"ctrl+k"`, `"x"`. */
+    /** Presses one key by its shortcut: `"down"`, `"enter"`, `"ctrl+k"`, `"x"`, `"space"`. */
     press(shortcut: string) {
       loop.press(shortcut)
       settle()

@@ -38,6 +38,21 @@ test("a test app clicks what it finds on the screen, and turns the wheel", () =>
   assert.equal(app.find("line 1")?.x, 12)
 })
 
+test("press space sends the key a terminal sends for space", () => {
+  const seen: { name: string; text: string; base: string }[] = []
+  const app = createTestApp({
+    view: () => {},
+    keys: (item) => {
+      seen.push({ name: item.name, text: item.text, base: item.base })
+      return true
+    },
+  })
+  app.press("space")
+  app.input(" ")
+  assert.deepEqual(seen[0], { name: "char", text: " ", base: "space" })
+  assert.deepEqual(seen[1], seen[0])
+})
+
 test("find counts wide characters as the two cells they take", () => {
   const app = createTestApp({
     columns: 20,
