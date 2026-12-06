@@ -35,6 +35,6 @@ $ fx mcp add files -- files mcp
 
 Its two tools drive the app that's running: `snapshot` lists every component that's drawn, with its state, its items, and the actions it takes, along with the screen as text; `act` runs steps through those actions or through keys, like `{ "ref": "Search", "action": "type", "args": ["read"] }`, and returns the changes and a new snapshot. When the app isn't running, a call says to start it. The app only listens on a socket in a directory only you can open.
 
-Every change an agent makes reports the source `"agent"` to the component's change callback, and `allow` decides each step before it runs. A component drawn with `agent: "secret"` reads its values as `"[redacted]"`, and one with `agent: "hidden"` isn't listed.
+Every change an agent makes reports the source `"agent"` to the component's change callback, and `allow` decides each step before it runs. A component drawn with `agent: "secret"` reads its values as `"[redacted]"`, and one with `agent: "hidden"` isn't listed. In the snapshot's screen text, the cells a secret component covers read as `#`, and the cells a hidden one covers are blank, so neither shows the text it draws there. The app's own screen is unchanged.
 
 `tui/agent` has the same `snapshot` and `act` for code of your own: `createAgent(app)` takes what `runApp` or `createTestApp` returns, and `agentTools` describes the two as tools for a model. Only an app that imports `tui/agent` carries its code.

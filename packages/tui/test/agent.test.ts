@@ -104,6 +104,31 @@ test("a secret component's values read redacted", () => {
   assert.deepEqual(result.changes, [{ ref: "token", key: "value", value: "[redacted]" }])
 })
 
+test("a snapshot masks secret text and blanks hidden text, while the screen keeps it", () => {
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame: Frame) => {
+      Input.Root(frame, { id: "public", defaultValue: "public" }, (root) =>
+        Input.Field(root, { x: 0, y: 0, columns: 20, rows: 1 }),
+      )
+      Input.Root(frame, { id: "secret", agent: "secret", defaultValue: "s3cret" }, (root) =>
+        Input.Field(root, { x: 0, y: 1, columns: 8, rows: 1 }),
+      )
+      Input.Root(frame, { id: "hidden", agent: "hidden", defaultValue: "gone" }, (root) =>
+        Input.Field(root, { x: 0, y: 2, columns: 6, rows: 1 }),
+      )
+    },
+  })
+  const { screen } = createAgent(app).snapshot()
+  assert.equal(screen[0], "public")
+  assert.equal(screen[1], "########")
+  assert.equal(screen[2], "")
+  assert.equal(JSON.stringify(screen).includes("s3cret"), false)
+  assert.equal(JSON.stringify(screen).includes("gone"), false)
+  assert.deepEqual(app.screen().slice(0, 3), ["public", "s3cret", "gone"])
+})
+
 test("act runs steps through actions and keys, and its changes report the agent", () => {
   const { app, state, sources } = setup()
   const result = createAgent(app).act({

@@ -91,6 +91,8 @@ interface Frame {
   trapDepth: number
   /** @internal The components drawn this frame that agents can see. */
   agents: AgentEntry[]
+  /** @internal Where parts marked secret or hidden were drawn, for agent screens. */
+  privateParts: { rect: Rect; privacy: "secret" | "hidden" }[]
   /** @internal The keys of each open dialog, outermost first. */
   traps: ((key: Key) => boolean)[]
   /** @internal */
@@ -132,6 +134,7 @@ function createFrame(
     trapDepth: 0,
     traps: [],
     agents: [],
+    privateParts: [],
     redraw,
   }
 }

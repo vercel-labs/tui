@@ -402,6 +402,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (options.present && !options.present(current)) {
         return
       }
+      const privacy = parent.props.agent
+      if (privacy === "secret" || privacy === "hidden") {
+        frame.privateParts.push({ rect, privacy })
+      }
       if (options.style) {
         current.style = frame.styles.style(options.style(current))
       }
