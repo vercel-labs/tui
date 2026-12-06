@@ -3,6 +3,7 @@ import {
   type AgentChange,
   type AgentEntry,
   type AgentValue,
+  REDACTED,
   runAsAgent,
 } from "../primitive/primitive.ts"
 
@@ -86,7 +87,6 @@ interface AgentResult {
   snapshot: AgentSnapshot
 }
 
-const REDACTED = "[redacted]"
 const BUILT_IN = ["focus", "press", "type"]
 
 function redact(state: Record<string, AgentValue>) {

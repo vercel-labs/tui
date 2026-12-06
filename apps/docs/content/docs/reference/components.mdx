@@ -90,14 +90,20 @@ Parts: `Root`, `Content`, `Item`. `Content` takes the focus and draws the visibl
 
 One line of text, edited the way a shell edits.
 
-| Prop                            | Description                                                                  |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| `value`, `defaultValue`         | The text.                                                                    |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                     |
-| `placeholder`                   | Drawn dimmed while the input is empty.                                       |
-| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits. |
+| Prop                            | Description                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `value`, `defaultValue`         | The text.                                                                                  |
+| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                   |
+| `placeholder`                   | Drawn dimmed while the input is empty.                                                     |
+| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits.               |
+| `disabled`, `readOnly`          | Whether it takes no keys and Tab skips it. A disabled input is drawn dimmed.               |
+| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`. |
+| `description`                   | Drawn by `Message` while the input has no error.                                           |
+| `required`                      | Whether an empty value is invalid in a `Form`.                                             |
+| `maxLength`                     | The most characters it takes. Later ones are dropped.                                      |
+| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                 |
 
-Parts: `Root`, `Field`. `Field` takes the focus and sets `frame.cursor` while focused. `root.api.setValue(value)` replaces the text and `root.api.clear()` empties it.
+Parts: `Root`, `Field`, `Message`. `Field` takes the focus and sets `frame.cursor` while focused; `Message` takes a rect one row high. `root.api.setValue(value)` replaces the text and `root.api.clear()` empties it.
 
 ## Textarea
 
@@ -110,8 +116,47 @@ Text with a cursor, wrapped to its width.
 | `placeholder`                   | Drawn dimmed while the textarea is empty.                                                                         |
 | `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits. Without it, Enter starts a new line. |
 | `submitShortcut`                | `"enter"`, with Shift+Enter for a new line, or `"mod+enter"`, with Enter for a new line. `"enter"` unless set.    |
+| `disabled`, `readOnly`          | Whether it takes no keys and Tab skips it. A disabled textarea is drawn dimmed.                                   |
+| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`.                        |
+| `description`                   | Drawn by `Message` while the textarea has no error.                                                               |
+| `required`                      | Whether an empty value is invalid in a `Form`.                                                                    |
+| `maxLength`                     | The most characters it takes. Later ones are dropped.                                                             |
+| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                                        |
 
-Parts: `Root`, `Field`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `root.api.clear()` empties the text.
+Parts: `Root`, `Field`, `Message`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `Message` takes a rect one row high. `root.api.clear()` empties the text.
+
+## Form
+
+A set of labeled fields that submits once, validates on submit, and shows each error under its field.
+
+| Prop                              | Description                                                      |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `fields`                          | `FormField[]`, in Tab and value order.                           |
+| `values`, `defaultValues`         | The values by field name.                                        |
+| `onValuesChange(values, details)` | Reasons: `input-change` or `imperative`.                         |
+| `onSubmit(values, key)`           | Called with every value, in field order, when the form is valid. |
+| `onCancel(key)`                   | Escape, while it is given.                                       |
+
+Parts: `Root`, `Content`. `Content` draws each field's label, field, description, and error. Enter submits from a text field, Ctrl+Enter from a textarea, and Escape calls `onCancel`. An invalid submit marks every field that failed, draws its error under it, and focuses the first invalid field. A field's error clears on the next change that makes it valid. `root.api.values()`, `root.api.value(name)`, `root.api.error(name)`, `root.api.errors()`, `root.api.setValue(name, value)`, `root.api.submit()`, and `root.api.cancel(key)` read and change it. Disabled and read-only fields keep their values but are skipped by Tab. A field's focus id is `<form id>:<field name>/field`.
+
+The form's `agent` setting applies to every field it draws: `"secret"` redacts each field's value in agent snapshots and change events, and `"hidden"` leaves the fields and their changes out. A field's own `agent` setting is at least as strict, never less.
+
+Each field is a `FormField`:
+
+| Field                     | Description                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | The key in `values` and `onSubmit`.                                                                                    |
+| `label`                   | Drawn above the field.                                                                                                 |
+| `type`                    | `"text"` or `"textarea"`.                                                                                              |
+| `defaultValue`            | Its text before anyone edits it.                                                                                       |
+| `placeholder`             | Drawn dimmed while it is empty.                                                                                        |
+| `description`             | Drawn under the field while it has no error.                                                                           |
+| `required`                | Whether an empty value is invalid.                                                                                     |
+| `readOnly`, `disabled`    | Skip it in Tab. A disabled field is drawn dimmed.                                                                      |
+| `maxLength`               | The most characters it takes.                                                                                          |
+| `rows`                    | How many rows a textarea takes. 3 unless set.                                                                          |
+| `agent`                   | `"secret"` redacts the field's value, `"hidden"` leaves the field out. The stricter of it and the form's setting wins. |
+| `validate(value, values)` | An error message, or null. Called at submit, and after a change while the field has an error.                          |
 
 ## Dialog
 

@@ -30,6 +30,20 @@ interface TextareaProps extends RootProps {
    * for a new line. `"enter"` unless set.
    */
   submitShortcut?: "enter" | "mod+enter"
+  /** Whether it takes no keys and Tab skips it. Its text is drawn dimmed. */
+  disabled?: boolean
+  /** Whether it takes no keys and Tab skips it. Its text is drawn as usual. */
+  readOnly?: boolean
+  /** Why it's invalid, drawn by `Message`. The text is drawn in the theme's `destructive` style. */
+  error?: string
+  /** Drawn by `Message` under the field while it has no error. */
+  description?: string
+  /** Whether an empty value is invalid in a `Form`. */
+  required?: boolean
+  /** The most characters it takes. Later ones are dropped. */
+  maxLength?: number
+  /** Keys it doesn't take itself, after editing. True when it took one. */
+  onKey?: (key: Key) => boolean
 }
 
 /** One row as it's drawn: `value` from `start` to `end`, without its line break. */
@@ -140,10 +154,31 @@ const Textarea = definePrimitive({
   api: (context, state) => {
     const editing = createTextEditing()
 
+    function locked() {
+      const props = context.props()
+      return props.disabled === true || props.readOnly === true
+    }
+
     function change(value: string, cursor: number, reason: TextEditReason, key: Key) {
       const before = state.value.get()
-      if (value === before || reason === "cursor" || state.value.set(value, reason, key)) {
-        state.cursor = cursor
+      const max = context.props().maxLength
+      let edited = value
+      let at = Math.min(cursor, value.length)
+      if (max !== undefined && value.length > max && value.length > before.length) {
+        // Only the inserted text gives way: existing text is never dropped.
+        const added = value.length - before.length
+        const room = max - before.length
+        const start = cursor - added
+        if (room <= 0 || start < 0) {
+          return true
+        }
+        const keep = Math.min(added, room)
+        edited =
+          value.slice(0, start) + value.slice(start, start + keep) + value.slice(start + added)
+        at = start + keep
+      }
+      if (edited === before || reason === "cursor" || state.value.set(edited, reason, key)) {
+        state.cursor = at
         context.redraw()
       }
       return true
@@ -165,6 +200,9 @@ const Textarea = definePrimitive({
     }
 
     function edit(key: Key) {
+      if (locked()) {
+        return false
+      }
       const value = state.value.get()
       const cursor = Math.max(0, Math.min(value.length, state.cursor))
       const plain = !key.ctrl && !key.alt && !key.shift
@@ -247,13 +285,18 @@ const Textarea = definePrimitive({
     return {
       /** Replaces the text and puts the cursor at its end. */
       setValue: (value: string) => {
-        if (state.value.set(value, "imperative", null)) {
-          state.cursor = value.length
+        if (locked()) {
+          return
+        }
+        const max = context.props().maxLength
+        const next = max !== undefined && value.length > max ? value.slice(0, max) : value
+        if (state.value.set(next, "imperative", null)) {
+          state.cursor = next.length
         }
       },
       /** Empties the text. False when it was already empty or the change was canceled. */
       clear: () => {
-        if (state.value.get() === "") {
+        if (locked() || state.value.get() === "") {
           return false
         }
         if (state.value.set("", "clear-press", null)) {
@@ -290,11 +333,16 @@ const Textarea = definePrimitive({
   }),
   slots: (slot, Root) => {
     const Field = slot("field", {
-      focusable: true,
-      keys: (key, field) => field.api.edit(key),
+      focusable: (field) => field.props.disabled !== true && field.props.readOnly !== true,
+      keys: (key, field) => field.api.edit(key) || (field.props.onKey?.(key) ?? false),
       mouse: (key, field) => {
         const mouse = key.mouse
-        if (mouse?.action !== "press" || mouse.button !== "left") {
+        if (
+          mouse?.action !== "press" ||
+          mouse.button !== "left" ||
+          field.props.disabled ||
+          field.props.readOnly
+        ) {
           return false
         }
         const value = field.state.value.get()
@@ -321,9 +369,15 @@ const Textarea = definePrimitive({
         const at = rowOf(rows, cursor)
         const offset = scrollIntoView(field.state.offset, at, field.rect.rows, rows.length)
         field.state.offset = offset
+        const theme = field.frame.theme
+        const style = field.props.disabled
+          ? theme.muted
+          : field.props.error
+            ? theme.destructive
+            : field.style
         for (let row = 0; row < field.rect.rows && offset + row < rows.length; row++) {
           const { start, end } = rows[offset + row]
-          text(field.frame, x, y + row, value.slice(start, end), field.style, field.rect)
+          text(field.frame, x, y + row, value.slice(start, end), style, field.rect)
         }
         if (field.focused && at >= offset && at < offset + field.rect.rows) {
           const column = Math.min(
@@ -334,7 +388,18 @@ const Textarea = definePrimitive({
         }
       },
     })
-    return { Root, Field }
+    const Message = slot("message", {
+      draw: (message) => {
+        const { x, y } = message.rect
+        const theme = message.frame.theme
+        if (message.props.error) {
+          text(message.frame, x, y, message.props.error, theme.destructive, message.rect)
+        } else if (message.props.description) {
+          text(message.frame, x, y, message.props.description, theme.muted, message.rect)
+        }
+      },
+    })
+    return { Root, Field, Message }
   },
 })
 

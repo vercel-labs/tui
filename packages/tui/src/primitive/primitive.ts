@@ -132,8 +132,13 @@ interface Controllable<T> {
   set: (value: T, reason: string, key: Key | null) => boolean
 }
 
+/** @internal The text a secret value reads as to agents. */
+const REDACTED = "[redacted]"
+
 /**
- * The `value`, `defaultValue` and `onValueChange` contract, for one value of a component.
+ * The `value`, `defaultValue` and `onValueChange` contract, for one value of a component. A change
+ * reaches agents as `"[redacted]"` when the component's `agent` prop is `"secret"`, and not at all
+ * when it is `"hidden"`. `privacy` gives one value a stricter setting than the props say.
  * @experimental
  */
 function controllable<Props, T extends AgentValue>(
@@ -142,6 +147,7 @@ function controllable<Props, T extends AgentValue>(
   read: (props: Props) => T | undefined,
   initial: T,
   notify: (props: Props, value: T, details: ChangeDetails) => void,
+  privacy?: "secret" | "hidden" | (() => "secret" | "hidden" | undefined),
 ): Controllable<T> {
   let stored = initial
   function get() {
@@ -149,15 +155,25 @@ function controllable<Props, T extends AgentValue>(
     return given === undefined ? stored : given
   }
   function set(value: T, reason: string, key: Key | null) {
+    const props = context.props()
     const details = createChangeDetails(reason, key)
-    notify(context.props(), value, details)
+    notify(props, value, details)
     if (details.canceled) {
       return false
     }
     if (read(context.props()) === undefined) {
       stored = value
     }
-    agentChanges?.push({ ref: context.id, key: name, value })
+    const agent =
+      (typeof privacy === "function" ? privacy() : privacy) ??
+      (props as unknown as { agent?: "secret" | "hidden" }).agent
+    if (agent !== "hidden") {
+      agentChanges?.push({
+        ref: context.id,
+        key: name,
+        value: agent === "secret" ? REDACTED : value,
+      })
+    }
     context.redraw()
     return true
   }
@@ -192,8 +208,11 @@ interface Part<State, Api, Props> {
 
 /** @experimental */
 interface PartOptions<State, Api, Props> {
-  /** Takes keys while focused; Tab moves the focus between such parts. */
-  focusable?: boolean
+  /**
+   * Takes keys while focused; Tab moves the focus between such parts. A function is asked as the
+   * part is drawn: a disabled or read-only field can leave the order.
+   */
+  focusable?: boolean | ((part: Part<State, Api, Props>) => boolean)
   /** Its keys: while it's focused, or while it's an open dialog. True when it handled one. */
   keys?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** Its style. */
@@ -392,7 +411,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         api: parent.api,
         props: parent.props,
         style: 0,
-        focused: options.focusable === true && frame.focused === focusId,
+        focused: false,
         focusWithin: parent.focusWithin,
         value: item.value,
         label: item.label || item.value,
@@ -402,6 +421,11 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (options.present && !options.present(current)) {
         return
       }
+      const focusable =
+        typeof options.focusable === "function"
+          ? options.focusable(current)
+          : options.focusable === true
+      current.focused = focusable && frame.focused === focusId
       if (options.style) {
         current.style = frame.styles.style(options.style(current))
       }
@@ -417,7 +441,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const root = definition.keys
       const keys = (key: Key) =>
         (own ? own(key, current) : false) || (root ? root(key, current) : false)
-      if (options.focusable) {
+      if (focusable) {
         frame.focusables.push({ id: focusId, trapped, keys })
       }
       if (options.trap) {
@@ -428,7 +452,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (frame.mouse) {
         const press = item.value ? options.press : undefined
         const mouse = options.mouse
-        const region = options.focusable ? focusId : owner
+        const region = focusable ? focusId : owner
         if (region || press || mouse) {
           frame.regions.push({
             rect,
@@ -439,7 +463,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           })
         }
       }
-      if (options.focusable) {
+      if (focusable) {
         frame.owner = focusId
       }
       if (options.decorate) {
@@ -472,6 +496,7 @@ export {
   type Controllable,
   controllable,
   definePrimitive,
+  REDACTED,
   type Part,
   type PartFunction,
   type PartOptions,
