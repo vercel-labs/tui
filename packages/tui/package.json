@@ -17,6 +17,9 @@
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "tui": "./bin/tui.js"
+  },
   "exports": {
     ".": {
       "scriptc": "./scriptc/index.ts",
@@ -41,7 +44,9 @@
     }
   },
   "files": [
+    "bin",
     "dist",
+    "examples",
     "scriptc"
   ],
   "scriptc": {
@@ -50,7 +55,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/prepare-dist.mjs",
     "prepare": "npm run build",
-    "prepack": "npm run build",
+    "prepack": "npm run build && node ../../scripts/pack-examples.mjs",
     "prepublishOnly": "cp ../../README.md ../../LICENSE ."
   },
   "repository": {

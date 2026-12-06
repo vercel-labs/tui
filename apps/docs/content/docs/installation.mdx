@@ -1,10 +1,42 @@
 ---
 title: Installation
-description: Install tui and scriptc, then run the app with Node.js or build a native executable.
+description: Start a project with npx tui init, or install tui and scriptc in an existing project.
 type: guide
 ---
 
-tui has no runtime dependencies. It requires Node.js 24 or later.
+tui is a library you import. It has no runtime dependencies and requires Node.js 24 or later. The `tui` command scaffolds projects and runs the repository's examples; it does not run your app.
+
+## Start a project
+
+```console
+$ npx tui init my-app
+$ cd my-app
+$ npm install
+```
+
+`init` writes `app.ts` and `package.json` with `tui` and `scriptc` as dependencies. Run the app:
+
+```console
+$ npm run dev
+```
+
+To start from one of the examples, pass its name:
+
+```console
+$ npx tui init my-app --example dashboard
+```
+
+## Try the examples
+
+```console
+$ npx tui
+```
+
+The examples are listed in groups. Type to filter the list, choose an example with the arrow keys, and press Enter to run it; quitting the example returns to the list. With a mouse, the wheel scrolls the list, a click selects an example, and a double click runs it. In a terminal 96 columns or wider, the selected example runs in a pane beside the list. Escape clears the filter, then quits.
+
+`npx tui <name>` runs one directly, for example `npx tui hello`. Without a terminal, `npx tui` prints the list.
+
+## Add tui to an existing project
 
 ### 1. Make the project an ES module
 

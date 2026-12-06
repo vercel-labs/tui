@@ -6,11 +6,29 @@ type: guide
 
 This walkthrough builds an app with `runApp`, an `Input` at the bottom, and a `ScrollArea` for the messages. `view` draws every frame from the app's state.
 
-### 1. Create the app
+### 1. Create the project
 
-Add `"type": "module"` to `package.json`, so `app.ts` runs as an ES module.
+Create a project with the `tui` command:
 
-Save this as `app.ts`:
+```console
+$ npx tui init my-app
+$ cd my-app
+$ npm install
+```
+
+`init` writes `app.ts` and `package.json`, with `tui` and `scriptc` as dependencies. tui is a library you import; the `tui` command scaffolds projects and runs the examples, and it does not run your app. The generated `app.ts` draws a small screen with `runApp`.
+
+Run it with Node.js:
+
+```console
+$ npm run dev
+```
+
+Ctrl+C stops the app and restores the terminal. To see the examples instead, run `npx tui` and choose one with the arrow keys.
+
+### 2. Build the app
+
+Replace `app.ts` with this app:
 
 ```ts
 import { type Frame, Input, runApp, ScrollArea, split } from "tui"
@@ -48,10 +66,10 @@ function view(frame: Frame) {
 runApp({ view })
 ```
 
-Run it with Node.js:
+Run it:
 
 ```console
-$ node app.ts
+$ npm run dev
 ```
 
 Type a message and press Enter to add it to the log. The log stays at its newest line while it is at the end. Ctrl+C stops the app and restores the terminal.
@@ -61,11 +79,11 @@ Type a message and press Enter to add it to the log. The log stays at its newest
 <LiveExample
   name="hello"
   rows={6}
-  title="node app.ts"
+  title="npm run dev"
   caption="This app, running in your browser. Click it, type, and press Enter."
 />
 
-### 2. Build a native executable
+### 3. Build a native executable
 
 Building needs clang and a linker. On Debian or Ubuntu:
 
@@ -76,11 +94,11 @@ $ sudo apt-get install clang lld binutils libc6-dev
 Then build:
 
 ```console
-$ npx scriptc build app.ts -o app
+$ npm run build
 $ ./app
 ```
 
-### 3. Test without a terminal
+### 4. Test without a terminal
 
 `createTestApp` runs the same `view` on a screen of its own. A test can press keys, type, and read the screen back, so it needs no terminal and runs in CI.
 
