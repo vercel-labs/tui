@@ -216,7 +216,8 @@ const Table = definePrimitive({
         return true
       },
       draw: (content) => {
-        const theme = content.frame.theme
+        const theme = content.theme
+        const instance = content.props.style ?? NONE
         const columns = content.api.columns()
         const rows = content.api.rows()
         const { x, y, columns: room, rows: height } = content.rect
@@ -232,7 +233,7 @@ const Table = definePrimitive({
           x,
           y,
           line(columns.map((column) => column.label)),
-          mergeStyles(theme.heading, theme.muted),
+          mergeStyles(mergeStyles(theme.heading, theme.muted), instance),
           content.rect,
         )
         const at = content.api.current()
@@ -247,8 +248,9 @@ const Table = definePrimitive({
             continue
           }
           const base = item.value === chosen ? theme.selected : NONE
-          const style =
+          const highlighted =
             item.value === at && content.focused ? mergeStyles(base, theme.highlight) : base
+          const style = mergeStyles(highlighted, instance)
           const drawn = line(item.cells)
           const padding = " ".repeat(Math.max(0, room - widthOf(drawn)))
           text(content.frame, x, y + 1 + row, drawn + padding, style, content.rect)

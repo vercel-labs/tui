@@ -1,5 +1,6 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles } from "../app/theme.ts"
+import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -11,6 +12,7 @@ import type { Key } from "../terminal/keys.ts"
 import { widthOf } from "../text/text.ts"
 import type { ListboxItem } from "./listbox.ts"
 
+const NONE: StyleInput = {}
 const NO_ITEMS: readonly ListboxItem[] = []
 
 /** @experimental */
@@ -124,7 +126,8 @@ const Tabs = definePrimitive({
         return false
       },
       draw: (list) => {
-        const theme = list.frame.theme
+        const theme = list.theme
+        const instance = list.props.style ?? NONE
         const open = list.api.value()
         const { x, y, columns } = list.rect
         const right = x + columns
@@ -135,9 +138,9 @@ const Tabs = definePrimitive({
             break
           }
           const chosen = item.value === open ? theme.selected : theme.muted
-          const style =
+          const highlighted =
             item.value === open && list.focused ? mergeStyles(chosen, theme.highlight) : chosen
-          column = text(list.frame, column, y, label, style, list.rect)
+          column = text(list.frame, column, y, label, mergeStyles(highlighted, instance), list.rect)
         }
       },
     })

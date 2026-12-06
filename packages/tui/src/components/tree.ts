@@ -369,7 +369,7 @@ const Tree = definePrimitive({
   slots: (slot, Root) => {
     const Item = slot("item", {
       style: (item) => {
-        const theme = item.frame.theme
+        const theme = item.theme
         const selected = item.state.value.get() === item.value ? theme.selected : NONE
         return item.api.current() === item.value && item.focusWithin
           ? mergeStyles(selected, theme.highlight)

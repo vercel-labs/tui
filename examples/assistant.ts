@@ -36,6 +36,13 @@ const theme: Theme = {
   heading: { fg: "#ffffff", bg: BG, bold: true },
   border: { fg: THUMB, bg: BG },
   match: { fg: BG, bg: FG },
+  disabled: { fg: TERT, bg: BG },
+  hover: { fg: FG, bg: THUMB },
+  active: { fg: FG, bg: BG, bold: true },
+  warning: { fg: "#f5a623", bg: BG, bold: true },
+  info: { fg: ACCENT, bg: BG },
+  selection: { fg: FG, bg: THUMB },
+  focusBorder: { fg: ACCENT, bg: BG, bold: true },
 }
 
 interface Message {

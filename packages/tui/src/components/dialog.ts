@@ -67,11 +67,12 @@ const Dialog = definePrimitive({
         return false
       },
       decorate: (content) => {
+        const theme = content.theme
         paint(content.frame, content.rect, content.style)
         return drawBox(content.frame.cells, content.rect, {
           title: content.props.title ?? "",
-          style: content.frame.styles.style(content.frame.theme.border),
-          titleStyle: content.frame.styles.style(content.frame.theme.heading),
+          style: content.frame.styles.style(theme.border),
+          titleStyle: content.frame.styles.style(theme.heading),
         })
       },
     })

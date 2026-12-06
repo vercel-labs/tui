@@ -108,7 +108,7 @@ Each key is drawn before the next one is sent, as a terminal would show it.
 
 ## Theme
 
-A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`. `defaultTheme` uses the terminal's palette. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s.
+A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`. `defaultTheme` uses the terminal's palette. A component's `theme` prop overrides roles for that instance. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s; `mergeThemes(theme, over)` does the same role by role.
 
 ## Rect helpers
 

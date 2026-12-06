@@ -1,4 +1,5 @@
 import { text } from "../app/frame.ts"
+import { mergeStyles } from "../app/theme.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import { createTextEditing, type TextEditReason } from "../behaviors/text-editing.ts"
 import {
@@ -315,7 +316,15 @@ const Textarea = definePrimitive({
         field.state.columns = Math.max(1, columns)
         const placeholder = field.props.placeholder ?? ""
         if (!value && placeholder) {
-          text(field.frame, x, y, placeholder, field.frame.theme.muted, field.rect)
+          const muted = field.theme.muted
+          text(
+            field.frame,
+            x,
+            y,
+            placeholder,
+            field.props.style ? mergeStyles(muted, field.props.style) : muted,
+            field.rect,
+          )
         }
         const rows = layout(value, columns)
         const at = rowOf(rows, cursor)

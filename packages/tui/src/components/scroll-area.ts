@@ -128,7 +128,7 @@ const ScrollArea = definePrimitive({
         const thumb = Math.max(1, Math.round((rect.rows * rect.rows) / total))
         const top = Math.round(((rect.rows - thumb) * offset) / most)
         const x = rect.x + rect.columns - 1
-        const track = viewport.frame.styles.style(viewport.frame.theme.muted)
+        const track = viewport.frame.styles.style(viewport.theme.muted)
         for (let row = 0; row < rect.rows; row++) {
           const inThumb = row >= top && row < top + thumb
           text(viewport.frame, x, rect.y + row, inThumb ? "┃" : "│", inThumb ? 0 : track, rect)

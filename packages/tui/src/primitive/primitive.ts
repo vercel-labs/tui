@@ -1,6 +1,7 @@
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
 import type { Frame } from "../app/frame.ts"
+import { mergeStyles, mergeThemes, type Theme } from "../app/theme.ts"
 import type { Key } from "../terminal/keys.ts"
 
 /**
@@ -110,6 +111,8 @@ interface PrimitiveContext<Props> {
   props: () => Props
   /** The number of the frame being drawn: it changes every frame. */
   generation: () => number
+  /** The theme it draws with: the app's, with its `theme` prop's roles over it. */
+  theme: () => Theme
   /** The values of the items drawn in its last frame, in order. */
   items: () => readonly string[]
   /** An item's label, for typeahead; its value when it has none. */
@@ -174,7 +177,9 @@ interface Part<State, Api, Props> {
   state: State
   api: Api
   props: Props
-  /** The style its part gives it now, as an id for `text`. */
+  /** The theme it draws with: the app's, with the root's `theme` prop over it. */
+  theme: Theme
+  /** The style its part gives it now, with the root's `style` over it, as an id for `text`. */
   style: number
   /** Whether it has the focus. */
   focused: boolean
@@ -235,6 +240,10 @@ interface RootProps {
   label?: string
   /** What agents see of it: `"secret"` reads its values as `"[redacted]"`, `"hidden"` leaves it out. */
   agent?: "secret" | "hidden"
+  /** Roles to draw this instance with: each one keeps its settings from the app's theme that it doesn't set. */
+  theme?: Partial<Theme>
+  /** A style for this instance's content, over the role styles it's drawn with. */
+  style?: StyleInput
 }
 
 /** @experimental */
@@ -246,6 +255,7 @@ interface PartProps {
 }
 
 const NO_ITEM: PartProps = { value: "", label: "" }
+const NO_STYLE: StyleInput = {}
 
 /**
  * A part, as a function to draw it with: inside its component, in a rect, with a body that draws
@@ -314,6 +324,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       id,
       props: () => core.props,
       generation: () => core.frame.generation,
+      theme: () => mergeThemes(core.frame.theme, core.props.theme),
       items: () => core.last,
       labelOf: (value) => core.labels.get(value) ?? value,
       press: (value, key) => {
@@ -359,7 +370,8 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       state: instance.state,
       api: instance.api,
       props,
-      style: 0,
+      theme: mergeThemes(frame.theme, props.theme),
+      style: props.style ? frame.styles.style(props.style) : 0,
       focused: false,
       focusWithin: frame.focused.startsWith(`${id}/`),
       value: "",
@@ -391,6 +403,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         state: parent.state,
         api: parent.api,
         props: parent.props,
+        theme: parent.theme,
         style: 0,
         focused: options.focusable === true && frame.focused === focusId,
         focusWithin: parent.focusWithin,
@@ -402,8 +415,11 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (options.present && !options.present(current)) {
         return
       }
-      if (options.style) {
-        current.style = frame.styles.style(options.style(current))
+      if (options.style || parent.props.style) {
+        const own = options.style ? options.style(current) : NO_STYLE
+        current.style = frame.styles.style(
+          parent.props.style ? mergeStyles(own, parent.props.style) : own,
+        )
       }
       if (item.value) {
         core.drawn.push(item.value)

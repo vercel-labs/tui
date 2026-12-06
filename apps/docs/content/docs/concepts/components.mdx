@@ -29,7 +29,7 @@ A component is a `Root` plus one or more parts. Draw the root with the frame, it
 | `Dialog`        | `Root`, `Content`         | A box over everything else. While open, keys and focus stay inside it.                              |
 | `ScrollArea`    | `Root`, `Viewport`        | Content taller than its view, with a scroll bar.                                                    |
 
-`Listbox.Content` scrolls to the highlight and draws `items` when it is given no body. `ScrollArea.Viewport` draws `lines`, or tells a body how many rows are in view with `total`. `Dialog.Content` draws a border and traps the keys.
+`Listbox.Content` scrolls to the highlight and draws `items` when it is given no body. `ScrollArea.Viewport` draws `lines`, or tells a body how many rows are in view with `total`. `Dialog.Content` draws a border and traps the keys. Every component also takes `theme` and `style` for that instance; see [Per-instance styles](#per-instance-styles).
 
 ## The state contract
 
@@ -151,7 +151,7 @@ runApp({ view })
 
 ## Theme
 
-Components, prompts, and Markdown take their styles from a `Theme`. Its roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`. Each role is a style, so it can be a color, bold, or both. `defaultTheme` uses the terminal's palette and follows its light or dark theme. Spread it to change a role:
+Components, prompts, and Markdown take their styles from a `Theme`. Its roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`. Each role is a style, so it can be a color, bold, or both. `defaultTheme` dims `disabled`, underlines `hover`, bolds `active`, colors `warning` and `info` from the palette, fills `selection` with palette color 8, and draws `focusBorder` in cyan. It uses the terminal's palette and follows its light or dark theme. Spread it to change a role:
 
 ```ts
 import { defaultTheme, runApp, text } from "tui"
@@ -163,3 +163,42 @@ runApp({
   },
 })
 ```
+
+## Per-instance styles
+
+Every component takes `theme`, a partial theme for that instance, and `style`, a style for its content. A role given in `theme` keeps the settings from the app's theme that it does not set, so `{ selected: { fg: 4 } }` colors one list's chosen item without changing its bold. `style` is drawn over the role styles, so its color and attributes win.
+
+```ts
+import { type Frame, Listbox, runApp, split, text } from "tui"
+
+const files = [
+  { value: "src", label: "src" },
+  { value: "tests", label: "tests" },
+]
+
+const view = (frame: Frame) => {
+  const [body, footer] = split(frame.rect, "rows", [-1, 1])
+  const [plain, warm] = split(body, "columns", [-1, -1], 1)
+  Listbox.Root(
+    frame,
+    { id: "plain", items: files, defaultValue: "src", theme: { selected: { fg: 4 } } },
+    (root) => Listbox.Content(root, plain),
+  )
+  Listbox.Root(
+    frame,
+    {
+      id: "warm",
+      items: files,
+      defaultValue: "tests",
+      theme: { selected: { fg: 1 }, highlight: { bg: 8 } },
+      style: { italic: true },
+    },
+    (root) => Listbox.Content(root, warm),
+  )
+  text(frame, 0, footer.y, "Each list draws with its own roles", frame.theme.muted)
+}
+
+runApp({ view })
+```
+
+A custom primitive built with `definePrimitive` reads the resolved theme from `part.theme`, or `context.theme()` in its state and API, and its parts' `style` includes the instance's `style`. To draw another role with that style over it, merge them with `mergeStyles`, as in `mergeStyles(part.theme.success, part.props.style ?? {})`.

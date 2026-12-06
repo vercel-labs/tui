@@ -28,6 +28,20 @@ interface Theme {
   border: StyleInput
   /** Text that matches a search. */
   match: StyleInput
+  /** What can't be used now: a disabled control or its label. */
+  disabled: StyleInput
+  /** What the pointer is over. */
+  hover: StyleInput
+  /** What's being pressed, or is the current one of a set. */
+  active: StyleInput
+  /** What needs attention without having failed. */
+  warning: StyleInput
+  /** What's worth knowing: a hint or a count. */
+  info: StyleInput
+  /** The background of a chosen row or cell, under its text. */
+  selection: StyleInput
+  /** The border of the part with the focus. */
+  focusBorder: StyleInput
 }
 
 /**
@@ -48,6 +62,13 @@ const defaultTheme: Theme = {
   heading: { bold: true },
   border: {},
   match: { fg: 0, bg: 3 },
+  disabled: { dim: true },
+  hover: { underline: true },
+  active: { bold: true },
+  warning: { fg: 3, bold: true },
+  info: { fg: 4 },
+  selection: { bg: 8 },
+  focusBorder: { fg: 6, bold: true },
 }
 
 /**
@@ -68,4 +89,48 @@ function mergeStyles(under: StyleInput, over: StyleInput) {
   }
 }
 
-export { defaultTheme, mergeStyles, type Theme }
+const ROLES: readonly (keyof Theme)[] = [
+  "primary",
+  "success",
+  "destructive",
+  "muted",
+  "highlight",
+  "selected",
+  "code",
+  "link",
+  "heading",
+  "border",
+  "match",
+  "disabled",
+  "hover",
+  "active",
+  "warning",
+  "info",
+  "selection",
+  "focusBorder",
+]
+
+/**
+ * A theme over another: each role in `over` keeps its settings from `theme` that it doesn't set.
+ * The theme itself when it's given no overrides.
+ * @experimental
+ */
+function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
+  if (!over) {
+    return theme
+  }
+  let merged: Theme | null = null
+  for (const role of ROLES) {
+    const style = over[role]
+    if (!style) {
+      continue
+    }
+    if (merged === null) {
+      merged = { ...theme }
+    }
+    merged[role] = mergeStyles(theme[role], style)
+  }
+  return merged ?? theme
+}
+
+export { defaultTheme, mergeStyles, mergeThemes, type Theme }
