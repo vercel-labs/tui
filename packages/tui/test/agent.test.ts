@@ -87,9 +87,15 @@ test("a snapshot lists the components with their state, items and actions", () =
   const list = components[1]
   assert.equal(list.component, "listbox")
   assert.equal(list.label, "Files")
-  assert.deepEqual(list.state, { value: "", highlighted: "readme" })
+  assert.deepEqual(list.state, {
+    value: "",
+    highlighted: "readme",
+    selectedValues: [],
+    selectionMode: "single",
+    disabled: false,
+  })
   assert.deepEqual(list.items, files)
-  assert.deepEqual(list.actions, ["select", "highlight"])
+  assert.deepEqual(list.actions, ["select", "toggle", "highlight"])
   assert.equal(components[0].focused, true)
   assert.equal(screen[1], " README.md")
 })
@@ -134,7 +140,7 @@ test("a step that can't run says why, and the steps after it don't run", () => {
   assert.equal(state.file, "")
   assert.match(
     agent.act({ steps: [{ ref: "files", action: "explode", args: [] }] }).error,
-    /listbox has no action "explode"; it has select, highlight, focus, press, type/,
+    /listbox has no action "explode"; it has select, toggle, highlight, focus, press, type/,
   )
   assert.equal(
     agent.act({ steps: [{ ref: "nowhere", action: "focus", args: [] }] }).error,

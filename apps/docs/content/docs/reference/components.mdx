@@ -10,19 +10,23 @@ A part is drawn as `Part(parent, rect, body?, item?)`. A part's body draws insid
 
 ## Listbox
 
-Picks one item from a list.
+Picks one item or several from a list.
 
-| Prop                                | Description                                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `items`                             | `{ value, label }[]`, drawn by `Content` when it is given no body.                                |
-| `value`, `defaultValue`             | The chosen item's value.                                                                          |
-| `onValueChange(value, details)`     | Reasons: `item-press` or `imperative`.                                                            |
-| `highlighted`, `defaultHighlighted` | The item the keys are on.                                                                         |
-| `onHighlight(value, details)`       | Reasons: `list-navigation`, `item-press`, or `imperative`.                                        |
-| `loop`                              | Whether moving past either end goes around. True unless set.                                      |
-| `activation`                        | `"automatic"` picks as the keys move; `"manual"` waits for Enter or Space. `"manual"` unless set. |
+| Prop                                      | Description                                                                                         |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `items`                                   | `{ value, label }[]`, drawn by `Content` when it is given no body.                                  |
+| `value`, `defaultValue`                   | The chosen item's value.                                                                            |
+| `onValueChange(value, details)`           | Reasons: `item-press` or `imperative`.                                                              |
+| `selectionMode`                           | `"single"` (the default) picks one item; `"multiple"` picks several.                                |
+| `selectedValues`, `defaultSelectedValues` | The chosen items' values, in the items' order. In single mode, `selectedValues` may hold one value. |
+| `onSelectedValuesChange(values, details)` | Reasons: `item-press`, `list-navigation`, or `imperative`.                                          |
+| `highlighted`, `defaultHighlighted`       | The item the keys are on.                                                                           |
+| `onHighlight(value, details)`             | Reasons: `list-navigation`, `item-press`, or `imperative`.                                          |
+| `loop`                                    | Whether moving past either end goes around. True unless set.                                        |
+| `activation`                              | `"automatic"` picks as the keys move; `"manual"` waits for Enter or Space. `"manual"` unless set.   |
+| `disabled`                                | Whether it takes keys and clicks. A disabled list draws muted and Tab skips it.                     |
 
-Parts: `Root`, `Content`, `Item`. `Content` takes the focus; Up and Down, Home and End, the page keys, Ctrl+P and Ctrl+N, and typeahead move the highlight; Enter or Space picks.
+Parts: `Root`, `Content`, `Item`. `Content` takes the focus; Up and Down, Home and End, the page keys, Ctrl+P and Ctrl+N, and typeahead move the highlight; Enter or Space picks. With `selectionMode: "multiple"`, Space or Ctrl+Space toggles the highlighted item, Shift with the navigation keys extends the selection, and a click selects one item, Ctrl+click toggles it, and Shift+click extends from the anchor.
 
 ## CheckboxGroup
 
@@ -55,19 +59,23 @@ Parts: `Root`, `List`. Left and Right open the tab beside it, Home and End the f
 
 ## Table
 
-Rows and columns, with the highlighted row picked.
+Rows and columns, with one row or several picked.
 
-| Prop                                | Description                                                            |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `columns`                           | `{ label, width?, align? }[]`, where `align` is `"left"` or `"right"`. |
-| `rows`                              | `{ value, cells }[]`, a cell for each column.                          |
-| `value`, `defaultValue`             | The chosen row's value.                                                |
-| `onValueChange(value, details)`     | Reasons: `item-press` or `imperative`.                                 |
-| `highlighted`, `defaultHighlighted` | The row the keys are on.                                               |
-| `onHighlight(value, details)`       | Reasons: `list-navigation` or `imperative`.                            |
-| `loop`                              | Whether moving past either end goes around. True unless set.           |
+| Prop                                      | Description                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `columns`                                 | `{ label, width?, align? }[]`, where `align` is `"left"` or `"right"`.                            |
+| `rows`                                    | `{ value, cells }[]`, a cell for each column.                                                     |
+| `value`, `defaultValue`                   | The chosen row's value.                                                                           |
+| `onValueChange(value, details)`           | Reasons: `item-press` or `imperative`.                                                            |
+| `selectionMode`                           | `"single"` (the default) picks one row; `"multiple"` picks several.                               |
+| `selectedValues`, `defaultSelectedValues` | The chosen rows' values, in the rows' order. In single mode, `selectedValues` may hold one value. |
+| `onSelectedValuesChange(values, details)` | Reasons: `item-press`, `list-navigation`, or `imperative`.                                        |
+| `highlighted`, `defaultHighlighted`       | The row the keys are on.                                                                          |
+| `onHighlight(value, details)`             | Reasons: `list-navigation` or `imperative`.                                                       |
+| `loop`                                    | Whether moving past either end goes around. True unless set.                                      |
+| `disabled`                                | Whether it takes keys and clicks. A disabled table draws muted and Tab skips it.                  |
 
-Parts: `Root`, `Content`. `Content` draws the header row, then the rows and columns.
+Parts: `Root`, `Content`. `Content` draws the header row, then the rows and columns. With `selectionMode: "multiple"`, Space or Ctrl+Space toggles the highlighted row, Shift with the navigation keys extends the selection, and a click selects one row, Ctrl+click toggles it, and Shift+click extends from the anchor.
 
 ## Tree
 
