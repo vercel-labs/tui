@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { Code } from "@/components/home/code"
 import { Command } from "@/components/home/command"
+import { CommandToggle } from "@/components/home/command-toggle"
 import { Gallery } from "@/components/home/gallery"
 import { LiveTerminal } from "@/components/live-example/live-terminal"
 import { Window } from "@/components/window"
@@ -172,11 +173,8 @@ export default function HomePage() {
               <span className="text-gray-1000">Starts in ~2 ms. Agent-native.</span> Up to 80×
               faster, 50× smaller, 20× less memory than Node.
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Command>npm install tui</Command>
-              <Link className={pill} href="/docs" prefetch={true}>
-                Read the docs
-              </Link>
+            <div className="mt-6">
+              <CommandToggle />
             </div>
           </div>
         </div>

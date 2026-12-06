@@ -69,6 +69,25 @@ try {
     await response.body?.cancel()
   }
 
+  // The homepage shows both commands behind one radio group; the component test covers switching.
+  const home = await get("/")
+  assert.equal(home.status, 200)
+  const homeHtml = await home.text()
+  for (const command of ["npm install tui", "npx skills add vercel-labs/tui"]) {
+    assert.ok(homeHtml.includes(command), `homepage shows ${command}`)
+  }
+  for (const label of ["For humans", "For agents"]) {
+    assert.ok(homeHtml.includes(label), `homepage shows the ${label} tab`)
+  }
+  assert.match(homeHtml, /role="radiogroup"/)
+  assert.match(homeHtml, /aria-label="Command type"/)
+  const radios = [...homeHtml.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map((match) => match[0])
+  assert.equal(radios.length, 2, "homepage command toggle has two options")
+  assert.match(radios[0], /name="install-command"/)
+  assert.match(radios[0], /checked=""/)
+  assert.doesNotMatch(radios[1], /checked=""/)
+  assert.match(homeHtml, /aria-live="polite"/)
+
   const redirect = await get("/en", { redirect: "manual" })
   assert.equal(redirect.status, 308)
   assert.equal(new URL(redirect.headers.get("location"), url).pathname, "/")
