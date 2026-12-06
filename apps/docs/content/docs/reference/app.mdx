@@ -49,7 +49,7 @@ runApp({
 | `mouse`    | `boolean`                             | Takes the mouse on the alternate screen.                                                |
 | `agent`    | `AppAgent`                            | Lets AI agents use the app. `agentServer` from `tui/agent` makes one.                   |
 
-`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, and `screen()`.
+`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, `screen()`, `focus(id)`, and `focused()`. `focus(id)` moves the focus to a component by its `id` or to a part by its id, and returns false when it takes no keys. `focused()` returns the focused part's id, or `""`.
 
 `done()` returns a promise that settles when the app stops, with its code: 0 for `stop()`, the code given to `exit`, or 130 for an unhandled Ctrl+C. Awaiting it hands an unhandled Ctrl+C to the caller: the terminal is given back, the promise settles, and the process exits with 130 when the caller is done. Without `done()`, an unhandled Ctrl+C exits the process at once with code 130.
 
@@ -82,6 +82,7 @@ console.log(`The app stopped with ${code}. The terminal is back.`)
 | `wheel(x, y, direction)` | Turns the wheel once over a cell, `"up"` or `"down"`.                               |
 | `advance(ms)`            | Moves the app's clock and draws the frame a timer would.                            |
 | `resize(columns, rows)`  | Changes the screen's size.                                                          |
+| `focus(id)`              | Moves the focus to a component or part. False when it takes no keys.                |
 | `focused()`              | The id of the part with the focus.                                                  |
 | `copied()`               | What the app put on the clipboard, oldest first.                                    |
 | `graphics()`             | What images sent the terminal, and empties it.                                      |
@@ -105,6 +106,7 @@ Each key is drawn before the next one is sent, as a terminal would show it.
 | `copy`    | `(text: string) => void`   | Puts text on the system clipboard through the terminal.                  |
 | `animate` | `() => void`               | Asks for another frame a sixtieth of a second later.                     |
 | `pointer` | `{ x, y }`                 | The cell the mouse was last at, or -1 for both until it moves.           |
+| `focus`   | `(id: string) => boolean`  | Moves the focus to a component or part from inside a view.               |
 
 ## Theme
 

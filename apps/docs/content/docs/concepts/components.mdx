@@ -36,6 +36,8 @@ A component is a `Root` plus one or more parts. Draw the root with the frame, it
 
 `Listbox.Content` scrolls to the highlight and draws `items` when it is given no body. `ScrollArea.Viewport` draws `lines`, or tells a body how many rows are in view with `total`. `Dialog.Content` draws a border and traps the keys.
 
+Roots also take the focus props: `autoFocus` asks for the focus when nothing else does, `tabIndex` sets the place in Tab order, `disabled` takes the component out of Tab order, and `onFocus(details)` and `onBlur(details)` hear each change once. The app moves the focus with `app.focus(id)`, where `id` is a component's `id` or one of its part ids, and reads it with `app.focused()`. Tab visits parts with a `tabIndex` first, lowest first, then the rest in draw order. A part built with `definePrimitive` can accept Tab itself with the `acceptsTab` slot option.
+
 ## The state contract
 
 Each piece of state follows one contract: a controlled prop, an uncontrolled default, and a change callback.

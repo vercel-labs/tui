@@ -97,6 +97,16 @@ function redact(state: Record<string, AgentValue>) {
   return out
 }
 
+function actionFor(entry: AgentEntry, step: AgentStep): AgentAction {
+  return {
+    ref: entry.ref,
+    component: entry.component,
+    label: entry.label,
+    action: step.action,
+    args: step.args,
+  }
+}
+
 function describe(entry: AgentEntry, focused: string): AgentComponent {
   const description = entry.describe()
   return {
@@ -130,15 +140,15 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
     return app.frame.agents
   }
 
-  function focusedRef() {
-    const focused = app.frame.focused
-    const slash = focused.lastIndexOf("/")
-    return slash < 0 ? "" : focused.slice(0, slash)
+  /** The root of the part with the keys now, from the parts the frame draws. */
+  function focusedRoot() {
+    const part = app.frame.focusables.find((item) => item.id === app.frame.focused)
+    return part ? part.root : ""
   }
 
   function snapshot(): AgentSnapshot {
     const list = entries()
-    const focused = focusedRef()
+    const focused = focusedRoot()
     return {
       components: list.map((entry) => describe(entry, focused)),
       screen: app.screen(),
@@ -152,13 +162,32 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
     )
   }
 
+  /**
+   * The component a step names, by its ref or label. "ambiguous" when a ref and a label, or two
+   * labels, name different components.
+   */
+  function resolve(ref: string) {
+    const list = entries()
+    const exact = list.filter((entry) => entry.ref === ref)
+    const labels = list.filter((entry) => entry.label === ref)
+    if (exact.length > 1 || labels.length > 1) {
+      return "ambiguous"
+    }
+    const byRef = exact[0]
+    if (byRef) {
+      return labels.some((entry) => entry.ref !== byRef.ref) ? "ambiguous" : byRef
+    }
+    return labels[0] ?? null
+  }
+
+  /**
+   * Moves the focus to a component's own part: a part id that matches another component's ref
+   * never shadows it.
+   */
   function focus(entry: AgentEntry) {
-    const target = app.frame.focusables.find((item) => item.id.startsWith(`${entry.ref}/`))
-    if (!target) {
+    if (!app.frame.focusComponent(entry.ref)) {
       return `${entry.ref} takes no keys`
     }
-    app.frame.focused = target.id
-    app.frame.redraw()
     app.settle()
     return ""
   }
@@ -177,6 +206,110 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
     return `"${step.action}" needs a ref`
   }
 
+  /**
+   * Whether the root that has the keys may receive this step's keys. A root the agent doesn't
+   * list, like a hidden component, isn't in the policy's component list, so its ref and an empty
+   * component are passed to `allow`, which must allow it by ref.
+   */
+  function permitted(root: string, step: AgentStep, approved: Set<string>) {
+    if (approved.has(root)) {
+      return true
+    }
+    if (!options.allow) {
+      approved.add(root)
+      return true
+    }
+    const listed = app.frame.agents.find((entry) => entry.ref === root)
+    const allowed = options.allow({
+      ref: root,
+      component: listed ? listed.component : "",
+      label: listed ? listed.label : "",
+      action: step.action,
+      args: step.args,
+    })
+    if (allowed) {
+      approved.add(root)
+    }
+    return allowed
+  }
+
+  /** The policy for one step, with each root's answer kept so it is asked once. */
+  function approver(step: AgentStep, entry: AgentEntry | null) {
+    const approved = new Set<string>(entry ? [entry.ref] : [])
+    const decided = new Map<string, boolean>()
+    return (root: string) => {
+      if (entry && root === entry.ref) {
+        return true
+      }
+      const known = decided.get(root)
+      if (known !== undefined) {
+        return known
+      }
+      const allowed = permitted(root, step, approved)
+      decided.set(root, allowed)
+      return allowed
+    }
+  }
+
+  /** Delivers a step's keys one at a time, judging the component that takes each one. */
+  function deliver(step: AgentStep, mayTake: (root: string) => boolean) {
+    if (step.action === "type") {
+      for (const char of step.args.join("")) {
+        if (!mayTake(focusedRoot())) {
+          return "refused"
+        }
+        app.type(char)
+        app.settle()
+      }
+      return ""
+    }
+    for (const shortcut of step.args) {
+      if (!mayTake(focusedRoot())) {
+        return "refused"
+      }
+      app.press(shortcut)
+      app.settle()
+    }
+    return ""
+  }
+
+  function runHeld(step: AgentStep, entry: AgentEntry | null, mayTake: (root: string) => boolean) {
+    if (!step.ref) {
+      return step.action === "press" || step.action === "type" ? deliver(step, mayTake) : keys(step)
+    }
+    if (!entry) {
+      return `no component "${step.ref}"`
+    }
+    if (BUILT_IN.includes(step.action)) {
+      const focused = focus(entry)
+      if (focused) {
+        return focused
+      }
+      return step.action === "focus" ? "" : deliver(step, mayTake)
+    }
+    const actions = entry.describe().actions
+    const call = actions[step.action]
+    if (!call) {
+      return `${entry.component} has no action "${step.action}"; it has ${[...Object.keys(actions), ...BUILT_IN].join(", ")}`
+    }
+    const error = call(step.args)
+    app.settle()
+    return error
+  }
+
+  /** Runs one step as a focus transaction: callbacks stay queued until the policy checks them. */
+  function transact(step: AgentStep, entry: AgentEntry | null, mayTake: (root: string) => boolean) {
+    app.frame.beginFocusTransaction()
+    let error = ""
+    try {
+      error = runHeld(step, entry, mayTake)
+    } catch (failure) {
+      app.frame.endFocusTransaction(mayTake, app.settle)
+      throw failure
+    }
+    return app.frame.endFocusTransaction(mayTake, app.settle) ? error : "refused"
+  }
+
   function run(step: AgentStep) {
     if (!step.ref) {
       const allowed =
@@ -187,34 +320,23 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
           action: step.action,
           args: step.args,
         }) ?? true
-      return allowed ? keys(step) : "refused"
+      if (!allowed) {
+        return "refused"
+      }
+      return transact(step, null, approver(step, null))
     }
-    const entry = find(step.ref)
+    const entry = resolve(step.ref)
+    if (entry === "ambiguous") {
+      return `ambiguous "${step.ref}"`
+    }
     if (!entry) {
       return `no component "${step.ref}"`
     }
-    const action: AgentAction = {
-      ref: entry.ref,
-      component: entry.component,
-      label: entry.label,
-      action: step.action,
-      args: step.args,
-    }
+    const action = actionFor(entry, step)
     if (options.allow && !options.allow(action)) {
       return "refused"
     }
-    if (BUILT_IN.includes(step.action)) {
-      const focused = focus(entry)
-      return focused || step.action === "focus" ? focused : keys(step)
-    }
-    const actions = entry.describe().actions
-    const call = actions[step.action]
-    if (!call) {
-      return `${entry.component} has no action "${step.action}"; it has ${[...Object.keys(actions), ...BUILT_IN].join(", ")}`
-    }
-    const error = call(step.args)
-    app.settle()
-    return error
+    return transact(step, entry, approver(step, entry))
   }
 
   function act(input: { steps: readonly AgentStep[] }): AgentResult {

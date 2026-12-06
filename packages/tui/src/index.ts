@@ -91,6 +91,7 @@ export {
   align,
   type Align,
   center,
+  type FocusDetails,
   type Frame,
   inset,
   paint,

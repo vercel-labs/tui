@@ -4,13 +4,43 @@ import type { AgentEntry } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { defaultTheme, type Theme } from "./theme.ts"
 
+/**
+ * Where the focus went and why, for `onFocus` and `onBlur`.
+ * @experimental
+ */
+interface FocusDetails {
+  /** The component's id. */
+  id: string
+  /** The part that gained or lost the focus: `${id}/${part}`. */
+  part: string
+  /**
+   * Why it changed: `"auto"`, `"tab"`, `"shift-tab"`, `"click"`, `"programmatic"`, `"restore"`, or
+   * `"removed"`.
+   */
+  reason: string
+}
+
 /** A part that takes keys while it has the focus, registered as a frame is drawn. */
 interface Focusable {
   id: string
+  /** The component it belongs to. */
+  root: string
   /** Handles a key; true when it did. */
   keys: (key: Key) => boolean
   /** Inside a dialog: while one is open, only its parts take keys. */
   trapped: boolean
+  /** The id of the dialog it is inside, or "" outside them. */
+  trap: string
+  /** Where it goes in Tab order, or undefined to follow draw order. Negative leaves it out. */
+  tabIndex: number | undefined
+  /** Its component's `disabled`: skipped by Tab and `focus`. */
+  disabled: boolean
+  /** Takes Tab itself while focused, before the focus moves. */
+  acceptsTab: boolean
+  /** Its component's `autoFocus`: the part focused when nothing else is. */
+  autoFocus: boolean
+  onFocus: ((details: FocusDetails) => void) | undefined
+  onBlur: ((details: FocusDetails) => void) | undefined
 }
 
 /** @internal Where a part was drawn, for the mouse: the last one drawn at a cell is on top. */
@@ -89,12 +119,28 @@ interface Frame {
   seen: Set<string>
   /** @internal */
   trapDepth: number
+  /** @internal The ids of the open traps, outermost first. */
+  trapIds: string[]
   /** @internal The components drawn this frame that agents can see. */
   agents: AgentEntry[]
   /** @internal The keys of each open dialog, outermost first. */
   traps: ((key: Key) => boolean)[]
   /** @internal */
   redraw: () => void
+  /**
+   * Moves the focus to a part by its id, or to a component's id for its first part that takes
+   * keys. False when it isn't drawn, takes no keys, or a dialog keeps it out.
+   */
+  focus: (id: string) => boolean
+  /** @internal Moves the focus to a component's own part by the component's id. */
+  focusComponent: (id: string) => boolean
+  /** @internal Starts recording focus callbacks for one agent step. */
+  beginFocusTransaction: () => void
+  /**
+   * @internal Ends the step: settles the view, delivers the queued focus callbacks that `allowed`
+   * permits, or restores the focus snapshot behind the gate. False when it rolled back.
+   */
+  endFocusTransaction: (allowed: (root: string) => boolean, settle: () => void) => boolean
 }
 
 let serials = 0
@@ -130,9 +176,14 @@ function createFrame(
     generation: 0,
     seen: new Set(),
     trapDepth: 0,
+    trapIds: [],
     traps: [],
     agents: [],
     redraw,
+    focus: () => false,
+    focusComponent: () => false,
+    beginFocusTransaction: () => {},
+    endFocusTransaction: () => false,
   }
 }
 
@@ -473,6 +524,7 @@ export {
   center,
   createFrame,
   type Focusable,
+  type FocusDetails,
   type Frame,
   inset,
   paint,

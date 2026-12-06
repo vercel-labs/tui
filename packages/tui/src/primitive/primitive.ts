@@ -1,6 +1,6 @@
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
-import type { Frame } from "../app/frame.ts"
+import type { FocusDetails, Frame } from "../app/frame.ts"
 import type { Key } from "../terminal/keys.ts"
 
 /**
@@ -213,6 +213,13 @@ interface PartOptions<State, Api, Props> {
   decorate?: (part: Part<State, Api, Props>) => Rect
   /** What it draws when it's given no body. */
   draw?: (part: Part<State, Api, Props>) => void
+  /** Skips it in Tab order and in `focus`. A function reads it from the part. */
+  disabled?: boolean | ((part: Part<State, Api, Props>) => boolean)
+  /**
+   * Takes Tab itself while focused: Tab reaches its `keys` before the focus moves. A function
+   * reads it from the part.
+   */
+  acceptsTab?: boolean | ((part: Part<State, Api, Props>) => boolean)
 }
 
 /** @internal What a component keeps between frames, besides its state. */
@@ -235,6 +242,19 @@ interface RootProps {
   label?: string
   /** What agents see of it: `"secret"` reads its values as `"[redacted]"`, `"hidden"` leaves it out. */
   agent?: "secret" | "hidden"
+  /** Takes the focus when nothing else does: the first frame, or after the focused part goes. */
+  autoFocus?: boolean
+  /**
+   * Where it goes in Tab order, lower first. Parts of components without one come after those
+   * with one, in draw order. A negative value leaves it out of Tab order; `focus` still reaches it.
+   */
+  tabIndex?: number
+  /** Takes no keys and is skipped by Tab and `focus`. */
+  disabled?: boolean
+  /** Called when the focus moves into one of its parts. */
+  onFocus?: (details: FocusDetails) => void
+  /** Called when the focus leaves one of its parts. */
+  onBlur?: (details: FocusDetails) => void
 }
 
 /** @experimental */
@@ -418,11 +438,31 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const keys = (key: Key) =>
         (own ? own(key, current) : false) || (root ? root(key, current) : false)
       if (options.focusable) {
-        frame.focusables.push({ id: focusId, trapped, keys })
+        const disabled =
+          parent.props.disabled === true ||
+          options.disabled === true ||
+          (typeof options.disabled === "function" && options.disabled(current))
+        const acceptsTab =
+          options.acceptsTab === true ||
+          (typeof options.acceptsTab === "function" && options.acceptsTab(current))
+        frame.focusables.push({
+          id: focusId,
+          root: core.id,
+          trapped,
+          trap: frame.trapIds[frame.trapIds.length - 1] ?? "",
+          keys,
+          tabIndex: parent.props.tabIndex,
+          disabled,
+          acceptsTab,
+          autoFocus: parent.props.autoFocus === true,
+          onFocus: parent.props.onFocus,
+          onBlur: parent.props.onBlur,
+        })
       }
       if (options.trap) {
         frame.trapDepth++
         frame.traps.push(keys)
+        frame.trapIds.push(focusId)
       }
       const owner = frame.owner
       if (frame.mouse) {

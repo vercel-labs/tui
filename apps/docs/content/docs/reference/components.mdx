@@ -6,6 +6,8 @@ type: reference
 
 Every component takes the root props `id` (tells two instances apart and keeps their state), `label` (what it is called for agents), and `agent` (`"secret"` shows its values as `"[redacted]"` to agents; `"hidden"` leaves it out).
 
+The focus props are `autoFocus` (takes the focus when nothing else does), `tabIndex` (its place in Tab order, lowest first; parts of components without one follow in draw order), `disabled` (takes no keys and is skipped by Tab and `focus`), `onFocus(details)`, and `onBlur(details)`.
+
 A part is drawn as `Part(parent, rect, body?, item?)`. A part's body draws inside it instead of its own content.
 
 ## Listbox
@@ -212,6 +214,18 @@ Content taller than its view.
 
 Parts: `Root`, `Viewport`. `Viewport` takes the focus and the arrows scroll by a row, the page keys and Space by a page, Home and End to either end. A bar on the right shows where the view is. `root.api.scrollToEnd()`, `root.api.scrollToStart()`, `root.api.isAtEnd()`, and `root.api.isAtStart()` read and move it.
 
+## FocusDetails
+
+`onFocus` and `onBlur` receive the component and part that changed, and why:
+
+| Field    | Description                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------- |
+| `id`     | The component's `id`.                                                                       |
+| `part`   | The part's id: `${id}/${part}`.                                                             |
+| `reason` | `"auto"`, `"tab"`, `"shift-tab"`, `"click"`, `"programmatic"`, `"restore"`, or `"removed"`. |
+
+The callbacks run on an actual change only. Opening a `Dialog` saves the focused part and closing it restores that part, or moves the focus to the first eligible part when it is gone. Nested dialogs restore in order. `app.focus(id)` moves the focus to a component or a part, and `app.focused()` returns the focused part's id.
+
 ## ChangeDetails
 
 Every change callback receives `details` after the new value:
@@ -226,7 +240,7 @@ Every change callback receives `details` after the new value:
 
 ## definePrimitive
 
-`definePrimitive(definition)` builds a component on the same state, focus, and change contract as the built-in components. The definition has `name`, `state`, `api`, optional `keys` and `agent`, and `slots`. Each slot is made with `slot(name, options)`, where the options are `focusable`, `keys`, `style`, `present`, `press`, `mouse`, `trap`, `decorate`, and `draw`.
+`definePrimitive(definition)` builds a component on the same state, focus, and change contract as the built-in components. The definition has `name`, `state`, `api`, optional `keys` and `agent`, and `slots`. Each slot is made with `slot(name, options)`, where the options are `focusable`, `keys`, `style`, `present`, `press`, `mouse`, `trap`, `decorate`, `draw`, `disabled`, and `acceptsTab`. `acceptsTab` gives the part Tab while it is focused, before the focus moves.
 
 ```ts
 import assert from "node:assert/strict"

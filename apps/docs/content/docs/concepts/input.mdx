@@ -77,7 +77,45 @@ console.log(app.screen().join("\n"))
 
 ## Focus
 
-The first focusable part drawn takes the focus. Parts register in draw order, so draw the part you want focused first. `ScrollArea.Viewport` is focusable: in an app with an input and a scroll area, draw `Input.Field` or `Textarea.Field` before `ScrollArea.Root`, or the scroll area takes the focus and typing never reaches the input. Tab and Shift+Tab then move the focus between parts that take keys. An open `Dialog` keeps the focus and the keys inside it until it closes. [Rendering model](/docs/concepts/rendering-model) shows where the cursor goes: a focused `Input` sets `frame.cursor`.
+The first focusable part drawn takes the focus. Parts register in draw order, so draw the part you want focused first. `ScrollArea.Viewport` is focusable: in an app with an input and a scroll area, draw `Input.Field` or `Textarea.Field` before `ScrollArea.Root`, or the scroll area takes the focus and typing never reaches the input. [Rendering model](/docs/concepts/rendering-model) shows where the cursor goes: a focused `Input` sets `frame.cursor`.
+
+A component can ask for the focus with `autoFocus`, and the app can move it by a component's `id` or a part's id with `app.focus(id)`. `app.focused()` returns the focused part's id, such as `"search/field"`. Tab and Shift+Tab move between parts that take keys; `onFocus` and `onBlur` hear each change once:
+
+```ts
+import assert from "node:assert/strict"
+import { createTestApp, type FocusDetails, Input, split } from "tui"
+
+const heard: string[] = []
+const onFocus = (details: FocusDetails) => heard.push(`focus ${details.id}`)
+const onBlur = (details: FocusDetails) => heard.push(`blur ${details.id}`)
+
+const app = createTestApp({
+  columns: 24,
+  rows: 2,
+  view: (frame) => {
+    const [search, body] = split(frame.rect, "rows", [1, -1])
+    Input.Root(frame, { id: "search", autoFocus: true, onFocus, onBlur }, (root) =>
+      Input.Field(root, search),
+    )
+    Input.Root(frame, { id: "body", tabIndex: 1, onFocus, onBlur }, (root) =>
+      Input.Field(root, body),
+    )
+  },
+})
+
+app.press("tab")
+assert.equal(app.focused(), "body/field")
+app.focus("search")
+assert.equal(app.focused(), "search/field")
+assert.deepEqual(heard, ["focus search", "blur search", "focus body", "blur body", "focus search"])
+console.log(app.focused())
+```
+
+`details` says which component and part changed, and why: `"auto"`, `"tab"`, `"shift-tab"`, `"click"`, `"programmatic"`, `"restore"`, or `"removed"`.
+
+Tab visits parts in `tabIndex` order, lowest first, then the parts of components without one in draw order. A negative `tabIndex` keeps a part out of Tab order, though `app.focus` still reaches it. `disabled` takes a component out of Tab order and `app.focus`; a component that is disabled is skipped. A part of your own can accept Tab by setting `acceptsTab` in its slot options, so a text area can insert a tab instead of moving the focus.
+
+An open `Dialog` takes the focus and keeps the keys inside it until it closes. Opening it saves the part that had the focus; closing it gives the focus back, or moves it to the first eligible part when the saved one is gone. With dialogs inside one another, each saves and restores in order. Focus callbacks run only when the focus actually moves, not on every frame.
 
 ## Mouse
 

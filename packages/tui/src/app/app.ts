@@ -29,7 +29,7 @@ import {
   type TerminalOutput,
 } from "../terminal/terminal.ts"
 import type { AgentApp } from "../agent/agent.ts"
-import { createFrame, type Frame } from "./frame.ts"
+import { createFrame, type Focusable, type Frame } from "./frame.ts"
 import { defaultTheme, type Theme } from "./theme.ts"
 
 /**
@@ -148,6 +148,8 @@ function sameBytes(first: Uint8Array, second: Uint8Array) {
 const ANIMATION_INTERVAL = 1000 / 60
 // Frames kept to measure `fps`: enough for 240 a second.
 const FPS_WINDOW = 240
+// How many focus callbacks one redirect chain may add before a step rolls back.
+const FOCUS_HOPS = 8
 
 /**
  * The loop every app runs: draw, route keys to the focused part, draw again. Tab and Shift+Tab
@@ -175,11 +177,241 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.animating = true
   }
 
+  frame.focus = focus
+  frame.focusComponent = focusComponent
+  frame.beginFocusTransaction = beginFocusTransaction
+  frame.endFocusTransaction = endFocusTransaction
+
   function draw() {
     const now = clock()
     frame.delta = frame.generation ? Math.max(0, now - frame.time) : 0
     frame.time = now
     compose()
+  }
+
+  // Why the focus last moved, for the next `onFocus` and `onBlur`.
+  let focusReason = "auto"
+  // Whether focus callbacks wait for `flushFocus`: an agent's focus step holds them until it
+  // knows the receiver.
+  let focusHeld = false
+  // The part whose `onFocus` last heard about it, kept for its `onBlur` after it goes.
+  let focusHeard: Focusable | null = null
+  // The focus saved by each open trap, outermost first.
+  const focusStack: string[] = []
+  // The traps drawn in the frame before.
+  let openTraps: string[] = []
+
+  interface FocusEvent {
+    /** The part that takes the focus, or null when the focus goes. */
+    part: Focusable | null
+    root: string
+    /** How many callback redirects led here from the step's own focus change. */
+    chain: number
+  }
+
+  interface FocusTransaction {
+    focused: string
+    heard: string
+    openTraps: string[]
+    focusStack: string[]
+    /** The focus callbacks the step would have delivered, in order. */
+    queue: FocusEvent[]
+    /** The focused id the queue last saw. */
+    last: string
+    recording: boolean
+  }
+
+  let transaction: FocusTransaction | null = null
+
+  /** While a dialog is open, only its parts take the focus, even when it has none. */
+  function candidates() {
+    return frame.traps.length ? frame.focusables.filter((item) => item.trapped) : frame.focusables
+  }
+
+  /** The parts that take the focus now: drawn, and not disabled. */
+  function eligible() {
+    return candidates().filter((item) => !item.disabled)
+  }
+
+  /**
+   * The parts Tab moves between: those with a `tabIndex` first, lowest first, then the rest in
+   * draw order. A negative `tabIndex` leaves a part out.
+   */
+  function tabOrder() {
+    const all = eligible()
+    const ranked = all.filter((item) => item.tabIndex !== undefined && (item.tabIndex ?? 0) >= 0)
+    ranked.sort((left, right) => (left.tabIndex ?? 0) - (right.tabIndex ?? 0))
+    return ranked.concat(all.filter((item) => item.tabIndex === undefined))
+  }
+
+  /** The part by its id, or the first one of a component by the component's id. */
+  function targetOf(id: string) {
+    return (
+      frame.focusables.find((item) => item.id === id) ??
+      frame.focusables.find((item) => item.root === id && !item.disabled)
+    )
+  }
+
+  /** Moves the focus to a part; false when it takes none now. */
+  function focusOn(target: Focusable | undefined, reason: string) {
+    if (!target || target.disabled) {
+      return false
+    }
+    if (frame.traps.length && !target.trapped) {
+      return false
+    }
+    if (frame.focused !== target.id) {
+      frame.focused = target.id
+      focusReason = reason
+      frame.redraw()
+    }
+    return true
+  }
+
+  /** Moves the focus to a part by its id, or to a component's first part by the component's id. */
+  function focus(id: string, reason = "programmatic") {
+    return focusOn(targetOf(id), reason)
+  }
+
+  /** Moves the focus to a component's own first part: an id with a slash never takes it. */
+  function focusComponent(id: string) {
+    return focusOn(
+      frame.focusables.find((item) => item.root === id && !item.disabled),
+      "programmatic",
+    )
+  }
+
+  /** Calls `onBlur` and `onFocus` once, when the focused part changed: true when it did. */
+  function deliverFocus(allowed?: (root: string) => boolean) {
+    const next = frame.focusables.find((item) => item.id === frame.focused) ?? null
+    if ((next?.id ?? "") === (focusHeard?.id ?? "")) {
+      focusHeard = next
+      return false
+    }
+    if (next && allowed && !allowed(next.root)) {
+      return false
+    }
+    const reason = next ? focusReason : "removed"
+    if (focusHeard) {
+      focusHeard.onBlur?.({ id: focusHeard.root, part: focusHeard.id, reason })
+    }
+    if (next) {
+      next.onFocus?.({ id: next.root, part: next.id, reason })
+    }
+    focusHeard = next
+    focusReason = "auto"
+    return true
+  }
+
+  /** Records the focus callback a draw would have delivered, for the open transaction. */
+  function recordFocus() {
+    const tx = transaction
+    if (!tx || !tx.recording || frame.focused === tx.last) {
+      return
+    }
+    tx.last = frame.focused
+    const part = frame.focusables.find((item) => item.id === frame.focused) ?? null
+    tx.queue.push({ part, root: part ? part.root : "", chain: 0 })
+  }
+
+  function beginFocusTransaction() {
+    transaction = {
+      focused: frame.focused,
+      heard: focusHeard ? focusHeard.id : "",
+      openTraps: openTraps.slice(),
+      focusStack: focusStack.slice(),
+      queue: [],
+      last: frame.focused,
+      recording: true,
+    }
+    focusHeld = true
+  }
+
+  /** Puts the focus and the trap stack back, redraws behind the gate, and drops the queue. */
+  function rollbackFocusTransaction(tx: FocusTransaction, settle: () => void) {
+    tx.recording = false
+    openTraps = tx.openTraps.slice()
+    focusStack.length = 0
+    for (const id of tx.focusStack) {
+      focusStack.push(id)
+    }
+    frame.focused = tx.focused
+    focusHeard = tx.heard ? (frame.focusables.find((item) => item.id === tx.heard) ?? null) : null
+    frame.redraw()
+    settle()
+    // A view that changed during the step, such as an opened dialog, may insist on another part:
+    // let it take the focus without callbacks, so the next draw stays silent.
+    focusHeard = frame.focusables.find((item) => item.id === frame.focused) ?? null
+    focusReason = "auto"
+    transaction = null
+    focusHeld = false
+  }
+
+  function endFocusTransaction(allowed: (root: string) => boolean, settle: () => void) {
+    const tx = transaction
+    if (!tx) {
+      return false
+    }
+    settle()
+    const checked = new Map<string, boolean>()
+    const check = (root: string) => {
+      if (!root) {
+        return true
+      }
+      const known = checked.get(root)
+      if (known !== undefined) {
+        return known
+      }
+      const allowedRoot = allowed(root)
+      checked.set(root, allowedRoot)
+      return allowedRoot
+    }
+    const firstHeard = tx.heard
+      ? (frame.focusables.find((item) => item.id === tx.heard) ?? null)
+      : null
+    for (const event of tx.queue) {
+      if (event.part && !check(event.root)) {
+        rollbackFocusTransaction(tx, settle)
+        return false
+      }
+    }
+    let heard = firstHeard
+    let index = 0
+    while (index < tx.queue.length) {
+      const event = tx.queue[index]
+      index++
+      const queued = tx.queue.length
+      if (event.part) {
+        if (!check(event.root)) {
+          rollbackFocusTransaction(tx, settle)
+          return false
+        }
+        if ((heard?.id ?? "") !== event.part.id) {
+          if (heard) {
+            heard.onBlur?.({ id: heard.root, part: heard.id, reason: "programmatic" })
+          }
+          event.part.onFocus?.({ id: event.part.root, part: event.part.id, reason: "programmatic" })
+          heard = event.part
+        }
+      } else if (heard) {
+        heard.onBlur?.({ id: heard.root, part: heard.id, reason: "programmatic" })
+        heard = null
+      }
+      settle()
+      const chain = event.chain + 1
+      for (let added = queued; added < tx.queue.length; added++) {
+        tx.queue[added].chain = Math.max(tx.queue[added].chain, chain)
+        if (tx.queue[added].chain >= FOCUS_HOPS) {
+          rollbackFocusTransaction(tx, settle)
+          return false
+        }
+      }
+    }
+    focusHeard = heard
+    focusReason = "auto"
+    transaction = null
+    focusHeld = false
+    return true
   }
 
   function compose() {
@@ -192,22 +424,87 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.cursor = null
     frame.trapDepth = 0
     frame.traps.length = 0
+    frame.trapIds.length = 0
     frame.agents.length = 0
     frame.regions.length = 0
     frame.owner = ""
     frame.animating = false
+    const before = frame.focused
+    const trapsBefore = openTraps
+    openTraps = []
     options.view(frame)
-    const eligible = candidates()
-    if (eligible.length && !eligible.some((item) => item.id === frame.focused)) {
-      frame.focused = eligible[0].id
+    const trapsAfter = frame.trapIds.slice()
+    let common = 0
+    while (
+      common < trapsBefore.length &&
+      common < trapsAfter.length &&
+      trapsBefore[common] === trapsAfter[common]
+    ) {
+      common++
+    }
+    // A dialog that closed gives the focus back to what had it when it opened, the innermost
+    // first.
+    let restored = ""
+    for (let index = trapsBefore.length - 1; index >= common; index--) {
+      const saved = focusStack.pop()
+      if (saved !== undefined) {
+        restored = saved
+      }
+    }
+    // A dialog that opened remembers what had the focus behind it.
+    for (let index = common; index < trapsAfter.length; index++) {
+      focusStack.push(before)
+    }
+    openTraps = trapsAfter
+    // Whether the parts drawn above saw the focus the frame ends with.
+    let refocus = false
+    // A dialog that opened takes the focus, inside the one that opened last.
+    const opened = trapsAfter.length - common
+    if (opened > 0) {
+      const innermost = trapsAfter[trapsAfter.length - 1]
+      const members = eligible().filter((item) => item.trap === innermost)
+      const next = members.find((item) => item.autoFocus) ?? members[0]
+      if (next && frame.focused !== next.id) {
+        frame.focused = next.id
+        focusReason = "auto"
+        refocus = true
+      }
+    }
+    const back = restored ? eligible().find((item) => item.id === restored) : undefined
+    if (back) {
+      if (frame.focused !== back.id) {
+        frame.focused = back.id
+        focusReason = "restore"
+        refocus = true
+      }
+    }
+    const order = eligible()
+    if (order.length && !order.some((item) => item.id === frame.focused)) {
+      // A dialog that closed without its saved part goes to the first eligible part; otherwise
+      // the component that asked with `autoFocus`, then the first.
+      const next = restored ? order[0] : (order.find((item) => item.autoFocus) ?? order[0])
+      frame.focused = next.id
+      focusReason = restored ? "restore" : "auto"
       // What was drawn didn't know its focus yet.
       compose()
+      return
     }
-  }
-
-  /** While a dialog is open, only its parts take the focus, even when it has none. */
-  function candidates() {
-    return frame.traps.length ? frame.focusables.filter((item) => item.trapped) : frame.focusables
+    if (!order.length && frame.focused) {
+      // Nothing can take the focus: the part that had it, disabled or gone, loses it.
+      frame.focused = ""
+      focusReason = "removed"
+      refocus = true
+    }
+    if (refocus) {
+      // Draw again so the parts that gained or lost the focus show it now.
+      compose()
+      return
+    }
+    if (transaction) {
+      recordFocus()
+    } else if (!focusHeld) {
+      deliverFocus()
+    }
   }
 
   /**
@@ -269,22 +566,22 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         continue
       }
       const click = mouse.action === "press" && mouse.button === "left"
-      if (click && region.owner) {
-        frame.focused = region.owner
+      const owner = region.owner ? targetOf(region.owner) : undefined
+      if (click && region.owner && !owner?.disabled) {
+        focus(region.owner, "click")
       }
-      if (region.mouse?.(item)) {
+      if (!owner?.disabled && region.mouse?.(item)) {
         frame.redraw()
         return true
       }
-      if (click && (region.owner || region.press)) {
+      if (click && !owner?.disabled && (region.owner || region.press)) {
         region.press?.(item)
         frame.redraw()
         return true
       }
       const arrow = ARROWS[mouse.action]
-      if (arrow && region.owner) {
-        const target = frame.focusables.find((candidate) => candidate.id === region.owner)
-        if (target?.keys(arrowKey(arrow))) {
+      if (arrow && region.owner && !owner?.disabled) {
+        if (owner?.keys(arrowKey(arrow))) {
           frame.redraw()
           return true
         }
@@ -308,16 +605,28 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       return point(item, item.mouse)
     }
     if ((item.name === "tab" && !item.ctrl && !item.alt) || matchesShortcut(item, "shift+tab")) {
-      const eligible = candidates()
-      if (eligible.length && item.name !== "paste") {
-        const at = eligible.findIndex((candidate) => candidate.id === frame.focused)
-        const step = item.shift ? eligible.length - 1 : 1
-        frame.focused = eligible[(Math.max(0, at) + step) % eligible.length].id
+      // A part that takes Tab gets it first, for tab insertion or completion.
+      const current = eligible().find((candidate) => candidate.id === frame.focused)
+      if (current?.acceptsTab && current.keys(item)) {
+        frame.redraw()
+        return true
+      }
+      const order = tabOrder()
+      if (order.length && item.name !== "paste") {
+        const at = order.findIndex((candidate) => candidate.id === frame.focused)
+        if (at < 0) {
+          frame.focused = order[item.shift ? order.length - 1 : 0].id
+          focusReason = item.shift ? "shift-tab" : "tab"
+        } else {
+          const step = item.shift ? order.length - 1 : 1
+          frame.focused = order[(at + step) % order.length].id
+          focusReason = item.shift ? "shift-tab" : "tab"
+        }
         frame.redraw()
         return true
       }
     }
-    const focused = candidates().find((candidate) => candidate.id === frame.focused)
+    const focused = eligible().find((candidate) => candidate.id === frame.focused)
     if (focused?.keys(item)) {
       frame.redraw()
       return true
@@ -599,6 +908,19 @@ function runApp(options: AppOptions) {
       return completion
     },
     redraw: () => loop.frame.redraw(),
+    /**
+     * Moves the focus to a part by its id, or to a component's id for its first part that takes
+     * keys. False when it isn't drawn, takes no keys, or a dialog keeps it out.
+     */
+    focus: (id: string) => {
+      const moved = loop.frame.focus(id)
+      if (moved) {
+        paint()
+      }
+      return moved
+    },
+    /** The id of the part with the focus, or "" when none takes it. */
+    focused: () => loop.frame.focused,
     /** Draws now what changed, instead of on the next turn of the event loop. */
     settle: paint,
     press: (shortcut: string) => {
@@ -835,6 +1157,15 @@ function createTestApp(
     graphics: () => loop.frame.graphicsOut.splice(0).join(""),
     /** What the app put on the clipboard, oldest first. */
     copied: () => copied.slice(),
+    /**
+     * Moves the focus to a part by its id, or to a component's id for its first part that takes
+     * keys. False when it isn't drawn, takes no keys, or a dialog keeps it out.
+     */
+    focus(id: string) {
+      const moved = loop.frame.focus(id)
+      settle()
+      return moved
+    },
     /** The id of the part with the focus. */
     focused: () => loop.frame.focused,
     resize: (columns: number, rows: number) => {
