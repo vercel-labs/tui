@@ -72,6 +72,16 @@ The arrow keys move through the list, Enter picks a fruit, and Ctrl+C quits.
 
 `tui/agent` is an MCP server that lets an agent read and act on a running app with `snapshot` and `act`. `createTestApp` runs an app with no terminal, so a test presses keys, types, clicks, and reads the screen back. See [Agents](https://tui-sdk.dev/docs/guides/agents) and [Testing](https://tui-sdk.dev/docs/guides/testing).
 
+## Agent skill
+
+Install the skill for coding agents:
+
+```console
+$ npx skills add vercel-labs/tui
+```
+
+The skill covers the app loop, components, keys, paste, mouse, layout, prompts, the agent server, and Node and scriptc builds.
+
 ## Examples
 
 Run an example from a clone of the repository:
