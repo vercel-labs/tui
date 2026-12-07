@@ -23,6 +23,8 @@ interface AgentChange {
   /** Which of its values: `value`, `open`, `highlighted`... */
   key: string
   value: AgentValue
+  /** Whether its component keeps its values from agents, as it was when the change happened. @internal */
+  secret?: boolean
 }
 
 /**
@@ -119,6 +121,8 @@ interface PrimitiveContext<Props> {
   labelOf: (value: string) => string
   /** Runs the `press` of the item drawn with `value`. False when there's none. */
   press: (value: string, key: Key | null) => boolean
+  /** How the component asks agents to see it, from its props. */
+  agent: () => "secret" | "hidden" | undefined
   /** Draws again. */
   redraw: () => void
 }
@@ -167,6 +171,7 @@ function controllable<Props, T extends AgentValue>(
   }
   function set(value: T, reason: string, key: Key | null) {
     const details = createChangeDetails(reason, key)
+    const secret = context.agent() === "secret"
     notify(context.props(), value, details)
     if (details.canceled) {
       return false
@@ -177,7 +182,7 @@ function controllable<Props, T extends AgentValue>(
     } else if (given !== value) {
       controlledChanged = true
     }
-    agentChanges?.push({ ref: context.id, key: name, value })
+    agentChanges?.push({ ref: context.id, key: name, value, secret })
     context.redraw()
     return true
   }
@@ -380,6 +385,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         press(key)
         return true
       },
+      agent: () => core.props.agent,
       redraw: () => core.frame.redraw(),
     }
     const state = definition.state(context)

@@ -111,6 +111,37 @@ test("a secret component's values read redacted", () => {
   assert.deepEqual(result.changes, [{ ref: "token", key: "value", value: "[redacted]" }])
 })
 
+test("a secret change stays redacted when its component goes away", () => {
+  let shown = true
+  const app = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame: Frame) => {
+      if (shown) {
+        Input.Root(
+          frame,
+          {
+            id: "token",
+            agent: "secret",
+            value: "secret-value",
+            onValueChange: () => (shown = false),
+          },
+          (root) => Input.Field(root, { x: 0, y: 0, columns: 20, rows: 1 }),
+        )
+      } else {
+        text(frame, 0, 0, "gone")
+      }
+    },
+  })
+  const result = createAgent(app).act({
+    steps: [{ ref: "token", action: "setValue", args: ["hunter2"] }],
+  })
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(result.changes, [{ ref: "token", key: "value", value: "[redacted]" }])
+  assert.deepEqual(result.snapshot.components, [])
+  assert.equal(JSON.stringify(result).includes("hunter2"), false)
+})
+
 test("a snapshot masks secret text and blanks hidden text, while the screen keeps it", () => {
   const app = createTestApp({
     columns: 20,
