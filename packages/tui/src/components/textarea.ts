@@ -11,7 +11,7 @@ import {
 } from "../primitive/primitive.ts"
 import { type Key, matchesShortcut } from "../terminal/keys.ts"
 import {
-  breaksBetween,
+  breaksBetweenCodes,
   clusterAt,
   clusterEnd,
   clusterWidth,
@@ -59,19 +59,37 @@ function layout(value: string, columns: number) {
   while (true) {
     const newline = value.indexOf("\n", start)
     const stop = newline < 0 ? value.length : newline
+    // A line of ASCII only breaks at spaces: no CJK letter, glue or joiner is ASCII.
+    let plain = true
+    for (let index = start; index < stop; index++) {
+      if (value.charCodeAt(index) >= 0x80) {
+        plain = false
+        break
+      }
+    }
     let rowStart = start
     let used = 0
     let breakAt = -1
-    let previous = ""
+    let previousFirst = 0
+    let previousLast = 0
+    let previousWide = false
     let at = start
     while (at < stop) {
       const packed = clusterAt(value, at)
       const end = clusterEnd(packed)
       const width = clusterWidth(packed)
-      const space = end === at + 1 && isBreakingSpaceCode(value.charCodeAt(at))
-      const cluster = space ? "" : value.slice(at, end)
-      if (!space && at > rowStart && used > 0 && breaksBetween(previous, cluster)) {
-        breakAt = at
+      const unit = value.charCodeAt(at)
+      const space = end === at + 1 && isBreakingSpaceCode(unit)
+      let wide = false
+      let first = unit
+      if (!plain) {
+        wide = end > at + 1 || unit >= 0x80
+        first = wide ? (value.codePointAt(at) ?? 0) : unit
+        if (!space && at > rowStart && used > 0 && (wide || previousWide)) {
+          if (breaksBetweenCodes(previousFirst, previousLast, first)) {
+            breakAt = at
+          }
+        }
       }
       if (used + width > room && !space && at > rowStart) {
         const cut = breakAt > rowStart ? breakAt : at
@@ -84,8 +102,12 @@ function layout(value: string, columns: number) {
       at = end
       if (space) {
         breakAt = at
+        previousWide = false
+      } else if (!plain) {
+        previousWide = wide
+        previousFirst = first
+        previousLast = wide ? value.charCodeAt(end - 1) : unit
       }
-      previous = cluster
     }
     rows.push({ start: rowStart, end: stop })
     if (newline < 0) {
