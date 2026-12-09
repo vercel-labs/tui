@@ -11,6 +11,7 @@ import {
   Input,
   Listbox,
   type ListboxItem,
+  RadioGroup,
   Select,
   Slider,
   Switch,
@@ -217,6 +218,22 @@ function switchApp() {
   })
 }
 
+const radioItems: ListboxItem[] = Array.from({ length: 2000 }, (_, index) => ({
+  value: `radio-${index}`,
+  label: `Radio ${String(index).padStart(4, "0")}`,
+}))
+
+function radioApp() {
+  return createTestApp({
+    columns,
+    rows: 1,
+    view: (frame: Frame) =>
+      RadioGroup.Root(frame, { id: "radio", items: radioItems }, (root) =>
+        RadioGroup.Content(root, frame.rect),
+      ),
+  })
+}
+
 const checkboxItems: ListboxItem[] = Array.from({ length: 2000 }, (_, index) => ({
   value: `check-${index}`,
   label: `Check ${String(index).padStart(4, "0")}`,
@@ -337,6 +354,19 @@ function cases(): Case[] {
       alloc: true,
     },
     { label: "switch frame", app: switchFrame, ops: 500, alloc: true },
+  )
+
+  const radioArrow = radioApp()
+  const radioFrame = radioApp()
+  out.push(
+    {
+      label: "radio 2k arrow",
+      app: radioArrow,
+      run: () => radioArrow.press("down"),
+      ops: 500,
+      alloc: true,
+    },
+    { label: "radio 2k frame", app: radioFrame, ops: 300, alloc: true },
   )
 
   const checkboxArrow = checkboxApp()

@@ -62,7 +62,10 @@ function createRadioGroup() {
       offset: 0,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
+      const navigation = createListNavigation({
+        orientation: "both",
+        loop: () => context.props().loop ?? true,
+      })
       const typeahead = createTypeahead()
       function items() {
         return context.props().items ?? NO_ITEMS
@@ -93,45 +96,31 @@ function createRadioGroup() {
         }
         state.value.set(value, "list-navigation", key)
       }
-      function sideways(key: Key) {
-        if (key.ctrl || key.alt || (key.name !== "left" && key.name !== "right")) {
-          return false
-        }
-        const all = values()
-        if (!all.length) {
-          return false
-        }
-        const at = Math.max(0, all.indexOf(current()))
-        const step = key.name === "left" ? -1 : 1
-        let index = at + step
-        if (context.props().loop ?? true) {
-          index = (index + all.length) % all.length
-        } else {
-          index = Math.max(0, Math.min(all.length - 1, index))
-        }
-        const next = all[index]
-        if (next === undefined) {
-          return false
-        }
-        moveTo(next, key)
-        return true
-      }
       function navigate(key: Key) {
         if (context.props().disabled === true) {
           return false
         }
-        const all = values()
-        const at = current()
-        if (sideways(key)) {
-          return true
+        if (key.ctrl && (key.name === "left" || key.name === "right")) {
+          return false
         }
-        const moved = navigation.move(all, at, key)
-        if (moved !== null) {
-          moveTo(moved, key)
-          return true
+        const all = items()
+        const at = current()
+        // Navigation reads the items themselves, so an edit anywhere in an array
+        // changed in place is seen on the next key, however long the group is.
+        const index = navigation.moveIndex(
+          all.length,
+          all.findIndex((item) => item.value === at),
+          key,
+        )
+        if (index !== null) {
+          const moved = all[index]?.value
+          if (moved !== undefined) {
+            moveTo(moved, key)
+            return true
+          }
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(all, labelOf, at, key)
+          const found = typeahead.find(values(), labelOf, at, key)
           if (found !== null) {
             moveTo(found, key)
             return true
