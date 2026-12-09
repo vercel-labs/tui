@@ -170,3 +170,18 @@ test("mod+enter waits for Ctrl+Enter to submit, and clear empties the text", () 
   assert.deepEqual(app.screen(), ["", "", ""])
   assert.equal(ref.api?.clear(), false)
 })
+
+test("an empty focused textarea draws at a width of -1, 0 and 1", () => {
+  for (const columns of [-1, 0, 1]) {
+    const app = createTestApp({
+      columns: 4,
+      rows: 2,
+      view: (frame: Frame) =>
+        Textarea.Root(frame, { id: "empty" }, (root) =>
+          Textarea.Field(root, { x: 0, y: 0, columns, rows: 1 }),
+        ),
+    })
+    assert.equal(app.focused(), "empty/field")
+    assert.deepEqual(app.screen(), ["", ""])
+  }
+})

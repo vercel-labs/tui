@@ -23,6 +23,46 @@ interface FocusDetails {
   reason: string
 }
 
+/**
+ * A part that layers over what's behind it, drawn while a frame is made: a dialog, or an open
+ * menu. The last one drawn is on top and hears Escape and presses outside it.
+ * @internal
+ */
+interface Layer {
+  /** The part that draws it, such as `dialog/content`. */
+  id: string
+  /** The component it belongs to. */
+  owner: string
+  /** Where it is, for a press outside it. */
+  rect: Rect
+  /** Whether it blocks keys, clicks, and the focus behind it, as a dialog does. */
+  modal: boolean
+  /** Whether a point is on it: this rect, and its anchor's. Null when `rect` is all there is. */
+  contains: ((x: number, y: number) => boolean) | null
+  /** Its keys, seen before the focused part's, Tab included. */
+  keysFirst: ((key: Key) => boolean) | null
+  /** The component that owns `keysFirst`: a layer can carry an ancestor's handler. */
+  keysFirstOwner: string
+  /** Its own keys, after the focused part left the key alone. */
+  keys: ((key: Key) => boolean) | null
+  /** The component that owns `keys`. */
+  keysOwner: string
+  /** Closes it on Escape, after its own keys left the key alone. */
+  onEscape: ((key: Key) => boolean) | null
+  /** The component that owns `onEscape`. */
+  onEscapeOwner: string
+  /** Handles a press outside it. */
+  onOutsidePress: ((key: Key) => boolean) | null
+  /** The component that owns `onOutsidePress`. */
+  onOutsidePressOwner: string
+  /** The part or component id to focus when it opens. */
+  initialFocus: string
+  /** The part or component id to focus when it closes. */
+  finalFocus: string
+  /** Whether the focus goes back to where it was when it closes. True unless set. */
+  restoreFocus: boolean
+}
+
 /** A part that takes keys while it has the focus, registered as a frame is drawn. */
 interface Focusable {
   id: string
@@ -73,6 +113,27 @@ interface Frame {
   styles: Styles
   /** What components draw with: the app's `theme`. */
   theme: Theme
+  /**
+   * The terminal's background as `#rrggbb`, once it has said what it is; null until then, and in
+   * a terminal that doesn't say.
+   */
+  background: string | null
+  /**
+   * The tint of the terminal's background that a theme's `"auto"` surface is drawn in; null
+   * until the background is known, with fewer than every color, and when the app turns
+   * `surfaces` off.
+   */
+  tint: StyleInput | null
+  /**
+   * @internal Whether raised parts can have a surface: the app left `surfaces` on, in a terminal
+   * that shows every color.
+   */
+  surfaces: boolean
+  /**
+   * @internal Whether the frame just drawn has anything whose look the surface changes: a
+   * raised part, or a row resting on it. The answer draws the view only when it does.
+   */
+  surfaceUsed: boolean
   /** The glyphs components draw with: the app's, or `defaultGlyphs`. */
   glyphs: Glyphs
   /** The spacing components draw with: the app's, or `defaultSpacing`. */
@@ -140,6 +201,8 @@ interface Frame {
   blocked: boolean
   /** @internal The nearest part's keys below the one being drawn. */
   keysHandler: ((key: Key) => boolean) | null
+  /** @internal The component that owns `keysHandler`. */
+  keysHandlerOwner: string
   /** @internal */
   focusables: Focusable[]
   /** @internal */
@@ -158,8 +221,13 @@ interface Frame {
   agents: AgentEntry[]
   /** @internal Where parts marked secret or hidden were drawn, for agent screens. */
   privateParts: { rect: Rect; privacy: "secret" | "hidden" }[]
-  /** @internal The keys of each open dialog, outermost first. */
-  traps: ((key: Key) => boolean)[]
+  /** @internal The layers drawn this frame, in draw order: the last is on top. */
+  layers: Layer[]
+  /**
+   * @internal While an agent step runs, whether the component that owns a keys-first part may
+   * take a key. Null for the user's own keys.
+   */
+  keysFirstAllowed: ((root: string) => boolean) | null
   /** @internal */
   redraw: () => void
   /**
@@ -192,6 +260,10 @@ function createFrame(
     cells,
     styles,
     theme,
+    background: null,
+    tint: null,
+    surfaces: false,
+    surfaceUsed: false,
     glyphs,
     spacing,
     rect: { x: 0, y: 0, columns: cells.columns, rows: cells.rows },
@@ -214,6 +286,7 @@ function createFrame(
     owner: "",
     blocked: false,
     keysHandler: null,
+    keysHandlerOwner: "",
     focusables: [],
     focused: "",
     serial: serials++,
@@ -221,7 +294,8 @@ function createFrame(
     seen: new Set(),
     trapDepth: 0,
     trapIds: [],
-    traps: [],
+    layers: [],
+    keysFirstAllowed: null,
     agents: [],
     privateParts: [],
     redraw,
@@ -233,7 +307,7 @@ function createFrame(
 }
 
 /**
- * Writes one line of text at a point of the frame, clipped to `rect`'s right edge when given.
+ * Writes one line of text at a point of the frame, clipped to `clip`, the frame's rect by default.
  * @experimental
  */
 function text(
@@ -248,7 +322,7 @@ function text(
     return x
   }
   const id = typeof style === "number" ? style : frame.styles.style(style)
-  return write(frame.cells, Math.max(x, clip.x), y, value, id, clip.x + clip.columns)
+  return write(frame.cells, x, y, value, id, clip.x + clip.columns, clip.x)
 }
 
 /**
@@ -480,8 +554,10 @@ function split(rect: Rect, direction: "rows" | "columns", sizes: SplitSizes, gap
   for (const part of parts) {
     excess += part.size
   }
+  // The last parts give up what does not fit, but not below their minimum.
   for (let index = parts.length - 1; index >= 0 && excess > 0; index--) {
-    const take = Math.min(parts[index].size, excess)
+    const room = parts[index].size - parts[index].min
+    const take = Math.min(room, excess)
     parts[index].size -= take
     excess -= take
   }
@@ -566,6 +642,7 @@ export {
   type FocusDetails,
   type Frame,
   inset,
+  type Layer,
   paint,
   type Region,
   split,

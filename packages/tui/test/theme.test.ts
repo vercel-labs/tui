@@ -337,6 +337,43 @@ test("on a raised surface, a list's highlight keeps its own background", () => {
   assert.equal(plain.cell(2, 1).fg, 3)
 })
 
+test("a custom surface's foreground and text attributes reach raised controls", () => {
+  const app = createTestApp({
+    columns: 12,
+    rows: 1,
+    theme: { ...defaultTheme, surface: { bg: 5, fg: 3, bold: true } },
+    view: (frame) =>
+      Input.Root(frame, { id: "name", defaultValue: "abc" }, (root) =>
+        Input.Field(root, { x: 0, y: 0, columns: 12, rows: 1 }),
+      ),
+  })
+  const cell = app.cell(0, 0)
+  assert.equal(cell.bg, 5)
+  assert.equal(cell.fg, 3)
+  assert.equal(cell.bold, true)
+})
+
+test("an unfocused list's selected row keeps its own colors on a surface", () => {
+  const app = createTestApp({
+    columns: 12,
+    rows: 4,
+    theme: { ...defaultTheme, selected: { bg: 4, fg: 0 }, surface: { bg: 5, fg: 3 } },
+    view: (frame) => {
+      Button.Root(frame, { id: "go", label: "Go", autoFocus: true }, (root) =>
+        Button.Content(root, { x: 0, y: 0, columns: 12, rows: 1 }),
+      )
+      Listbox.Root(
+        frame,
+        { id: "list", items: choices, defaultValue: "b", defaultHighlighted: "b" },
+        (root) => Listbox.Content(root, { x: 0, y: 1, columns: 12, rows: 3 }),
+      )
+    },
+  })
+  const cell = app.cell(0, 2)
+  assert.equal(cell.bg, 4)
+  assert.equal(cell.fg, 0)
+})
+
 test("buttons, radios, switches, selects and sliders draw their instance style", () => {
   const app = createTestApp({
     columns: 30,

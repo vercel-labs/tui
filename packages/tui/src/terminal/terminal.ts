@@ -238,6 +238,8 @@ const SIGNALS = [
 // How long the app's `onSignal` hook may run before the process exits anyway, so cleanup that
 // hangs never keeps a dead terminal app around.
 const SIGNAL_TIMEOUT = 2000
+/** How long a suspend waits for a SIGCONT before taking the terminal back anyway. */
+const SUSPEND_RESTART = 100
 
 /** A signal that ends an app, with the code the shell expects. @experimental */
 type SignalName = "SIGHUP" | "SIGINT" | "SIGQUIT" | "SIGTERM"
@@ -269,6 +271,8 @@ function bindTerminal(options: TerminalOptions) {
   // Keeps the event loop alive while stopped: resumed, the process must still be there to take
   // the terminal again.
   let keeper: ReturnType<typeof setInterval> | null = null
+  // Takes the terminal back when a suspend sent no SIGCONT: a stop some systems ignore.
+  let restartTimer: ReturnType<typeof setTimeout> | null = null
   // stdin and stdout keep their one listener across suspends: leaving removes neither, so entering
   // must not add a second one.
   let inputWatched = false
@@ -467,6 +471,16 @@ function bindTerminal(options: TerminalOptions) {
 
   /** Puts the terminal back: every mode the app turned on, the cursor shown, and the screen it took. */
   function leave() {
+    // Before the `bound` guard: a restore or exit while suspended has already given the
+    // terminal back, but must still stop a pending restart.
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+    if (keeper !== null) {
+      clearInterval(keeper)
+      keeper = null
+    }
     if (!bound) {
       return
     }
@@ -669,10 +683,17 @@ function bindTerminal(options: TerminalOptions) {
     } catch {
       // A platform without job control: take the terminal back and draw it again.
       suspended = false
-      clearInterval(keeper)
-      keeper = null
+      if (keeper !== null) {
+        clearInterval(keeper)
+        keeper = null
+      }
       restart()
+      return
     }
+    // A system may ignore the stop, for a process in an orphaned process group, and send no
+    // SIGCONT. Timers do not run while the process is stopped, so this reaches a real stop only
+    // once it is continued, and onContinue clears it.
+    restartTimer = setTimeout(onContinue, SUSPEND_RESTART)
   }
 
   /** Takes the terminal again and draws it, after a suspend or a failed one. */
@@ -687,12 +708,16 @@ function bindTerminal(options: TerminalOptions) {
   }
 
   function onContinue() {
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
     unwatch("SIGCONT", onContinue)
     if (!suspended) {
       return
     }
     suspended = false
-    if (keeper) {
+    if (keeper !== null) {
       clearInterval(keeper)
       keeper = null
     }

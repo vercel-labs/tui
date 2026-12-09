@@ -94,6 +94,13 @@ test("code blocks keep their spaces and break anywhere; tables fit their width",
   ])
 })
 
+test("a table too large for a spread lays out without a RangeError", () => {
+  const manyRows = `| a | b |\n|---|---|\n${"| x | y |\n".repeat(150_000)}`
+  assert.doesNotThrow(() => markdown.lines(manyRows, 40), "150,000 rows")
+  const manyCells = `|${"a|".repeat(200_000)}\n|---|\n`
+  assert.doesNotThrow(() => markdown.lines(manyCells, 40), "200,000 cells in a row")
+})
+
 test("deeply nested quotes and lists lay their words out instead of overflowing", () => {
   for (const marker of ["> ", "- "]) {
     const lines = markdown.lines(marker.repeat(5000) + "hello", 80)

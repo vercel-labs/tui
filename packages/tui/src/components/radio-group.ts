@@ -2,6 +2,7 @@ import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -20,7 +21,7 @@ const NONE: StyleInput = {}
 const NO_ITEMS: readonly ListboxItem[] = []
 
 /** @experimental */
-interface RadioGroupProps extends RootProps {
+interface RadioGroupProps extends RootProps, ListKeysProps {
   /** The choices, drawn by `Content` when it is given no body. */
   items?: readonly ListboxItem[]
   /** The chosen item's value, controlled. */
@@ -129,13 +130,16 @@ function createRadioGroup() {
           moveTo(moved, key)
           return true
         }
-        const found = typeahead.find(all, labelOf, at, key)
-        if (found !== null) {
-          moveTo(found, key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(all, labelOf, at, key)
+          if (found !== null) {
+            moveTo(found, key)
+            return true
+          }
         }
         const plain = !key.ctrl && !key.alt && !key.shift
-        const space = key.name === "char" && key.text === " " && plain
+        const space =
+          context.props().spaceSelects !== false && key.name === "char" && key.text === " " && plain
         if ((space || (key.name === "enter" && plain)) && key.alone && at) {
           choose(at, key)
           return true
@@ -225,6 +229,24 @@ function createRadioGroup() {
       const live = slot("content", {
         focusable: true,
         keys: (key, part) => part.api.navigate(key),
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            part.props.disabled === true ||
+            part.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const item = part.api.items()[part.state.offset + mouse.y - part.rect.y]
+          if (!item) {
+            return false
+          }
+          part.api.select(item.value, key)
+          return true
+        },
         draw: (part) => drawRadioGroup(part),
       })
       const off = slot("content", { draw: (part) => drawRadioGroup(part) })

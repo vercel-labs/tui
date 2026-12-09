@@ -107,6 +107,11 @@ const catalog: Record<
     "Four overlapping windows, dragged by their title bars.",
     0,
   ],
+  disk: [
+    "Apps",
+    "Where the space went",
+    "The current directory as a tree with sizes beside a treemap. Both follow the same selection.",
+  ],
   finder: [
     "Apps",
     "A palette over 12,480 files",

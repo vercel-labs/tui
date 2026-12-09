@@ -47,3 +47,9 @@ test("a box draws its border and title, and gives the inside", () => {
   fill(cells, inside)
   assert.equal(rowText(cells, 1), "│          │")
 })
+
+test("a joined BMP pictograph takes two cells", () => {
+  const cells = createCells(6, 1)
+  write(cells, 0, 0, "❤‍❤x")
+  assert.deepEqual(Array.from(cells.widths.subarray(0, 6)), [2, 0, 1, 1, 1, 1])
+})

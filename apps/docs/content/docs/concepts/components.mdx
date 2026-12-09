@@ -156,6 +156,122 @@ console.log(app.screen().join("\n"))
 
 The wheel scrolled the log while the search field kept the focus, and `app.focus` cannot move the focus to the log.
 
+## List keys
+
+`Listbox`, `CheckboxGroup`, `RadioGroup`, `Table`, `Tree`, and `Select` use typed letters for typeahead and Space to pick, choose, or check the highlighted item. An app that uses those keys for commands sets `typeahead: false` and `spaceSelects: false`; the list then leaves them to the app's `keys` handler, while the keys it still owns, such as the arrows and Enter, work as before.
+
+```ts
+import assert from "node:assert/strict"
+import { createTestApp, type Frame, Listbox } from "tui"
+
+const mailboxes = [
+  { value: "inbox", label: "Inbox" },
+  { value: "drafts", label: "Drafts" },
+  { value: "sent", label: "Sent" },
+]
+const state = { picked: "", action: "" }
+
+const app = createTestApp({
+  columns: 16,
+  rows: 3,
+  view: (frame: Frame) => {
+    Listbox.Root(
+      frame,
+      {
+        id: "mailboxes",
+        items: mailboxes,
+        typeahead: false,
+        spaceSelects: false,
+        onValueChange: (value) => (state.picked = value),
+      },
+      (root) => Listbox.Content(root, frame.rect),
+    )
+  },
+  keys: (key) => {
+    if (key.name === "char" && key.text === "s") {
+      state.action = "star"
+      return true
+    }
+    if (key.name === "char" && key.text === " ") {
+      state.action = "preview"
+      return true
+    }
+    return false
+  },
+})
+
+app.press("s")
+app.press("space")
+assert.equal(state.action, "preview")
+assert.equal(state.picked, "")
+app.press("down")
+app.press("enter")
+assert.equal(state.picked, "drafts")
+console.log(app.screen().join("\n"))
+```
+
+The list leaves `s` and Space to the app, so the app stars and previews without moving the highlight or picking an item. Down and Enter still belong to the list, so the app can navigate and pick when it wants to.
+
+## Dialog keys
+
+A `Dialog` keeps the keys inside it, so an app's own `keys` handler never hears them. Its `keys(key)` prop fills that gap: it sees every key while the dialog is open, before the dialog's parts and before Tab, and returns true when it handled the key. Escape still closes the dialog unless `keys` handled it.
+
+```ts
+import assert from "node:assert/strict"
+import { createTestApp, Dialog, type Frame, text } from "tui"
+
+const state = { open: true, picked: "" }
+
+const app = createTestApp({
+  columns: 26,
+  rows: 7,
+  view: (frame: Frame) => {
+    Dialog.Root(
+      frame,
+      {
+        id: "commands",
+        open: state.open,
+        title: "Choose",
+        onOpenChange: (open) => (state.open = open),
+        keys: (key) => {
+          if (key.name !== "char") {
+            return false
+          }
+          const choice =
+            key.text === "1"
+              ? "first"
+              : key.text === "2"
+                ? "second"
+                : key.text === "3"
+                  ? "third"
+                  : ""
+          if (!choice) {
+            return false
+          }
+          state.picked = choice
+          state.open = false
+          return true
+        },
+      },
+      (root) =>
+        Dialog.Content(root, frame.rect, (content) => {
+          const x = content.rect.x + 2
+          text(content.frame, x, content.rect.y + 1, "1 first")
+          text(content.frame, x, content.rect.y + 2, "2 second")
+          text(content.frame, x, content.rect.y + 3, "3 third")
+        }),
+    )
+  },
+})
+
+app.press("2")
+assert.equal(state.picked, "second")
+assert.equal(state.open, false)
+console.log(app.screen().join("\n"))
+```
+
+The digits choose a command and close the dialog. Any other key the handler returns false for goes on to the dialog's parts; Escape goes on to close the dialog.
+
 ## Basic controls
 
 `Button`, `RadioGroup`, `Switch`, `Slider`, and `Select` are the controls a settings screen or dialog needs. Each is a `Root` and a focusable `Content` part. Each keeps its state the way the other components do, with a controlled prop, an uncontrolled default, and a change callback where it has a value. A component marked `disabled` draws with the theme's `disabled` role, takes no keys or clicks, and Tab skips it; that holds for every component, the lists and fields too.
@@ -363,7 +479,7 @@ runApp({ view })
 
 ## Theme
 
-Components, prompts, and Markdown take their styles from a `Theme`. Its roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`. Each role is a style, so it can be a color, bold, or both. `defaultTheme` fills `highlight` with palette color 6 and draws its text in the terminal's background, dims `disabled`, underlines `hover`, draws `active`, the open tab, in color 6 and underlined, colors `warning` and `info` from the palette, fills `selection` with palette color 8, and draws `focusBorder` in cyan. It uses the terminal's palette and follows its light or dark theme. Spread it to change a role:
+Components, prompts, and Markdown take their styles from a `Theme`. Its roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`, with `surface` for [surfaces](#surfaces). Each role is a style, so it can be a color, bold, or both. `defaultTheme` fills `highlight` with palette color 6 and draws its text in the terminal's background, dims `disabled`, underlines `hover`, draws `active`, the open tab, in color 6 and underlined, colors `warning` and `info` from the palette, fills `selection` with palette color 8, and draws `focusBorder` in cyan. It uses the terminal's palette and follows its light or dark theme. Spread it to change a role:
 
 ```ts
 import { defaultTheme, runApp, text } from "tui"
@@ -457,6 +573,41 @@ runApp({
   ...classic,
   view: (frame) => {
     Listbox.Root(frame, { id: "files", items: files }, (root) => Listbox.Content(root, frame.rect))
+  },
+})
+```
+
+## Surfaces
+
+A field, a text area, a select, a button and a dialog are drawn on a surface, and so is the row a list, table or tree will come back to while the focus is somewhere else. The surface is a tint of the terminal's own background: a step lighter on a dark one, a step darker on a light one, so it reads on dark, light and Solarized-style themes without the app choosing a color. On a surface a button drops its brackets; the fill says it is a button.
+
+An app asks the terminal for its background once, after its first frame, and never waits for the answer. When the answer comes the app draws again with its surfaces, and `frame.background` holds the color as `#rrggbb`. A terminal that doesn't answer, one with fewer than every color, and output that isn't a terminal keep the look without surfaces, as does the classic look.
+
+The app stays in control:
+
+- `surfaces: false` in the app's options turns them off, and the terminal isn't asked.
+- A theme's `surface` role is `"auto"` in `defaultTheme`, which is the tint. A style with a `bg` of the app's own is used as it is, on any terminal, and a theme with no `surface` has none. A component's `theme` prop sets it for one instance.
+- A component whose `style` sets a `bg` keeps that and is not raised.
+
+An app that paints a background of its own behind its components should do one of the first two, so its fields sit on a color chosen for that background. `surfaceFor("#0d1117")` is the same tint for a background the app names. To draw something of its own on the surface, an app reads `surfaceOf(frame.theme, frame.tint)`, which is null when there is none; `frame.tint` is the tint itself.
+
+```ts
+import { Button, defaultTheme, Input, runApp, text } from "tui"
+
+runApp({
+  // A surface of the app's own, on any terminal: nothing is asked of the terminal's answer.
+  theme: { ...defaultTheme, surface: { bg: "#2a2f3a" } },
+  view: (frame) => {
+    Input.Root(frame, { id: "city", placeholder: "City" }, (root) =>
+      Input.Field(root, { x: 2, y: 1, columns: 24, rows: 1 }),
+    )
+    // This button keeps a fill of its own.
+    Button.Root(frame, { id: "search", label: "Search", style: { bg: 4 } }, (root) =>
+      Button.Content(root, { x: 2, y: 3, columns: 10, rows: 1 }),
+    )
+    if (frame.background !== null) {
+      text(frame, 2, 5, `The terminal's background is ${frame.background}`)
+    }
   },
 })
 ```

@@ -2,6 +2,7 @@ import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -21,7 +22,7 @@ const NONE: StyleInput = {}
 const NO_ITEMS: readonly ListboxItem[] = []
 
 /** @experimental */
-interface SelectProps extends RootProps {
+interface SelectProps extends RootProps, ListKeysProps {
   /** The choices, drawn by `Content` when it is given no body. */
   items?: readonly ListboxItem[]
   /** The chosen item's value, controlled. */
@@ -83,6 +84,7 @@ function currentOf(state: SelectState, props: SelectProps) {
 function createSelect() {
   return definePrimitive({
     name: "select",
+    raised: true,
     state: (context: PrimitiveContext<SelectProps>) => ({
       value: controllable(
         context,
@@ -151,7 +153,8 @@ function createSelect() {
         }
         const plain = !key.ctrl && !key.alt && !key.shift
         if (!state.open.get()) {
-          const space = key.name === "char" && key.text === " "
+          const space =
+            context.props().spaceSelects !== false && key.name === "char" && key.text === " "
           const opens = key.alone && plain && (key.name === "enter" || key.name === "down" || space)
           return opens ? openList(key) : false
         }
@@ -162,15 +165,18 @@ function createSelect() {
           state.highlighted.set(moved, "list-navigation", key)
           return true
         }
-        const found = typeahead.find(all, (item) => labelOf(items(), item), at, key)
-        if (found !== null) {
-          state.highlighted.set(found, "list-navigation", key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(all, (item) => labelOf(items(), item), at, key)
+          if (found !== null) {
+            state.highlighted.set(found, "list-navigation", key)
+            return true
+          }
         }
         if (key.name === "escape") {
           return closeList("escape-key", key)
         }
-        const space = key.name === "char" && key.text === " "
+        const space =
+          context.props().spaceSelects !== false && key.name === "char" && key.text === " "
         if ((key.name === "enter" || space) && key.alone && plain && at) {
           return select(at, key)
         }
@@ -255,7 +261,9 @@ function createSelect() {
         draw: (item) => {
           const { selected } = item.glyphs
           const mark = item.api.value() === item.value ? selected : " ".repeat(widthOf(selected))
-          const line = truncate(mark + " ".repeat(item.spacing.gap) + item.label, item.rect.columns)
+          const { columns } = item.rect
+          const row = truncate(mark + " ".repeat(item.spacing.gap) + item.label, columns)
+          const line = item.raised ? row.padEnd(row.length + columns - widthOf(row)) : row
           text(item.frame, item.rect.x, item.rect.y, line, item.style, item.rect)
         },
       })
@@ -275,7 +283,17 @@ function createSelect() {
             }
             return true
           }
-          return false
+          if (!part.state.open.get() || part.drew.indexOf("item") >= 0) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const items = itemsOf(part.props)
+          const item = items[part.state.offset + mouse.y - part.rect.y - 1]
+          if (!item) {
+            return false
+          }
+          part.api.select(item.value, key)
+          return true
         },
         draw: (part) => drawSelect(part),
       })
@@ -293,7 +311,9 @@ function createSelect() {
         const arrow = open ? part.glyphs.selectOpen : part.glyphs.selectClosed
         const gap = " ".repeat(part.spacing.gap)
         const room = Math.max(0, columns - part.spacing.gap - widthOf(arrow))
-        const line = truncate(label + shown, room) + gap + arrow
+        const field = truncate(label + shown, room) + gap + arrow
+        // On a surface, the field is as wide as its rect.
+        const line = part.raised ? field.padEnd(field.length + columns - widthOf(field)) : field
         const base = disabled
           ? theme.disabled
           : part.focused

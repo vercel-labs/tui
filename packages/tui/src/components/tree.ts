@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { mergeStyles } from "../app/theme.ts"
+import { mergeStyles, resting } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import {
   anchoredOffset,
@@ -9,6 +9,7 @@ import {
   wheelOffset,
   wheelSteps,
 } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -52,7 +53,7 @@ interface TreeRow {
 }
 
 /** @experimental */
-interface TreeProps extends RootProps {
+interface TreeProps extends RootProps, ListKeysProps {
   /** The root nodes. Children are drawn under a node while it's expanded. */
   items?: readonly TreeItem[]
   /** The expanded nodes' values, controlled. */
@@ -359,12 +360,19 @@ function createTree() {
           moveTo(moved, "list-navigation", key)
           return true
         }
-        const found = typeahead.find(values(), labelOf, at, key)
-        if (found !== null) {
-          moveTo(found, "list-navigation", key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(values(), labelOf, at, key)
+          if (found !== null) {
+            moveTo(found, "list-navigation", key)
+            return true
+          }
         }
-        const picks = key.name === "enter" || (key.name === "char" && key.text === " " && !key.ctrl)
+        const spaceSelects =
+          context.props().spaceSelects !== false &&
+          key.name === "char" &&
+          key.text === " " &&
+          !key.ctrl
+        const picks = key.name === "enter" || spaceSelects
         if (picks && key.alone && at) {
           select(at, key)
           return true
@@ -456,9 +464,12 @@ function createTree() {
           if (item.props.disabled === true) {
             return mergeStyles(selected, theme.disabled)
           }
-          return item.api.current() === item.value && item.focusWithin
+          if (item.api.current() !== item.value) {
+            return selected
+          }
+          return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : selected
+            : resting(item.frame, theme, selected, item.props.style)
         },
         press: (item, key) => {
           const onRow = item.api.row(item.value)
@@ -503,6 +514,33 @@ function createTree() {
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
+        mouse: (key, content) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            content.props.disabled === true ||
+            content.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const row = content.api.rows()[content.state.offset + mouse.y - content.rect.y]
+          if (!row) {
+            return false
+          }
+          const marker = content.rect.x + row.depth * content.spacing.indent
+          const across = Math.max(
+            1,
+            widthOf(row.expanded ? content.glyphs.expanded : content.glyphs.collapsed),
+          )
+          if (row.hasChildren && mouse.x >= marker && mouse.x < marker + across) {
+            content.api.toggle(row.value, key)
+          } else {
+            content.api.select(row.value, key)
+          }
+          return true
+        },
         wheel: (key, content) => {
           if (content.props.wheelAsArrows) {
             const arrow = wheelKey(key)

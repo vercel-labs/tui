@@ -7,6 +7,7 @@ import {
   Listbox,
   runApp,
   split,
+  surfaceOf,
   Table,
   Tabs,
   text,
@@ -254,10 +255,10 @@ function view(frame: Frame) {
     const x = right.x + right.columns - (wide ? 14 : 10)
     const at = state.row || rows[0]?.id
     rows.forEach((one, index) => {
-      const lit = focused && one.id === at
+      const current = one.id === at
       text(frame, x, list.y + 1 + index, "●", {
         fg: colors[one.status],
-        bg: lit ? TINT : undefined,
+        bg: current ? (focused ? TINT : surfaceOf(frame.theme, frame.tint)?.bg) : undefined,
       })
     })
   }

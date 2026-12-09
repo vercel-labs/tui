@@ -19,6 +19,7 @@ interface ButtonProps extends RootProps {
 function createButton() {
   return definePrimitive({
     name: "button",
+    raised: true,
     state: (_context: PrimitiveContext<ButtonProps>) => EMPTY_STATE,
     api: (context) => ({
       /** Presses it, as Enter does. False when it's disabled or has no `onPress`. */
@@ -90,7 +91,12 @@ function createButton() {
           part.frame,
           part.rect.x,
           part.rect.y,
-          buttonStart + pad + label + pad + buttonEnd,
+          // On a surface the fill says it's a button: the brackets leave their room empty.
+          (part.raised ? " ".repeat(widthOf(buttonStart)) : buttonStart) +
+            pad +
+            label +
+            pad +
+            (part.raised ? " ".repeat(widthOf(buttonEnd)) : buttonEnd),
           style,
           part.rect,
         )

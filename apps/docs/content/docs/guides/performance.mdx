@@ -19,3 +19,5 @@ A 200×60 screen on Apple Silicon, with scriptc 0.4.17, Node.js 24.22 and Node.j
 Every frame is drawn from scratch and diffed. A keystroke sends 46 bytes to the terminal, and a frame where every row scrolls sends about 12 KB. scriptc draws every frame faster than Node.js, starts more than 50 times faster, and uses about a thirtieth of the memory.
 
 Run them with `pnpm bench` and `node benchmarks/start.ts`, and time each step of a frame with `pnpm bench:parts`. Memory is the maximum resident size `/usr/bin/time -l` reports, and Node.js's size is the official executable for 24 and Homebrew's executable with `libnode` for 26.
+
+`pnpm bench:behaviors` times a keypress, a drag and a frame in the interactive components on Node.js and in the scriptc build. `node --expose-gc benchmarks/behaviors.ts --alloc` reports the bytes each keypress, drag or frame leaves allocated after a collection: the drawing, key reading and pointer paths should stay at zero.

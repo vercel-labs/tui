@@ -45,6 +45,7 @@ runApp({
 | `theme`         | `Theme`                                         | The styles components draw with. `defaultTheme` when it is not given.                                                                           |
 | `glyphs`        | `Partial<Glyphs>`                               | The characters components draw with, over `defaultGlyphs`.                                                                                      |
 | `spacing`       | `Partial<Spacing>`                              | The cells components leave between their parts, over `defaultSpacing`.                                                                          |
+| `surfaces`      | `boolean`                                       | Whether fields, buttons and resting rows are drawn on a tint of the terminal's background once it is known. True unless set.                    |
 | `rows`          | `number`                                        | Draws inline in this many rows below the cursor, instead of on the alternate screen.                                                            |
 | `fps`           | `number`                                        | Draws this many frames a second. Without it, the app draws only when something changes.                                                         |
 | `heldKeys`      | `boolean`                                       | Tracks which keys are down for `frame.held`.                                                                                                    |
@@ -116,30 +117,32 @@ Each `input` is one read from the terminal: a key that types or acts draws befor
 
 ## Frame
 
-| Field       | Type                        | Description                                                              |
-| ----------- | --------------------------- | ------------------------------------------------------------------------ |
-| `cells`     | `Cells`                     | The screen as typed arrays.                                              |
-| `styles`    | `Styles`                    | The app's style table.                                                   |
-| `theme`     | `Theme`                     | The app's theme.                                                         |
-| `glyphs`    | `Glyphs`                    | The app's glyphs.                                                        |
-| `spacing`   | `Spacing`                   | The app's spacing.                                                       |
-| `rect`      | `Rect`                      | The whole screen.                                                        |
-| `cellSize`  | `{ width, height } \| null` | One cell's size in device pixels, as the terminal reports it.            |
-| `pixelSize` | `{ width, height } \| null` | The screen's size in device pixels, or `null` when unknown.              |
-| `cursor`    | `{ x, y } \| null`          | Where the cursor shows, or `null` to hide it. A focused `Input` sets it. |
-| `time`      | `number`                    | Milliseconds from the app's start to this frame.                         |
-| `delta`     | `number`                    | Milliseconds since the frame before.                                     |
-| `fps`       | `number`                    | Frames the terminal got in the last second. Always 0 in a test app.      |
-| `held`      | `(key: string) => boolean`  | Whether a key is down, in an app with `heldKeys`.                        |
-| `copy`      | `(text: string) => void`    | Puts text on the system clipboard through the terminal.                  |
-| `animate`   | `() => void`                | Asks for another frame a sixtieth of a second later.                     |
-| `pointer`   | `{ x, y }`                  | The cell the mouse was last at, or -1 for both until it moves.           |
-| `mouse`     | `boolean`                   | Whether the app wants mouse capture now; set it while drawing to switch. |
-| `focus`     | `(id: string) => boolean`   | Moves the focus to a component or part from inside a view.               |
+| Field        | Type                        | Description                                                                                |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------------ |
+| `cells`      | `Cells`                     | The screen as typed arrays.                                                                |
+| `styles`     | `Styles`                    | The app's style table.                                                                     |
+| `theme`      | `Theme`                     | The app's theme.                                                                           |
+| `glyphs`     | `Glyphs`                    | The app's glyphs.                                                                          |
+| `spacing`    | `Spacing`                   | The app's spacing.                                                                         |
+| `background` | `string \| null`            | The terminal's background as `#rrggbb`, or `null` until the terminal says.                 |
+| `tint`       | `StyleInput \| null`        | The tint of that background an `"auto"` surface is drawn in, or `null` when there is none. |
+| `rect`       | `Rect`                      | The whole screen.                                                                          |
+| `cellSize`   | `{ width, height } \| null` | One cell's size in device pixels, as the terminal reports it.                              |
+| `pixelSize`  | `{ width, height } \| null` | The screen's size in device pixels, or `null` when unknown.                                |
+| `cursor`     | `{ x, y } \| null`          | Where the cursor shows, or `null` to hide it. A focused `Input` sets it.                   |
+| `time`       | `number`                    | Milliseconds from the app's start to this frame.                                           |
+| `delta`      | `number`                    | Milliseconds since the frame before.                                                       |
+| `fps`        | `number`                    | Frames the terminal got in the last second. Always 0 in a test app.                        |
+| `held`       | `(key: string) => boolean`  | Whether a key is down, in an app with `heldKeys`.                                          |
+| `copy`       | `(text: string) => void`    | Puts text on the system clipboard through the terminal.                                    |
+| `animate`    | `() => void`                | Asks for another frame a sixtieth of a second later.                                       |
+| `pointer`    | `{ x, y }`                  | The cell the mouse was last at, or -1 for both until it moves.                             |
+| `mouse`      | `boolean`                   | Whether the app wants mouse capture now; set it while drawing to switch.                   |
+| `focus`      | `(id: string) => boolean`   | Moves the focus to a component or part from inside a view.                                 |
 
 ## Theme
 
-A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`. `defaultTheme` uses the terminal's palette. A component's `theme` prop overrides roles for that instance. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s; `mergeThemes(theme, over)` does the same role by role.
+A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`, and the optional `surface`, the fill behind fields, buttons and resting rows. `surface` is a style or `"auto"`, the tint of the terminal's background once the terminal reports it. `defaultTheme` uses the terminal's palette and an `"auto"` surface. `surfaceFor(background)` is that tint for a `#rrggbb` color, and `surfaceOf(theme, frame.tint)` is the surface a theme draws on, or `null`. A component's `theme` prop overrides roles for that instance. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s; `mergeThemes(theme, over)` does the same role by role.
 
 ## Glyphs
 
