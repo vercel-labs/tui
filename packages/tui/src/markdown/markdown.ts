@@ -410,7 +410,10 @@ function createMarkdown(
   }
 
   function table(rows: string[][], columns: number) {
-    const count = Math.max(...rows.map((row) => row.length))
+    let count = 0
+    for (const row of rows) {
+      count = Math.max(count, row.length)
+    }
     const pieces = rows.map((row, at) =>
       Array.from({ length: count }, (_, column) => {
         const out: Piece[] = []
@@ -418,9 +421,17 @@ function createMarkdown(
         return out
       }),
     )
-    const widths = Array.from({ length: count }, (_, column) =>
-      Math.max(1, ...pieces.map((row) => widthOf(row[column].map((piece) => piece.text).join("")))),
-    )
+    const widths: number[] = []
+    for (let column = 0; column < count; column++) {
+      let widest = 1
+      for (const row of pieces) {
+        const width = widthOf(row[column].map((piece) => piece.text).join(""))
+        if (width > widest) {
+          widest = width
+        }
+      }
+      widths.push(widest)
+    }
     const boxed = tableBorder === "box"
     // A wide cluster (CJK, emoji) cannot be narrower than its own columns: a column below that
     // would break the border alignment and let a wrapped row run past the table.
@@ -467,7 +478,12 @@ function createMarkdown(
     if (!boxed) {
       pieces.forEach((row, at) => {
         const wrapped = wrappedOf(row)
-        const height = Math.max(...wrapped.map((cell) => cell.length))
+        let height = 0
+        for (const cell of wrapped) {
+          if (cell.length > height) {
+            height = cell.length
+          }
+        }
         for (let y = 0; y < height; y++) {
           const line: Line = []
           wrapped.forEach((cell, column) => {
@@ -499,7 +515,12 @@ function createMarkdown(
     }
     const body = (row: readonly (readonly Piece[])[]) => {
       const wrapped = wrappedOf(row)
-      const height = Math.max(1, ...wrapped.map((cell) => cell.length))
+      let height = 1
+      for (const cell of wrapped) {
+        if (cell.length > height) {
+          height = cell.length
+        }
+      }
       for (let y = 0; y < height; y++) {
         const line: Line = [{ text: "│", style: muted }]
         wrapped.forEach((cell, column) => {
