@@ -290,6 +290,9 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       root: captureRoot,
     }
   }
+  frame.releasePointer = () => {
+    captured = null
+  }
 
   function draw() {
     const now = clock()
