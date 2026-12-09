@@ -21,9 +21,22 @@ interface InputProps extends RootProps {
   onValueChange?: (value: string, details: ChangeDetails) => void
   /** Drawn dimmed while the input is empty. */
   placeholder?: string
-  /** Enter, typed on its own. */
   /** Enter, typed on its own; `key` is null when an agent or the program submits. */
   onSubmit?: (value: string, key: Key | null) => void
+  /** Whether it takes no keys and Tab skips it. Its text is drawn dimmed. */
+  disabled?: boolean
+  /** Whether it takes no keys and Tab skips it. Its text is drawn as usual. */
+  readOnly?: boolean
+  /** Why it's invalid, drawn by `Message`. The text is drawn in the theme's `destructive` style. */
+  error?: string
+  /** Drawn by `Message` under the field while it has no error. */
+  description?: string
+  /** Whether an empty value is invalid in a `Form`. */
+  required?: boolean
+  /** The most characters it takes. Later ones are dropped. */
+  maxLength?: number
+  /** Keys it doesn't take itself, after editing. True when it took one. */
+  onKey?: (key: Key) => boolean
 }
 
 /** The part of `value` from column `start`, as many columns as fit in `columns`. */
@@ -70,7 +83,18 @@ function createInput() {
     },
     api: (context, state) => {
       const editing = createTextEditing()
+      function locked() {
+        const props = context.props()
+        return props.disabled === true || props.readOnly === true
+      }
+      function limited(value: string) {
+        const max = context.props().maxLength
+        return max === undefined ? value : value.slice(0, max)
+      }
       function edit(key: Key) {
+        if (locked()) {
+          return false
+        }
         const value = state.value.get()
         if (key.name === "enter" && !key.ctrl && !key.alt && !key.shift) {
           const submit = context.props().onSubmit
@@ -84,8 +108,28 @@ function createInput() {
         if (next === null) {
           return false
         }
-        if (next.value === value || state.value.set(next.value, next.reason, key)) {
-          state.cursor = next.cursor
+        const max = context.props().maxLength
+        let edited = next
+        if (max !== undefined && next.value.length > max && next.value.length > value.length) {
+          // Only the inserted text gives way: existing text is never dropped.
+          const added = next.value.length - value.length
+          const room = max - value.length
+          const start = next.cursor - added
+          if (room <= 0 || start < 0) {
+            return true
+          }
+          const keep = Math.min(added, room)
+          edited = {
+            ...next,
+            value:
+              next.value.slice(0, start) +
+              next.value.slice(start, start + keep) +
+              next.value.slice(start + added),
+            cursor: start + keep,
+          }
+        }
+        if (edited.value === value || state.value.set(edited.value, edited.reason, key)) {
+          state.cursor = edited.cursor
           context.redraw()
         }
         return true
@@ -93,13 +137,17 @@ function createInput() {
       return {
         /** Replaces the text and puts the cursor at its end. */
         setValue: (value: string) => {
-          if (state.value.set(value, "imperative", null)) {
-            state.cursor = value.length
+          if (locked()) {
+            return
+          }
+          const next = limited(value)
+          if (state.value.set(next, "imperative", null)) {
+            state.cursor = next.length
           }
         },
         /** Empties the text. False when it was already empty or the change was canceled. */
         clear: () => {
-          if (state.value.get() === "") {
+          if (locked() || state.value.get() === "") {
             return false
           }
           if (state.value.set("", "clear-press", null)) {
@@ -135,11 +183,16 @@ function createInput() {
     slots: (slot, Root) => {
       const Field = slot("field", {
         fill: true,
-        focusable: true,
-        keys: (key, field) => field.api.edit(key),
+        focusable: (field) => field.props.disabled !== true && field.props.readOnly !== true,
+        keys: (key, field) => field.api.edit(key) || (field.props.onKey?.(key) ?? false),
         mouse: (key, field) => {
           const mouse = key.mouse
-          if (mouse?.action !== "press" || mouse.button !== "left") {
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            field.props.disabled ||
+            field.props.readOnly
+          ) {
             return false
           }
           // The cursor goes before the character clicked on, or after the text.
@@ -180,22 +233,31 @@ function createInput() {
           // One column past the text is where the cursor sits at its end.
           const offset = scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1)
           field.state.offset = offset
-          text(
-            field.frame,
-            x,
-            y,
-            visible(value, offset, columns),
+          const theme = field.theme
+          const style =
             field.props.disabled === true
-              ? instanceStyle(field.theme.disabled, field.props.style ?? {})
-              : field.style,
-            field.rect,
-          )
+              ? instanceStyle(theme.disabled, field.props.style ?? {})
+              : field.props.error
+                ? theme.destructive
+                : field.style
+          text(field.frame, x, y, visible(value, offset, columns), style, field.rect)
           if (field.focused) {
             field.frame.cursor = { x: x + column - offset, y }
           }
         },
       })
-      return { Root, Field }
+      const Message = slot("message", {
+        draw: (message) => {
+          const { x, y } = message.rect
+          const theme = message.frame.theme
+          if (message.props.error) {
+            text(message.frame, x, y, message.props.error, theme.destructive, message.rect)
+          } else if (message.props.description) {
+            text(message.frame, x, y, message.props.description, theme.muted, message.rect)
+          }
+        },
+      })
+      return { Root, Field, Message }
     },
   })
 }
@@ -219,6 +281,9 @@ const Input: InputComponent = {
   },
   Field(...args: Parameters<InputComponent["Field"]>) {
     return inputComponent().Field(...args)
+  },
+  Message(...args: Parameters<InputComponent["Message"]>) {
+    return inputComponent().Message(...args)
   },
 }
 

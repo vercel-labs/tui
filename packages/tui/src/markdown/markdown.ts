@@ -59,13 +59,6 @@ interface Piece {
   url?: string
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
-const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
-const QUOTE_LINE = /^ {0,3}> ?(.*)$/
-const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
-const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
-const BULLETS = ["•", "◦", "▪"]
 // Deeper quotes and list items are laid out as text: hostile input must not exhaust the stack.
 const MAX_NESTING = 16
 
@@ -311,6 +304,14 @@ function createMarkdown(
   options: MarkdownOptions = {},
 ) {
   const tableBorder = options.tables?.border ?? "box"
+  const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+  const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
+  const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
+  const QUOTE_LINE = /^ {0,3}> ?(.*)$/
+  const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
+  const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+  const BULLETS = ["•", "◦", "▪"]
+
   const ids: number[] = []
   const inputs: StyleInput[] = []
   const cache = new Map<string, Line[]>()

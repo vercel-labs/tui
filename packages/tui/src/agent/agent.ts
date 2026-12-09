@@ -4,6 +4,7 @@ import {
   type AgentChange,
   type AgentEntry,
   type AgentValue,
+  REDACTED,
   runAsAgent,
 } from "../primitive/primitive.ts"
 
@@ -90,7 +91,6 @@ interface AgentResult {
   snapshot: AgentSnapshot
 }
 
-const REDACTED = "[redacted]"
 const MASK = "#"
 const BUILT_IN = ["focus", "press", "type"]
 

@@ -37,8 +37,16 @@ const MOST = DIACRITICS.length
 const CHUNK = 4096
 
 // Image ids are 24 bits, carried in a placeholder's color: started at a random one, so two apps
-// in one terminal rarely share ids.
-let nextId = 1 + Math.floor(Math.random() * 0xfffff0)
+// in one terminal rarely share ids. The random start waits for the first image: doing it when the
+// module loads is work every app would pay for, and would keep this module in every binary.
+let nextId = 0
+
+function nextImageId() {
+  if (nextId === 0) {
+    nextId = 1 + Math.floor(Math.random() * 0xfffff0)
+  }
+  return nextId++
+}
 
 // The placeholders, by row and column, made once each.
 const placeholders: string[] = []
@@ -67,7 +75,7 @@ function createImage(pixels: Uint8Array, width: number, height: number) {
     height: Math.max(0, height | 0),
     pixels,
     /** @internal Its id for the terminal. */
-    id: nextId++ & 0xffffff,
+    id: nextImageId() & 0xffffff,
     /** @internal Whether the terminal has these pixels. */
     sent: false,
     /** @internal Whether the terminal holds a picture under its id, these pixels or older ones. */
@@ -84,8 +92,8 @@ function createImage(pixels: Uint8Array, width: number, height: number) {
 /** @experimental */
 type Image = ReturnType<typeof createImage>
 
-// The base64 alphabet as bytes, and the bytes around each piece of an image.
-const ALPHABET = ascii("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+// The base64 alphabet as bytes, built with the first image, and the bytes around each piece.
+let ALPHABET: Uint8Array | null = null
 const PAD = 61
 // Pixel bytes in a piece: three for every four of base64.
 const PIECE = (CHUNK / 4) * 3
@@ -105,6 +113,9 @@ function ascii(text: string) {
  * its pixels and no text.
  */
 function encode(image: Image) {
+  const alphabet = (ALPHABET ??= ascii(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+  ))
   const pixels = image.pixels
   const length = Math.min(pixels.length, image.width * image.height * 4)
   const pieces = Math.max(1, Math.ceil(length / PIECE))
@@ -133,18 +144,18 @@ function encode(image: Image) {
     let at = piece * PIECE
     for (; at + 2 < end; at += 3) {
       const group = ((pixels[at] ?? 0) << 16) | ((pixels[at + 1] ?? 0) << 8) | (pixels[at + 2] ?? 0)
-      out[to] = ALPHABET[group >> 18] ?? 0
-      out[to + 1] = ALPHABET[(group >> 12) & 63] ?? 0
-      out[to + 2] = ALPHABET[(group >> 6) & 63] ?? 0
-      out[to + 3] = ALPHABET[group & 63] ?? 0
+      out[to] = alphabet[group >> 18] ?? 0
+      out[to + 1] = alphabet[(group >> 12) & 63] ?? 0
+      out[to + 2] = alphabet[(group >> 6) & 63] ?? 0
+      out[to + 3] = alphabet[group & 63] ?? 0
       to += 4
     }
     if (at < end) {
       // The last one or two bytes, padded.
       const group = ((pixels[at] ?? 0) << 16) | ((at + 1 < end ? (pixels[at + 1] ?? 0) : 0) << 8)
-      out[to] = ALPHABET[group >> 18] ?? 0
-      out[to + 1] = ALPHABET[(group >> 12) & 63] ?? 0
-      out[to + 2] = at + 1 < end ? (ALPHABET[(group >> 6) & 63] ?? 0) : PAD
+      out[to] = alphabet[group >> 18] ?? 0
+      out[to + 1] = alphabet[(group >> 12) & 63] ?? 0
+      out[to + 2] = at + 1 < end ? (alphabet[(group >> 6) & 63] ?? 0) : PAD
       out[to + 3] = PAD
       to += 4
     }

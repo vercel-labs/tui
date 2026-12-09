@@ -1,0 +1,100 @@
+---
+title: Lists
+description: Compose a collection, a highlight, selection, typeahead, navigation, and scrolling into a list.
+type: reference
+---
+
+`createList` is the engine behind list-like components. It reads a `createCollection`, keeps a highlight and a selection, and handles the arrows, Home and End, the page keys, typeahead, Enter and Space, Shift ranges, Ctrl+A, clicks, and the wheel. It changes the caller's state and draws nothing, so the caller decides the rows and their look.
+
+```ts
+import { createCollection, createList, runApp, text } from "tui"
+
+const entries = [
+  { value: "inbox", label: "Inbox" },
+  { value: "drafts", label: "Drafts" },
+  { value: "sent", label: "Sent", disabled: true },
+  { value: "trash", label: "Trash" },
+]
+let highlighted = ""
+let selected: readonly string[] = []
+const collection = createCollection({ entries: () => entries })
+const list = createList({
+  collection,
+  highlighted: {
+    get: () => highlighted,
+    set: (value) => {
+      highlighted = value
+      return true
+    },
+  },
+  selected: () => selected,
+  setSelected: (values) => {
+    selected = values
+    return true
+  },
+  loop: () => true,
+})
+
+runApp({
+  view: (frame) => {
+    const rows = collection.rows()
+    const current = list.current()
+    const top = list.settle(frame.rect.rows)
+    for (let index = 0; index < frame.rect.rows && top + index < rows.length; index++) {
+      const row = rows[top + index]
+      const mark = row.value === current ? ">" : selected.includes(row.value) ? "*" : " "
+      text(
+        frame,
+        frame.rect.x,
+        frame.rect.y + index,
+        `${mark} ${row.label}`,
+        row.disabled ? frame.theme.disabled : undefined,
+      )
+    }
+  },
+  keys: (key, frame) => list.keys(key) || list.wheel(key, frame.rect.rows, 1),
+})
+```
+
+## Options
+
+| Option            | What it does                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `collection`      | The `createCollection` to read. Its rows are the items, group headings, and separators. |
+| `highlighted`     | A `Controllable<string>` for the item the keys are on.                                  |
+| `selected()`      | The selected values now, in draw order.                                                 |
+| `hasSelected()`   | Whether a value is selected, when that is cheaper than building the list.               |
+| `setSelected()`   | Stores the selected values. True when they changed.                                     |
+| `selectionMode()` | `"single"` (default) or `"multiple"`.                                                   |
+| `activation()`    | `"automatic"` selects as the keys move; `"manual"` (default) waits for Enter or Space.  |
+| `orientation()`   | `"vertical"` (default), `"horizontal"`, or `"both"`.                                    |
+| `loop()`          | Whether moving past an end wraps. False unless set.                                     |
+| `typeahead()`     | Whether typed letters move the highlight, skipping disabled items. True unless set.     |
+| `spaceSelects()`  | Whether Space picks. True unless set.                                                   |
+| `selectAll()`     | Whether Ctrl+A toggles every enabled item in multiple mode. True unless set.            |
+| `disabled()`      | Whether the list takes nothing. False unless set.                                       |
+| `anchor()`        | What the view keeps in place as rows change. `"top"` unless set.                        |
+| `wheelAsArrows()` | Whether the wheel moves the highlight instead of the view. False unless set.            |
+| `onItemPress()`   | Runs before selection on Enter, Space, or a click that the component handles itself.    |
+| `onEnter()`       | Runs before selection on Enter, such as a submit. True when it took the key.            |
+| `multipleClick()` | `"replace"` (default) or `"toggle"` for a plain click in multiple mode.                 |
+
+## What it returns
+
+| Member                                   | What it does                                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `collection`                             | The collection it reads.                                                                             |
+| `selection`                              | The `createSelection` it composes, for `selectOnly`, `toggle`, `extendTo`, `selectAll`, `toggleAll`. |
+| `scroll`                                 | The `createScroll` it composes.                                                                      |
+| `current()`                              | The highlighted item, the selected one, or the first enabled item.                                   |
+| `highlight()`                            | Moves the highlight to an enabled item.                                                              |
+| `select()`                               | Selects one item and drops the rest.                                                                 |
+| `toggle()`                               | Toggles one item.                                                                                    |
+| `pick()`                                 | What a click with its Shift and Ctrl does.                                                           |
+| `keys(key)`                              | Handles navigation, typeahead, Enter, Space, Shift ranges, and Ctrl+A. True when it took the key.    |
+| `wheel(key, viewportRows, fallbackStep)` | Scrolls the view, or moves the highlight with `wheelAsArrows`.                                       |
+| `settle(viewportRows)`                   | Settles the view for that height and returns the first row in view.                                  |
+
+## Built-in components
+
+`Listbox`, `Table`, `Select`, `Tree`, `RadioGroup`, and `CheckboxGroup` migrate onto `createList` in Wave 5 and Wave 6. Until then they keep their own copies of this logic.
