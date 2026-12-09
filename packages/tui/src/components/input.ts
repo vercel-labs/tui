@@ -61,6 +61,18 @@ function visible(value: string, start: number, columns: number) {
   return from < 0 ? "" : value.slice(from, to)
 }
 
+/** The column where the first character at or after `column` starts, so none is cut in half. */
+function startAtOrAfter(value: string, column: number) {
+  let at = 0
+  let index = 0
+  while (index < value.length && at < column) {
+    const packed = clusterAt(value, index)
+    at += clusterWidth(packed)
+    index = clusterEnd(packed)
+  }
+  return Math.max(at, column)
+}
+
 function createInput() {
   return definePrimitive({
     name: "input",
@@ -230,8 +242,12 @@ function createInput() {
             )
           }
           const column = widthOf(value.slice(0, cursor))
-          // One column past the text is where the cursor sits at its end.
-          const offset = scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1)
+          // One column past the text is where the cursor sits at its end. The view starts where a
+          // character does: one cut in half would shift the text from the cursor and the mouse.
+          const offset = startAtOrAfter(
+            value,
+            scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1),
+          )
           field.state.offset = offset
           const theme = field.theme
           const style =
