@@ -337,18 +337,30 @@ async function selectLines(options: SelectOptions) {
 
 /** The values a line picks, from numbers and labels separated by commas or spaces. */
 function valuesOf(items: readonly ListboxItem[], answer: string) {
+  const line = answer.trim()
+  // A label may hold spaces, so a whole answer that names one item wins over splitting it.
+  const whole = itemOf(items, line)
+  if (whole) {
+    return [whole.value]
+  }
+  return valuesOfParts(items, line.split(",")) ?? valuesOfParts(items, line.split(/[,\s]+/))
+}
+
+/** The values every part names, or null when one names an item that doesn't exist. */
+function valuesOfParts(items: readonly ListboxItem[], parts: readonly string[]) {
   const values: string[] = []
-  for (const part of answer.trim().split(/[,\s]+/)) {
-    if (!part) {
+  for (const part of parts) {
+    const word = part.trim()
+    if (!word) {
       continue
     }
-    const item = itemOf(items, part)
+    const item = itemOf(items, word)
     if (!item) {
       return null
     }
     values.push(item.value)
   }
-  return values
+  return values.length > 0 ? values : null
 }
 
 async function multiselectLines(options: MultiselectOptions) {

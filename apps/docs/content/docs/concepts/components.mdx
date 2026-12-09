@@ -212,6 +212,66 @@ console.log(app.screen().join("\n"))
 
 The list leaves `s` and Space to the app, so the app stars and previews without moving the highlight or picking an item. Down and Enter still belong to the list, so the app can navigate and pick when it wants to.
 
+## Dialog keys
+
+A `Dialog` keeps the keys inside it, so an app's own `keys` handler never hears them. Its `keys(key)` prop fills that gap: it sees every key while the dialog is open, before the dialog's parts and before Tab, and returns true when it handled the key. Escape still closes the dialog unless `keys` handled it.
+
+```ts
+import assert from "node:assert/strict"
+import { createTestApp, Dialog, type Frame, text } from "tui"
+
+const state = { open: true, picked: "" }
+
+const app = createTestApp({
+  columns: 26,
+  rows: 7,
+  view: (frame: Frame) => {
+    Dialog.Root(
+      frame,
+      {
+        id: "commands",
+        open: state.open,
+        title: "Choose",
+        onOpenChange: (open) => (state.open = open),
+        keys: (key) => {
+          if (key.name !== "char") {
+            return false
+          }
+          const choice =
+            key.text === "1"
+              ? "first"
+              : key.text === "2"
+                ? "second"
+                : key.text === "3"
+                  ? "third"
+                  : ""
+          if (!choice) {
+            return false
+          }
+          state.picked = choice
+          state.open = false
+          return true
+        },
+      },
+      (root) =>
+        Dialog.Content(root, frame.rect, (content) => {
+          const x = content.rect.x + 2
+          text(content.frame, x, content.rect.y + 1, "1 first")
+          text(content.frame, x, content.rect.y + 2, "2 second")
+          text(content.frame, x, content.rect.y + 3, "3 third")
+        }),
+    )
+  },
+})
+
+app.press("2")
+assert.equal(state.picked, "second")
+assert.equal(state.open, false)
+console.log(app.screen().join("\n"))
+```
+
+The digits choose a command and close the dialog. Any other key the handler returns false for goes on to the dialog's parts; Escape goes on to close the dialog.
+
 ## Basic controls
 
 `Button`, `RadioGroup`, `Switch`, `Slider`, and `Select` are the controls a settings screen or dialog needs. Each is a `Root` and a focusable `Content` part. Each keeps its state the way the other components do, with a controlled prop, an uncontrolled default, and a change callback where it has a value. A component marked `disabled` draws with the theme's `disabled` role, takes no keys or clicks, and Tab skips it; that holds for every component, the lists and fields too.

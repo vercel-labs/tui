@@ -7,7 +7,7 @@ type: reference
 tui measures text in terminal columns, not JavaScript string length. A wide character takes two columns, a combining mark takes none, and a family emoji is one cluster. The width tables come from Unicode 17.
 
 - `widthOf(text, ambiguousWidth?)` returns the columns `text` takes on one line. Control characters count as one column, as they are drawn.
-- `wrap(text, columns, ambiguousWidth?)` returns the text in lines of at most `columns`. It breaks at spaces and tabs where it can and inside a word only when the word is longer than a line. Its own line breaks start new lines. A character wider than `columns` goes on a line by itself. A no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) never end a line.
+- `wrap(text, columns, ambiguousWidth?)` returns the text in lines of at most `columns`. It breaks at spaces and tabs where it can, beside Chinese and Japanese characters, and inside a word only when the word is longer than a line. Korean and Latin words are not broken beside their characters. Its own line breaks start new lines. A character wider than `columns` goes on a line by itself. A no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) never end a line.
 - `truncate(text, columns, ellipsis?, ambiguousWidth?)` cuts text to at most `columns`, ending in `…` when anything was cut.
 - `clusterAt(text, index, ambiguousWidth?)` packs the cluster that starts at UTF-16 `index`.
 - `clusterEnd(packed)` returns the index after the cluster.

@@ -12,6 +12,8 @@ The list components (`Listbox`, `CheckboxGroup`, `RadioGroup`, `Table`, `Tree`, 
 
 A part is drawn as `Part(parent, rect, body?, item?)`. A part's body draws inside it instead of its own content.
 
+A custom body that draws the component's own parts (`Item`, `Track`) gets those parts' precise hit areas. A body that draws only text keeps the older whole-area pointer behavior: a `Slider` body still drags across its rect, and a list body still picks a row by its position, so a 0.3.0 body keeps working unchanged.
+
 ## Listbox
 
 Picks one item from a list.
@@ -203,7 +205,7 @@ Parts: `Root`, `Field`. `Field` takes the focus and sets `frame.cursor` while fo
 
 ## Textarea
 
-Text with a cursor, wrapped to its width.
+Text with a cursor, wrapped to its width at spaces and beside Chinese and Japanese characters.
 
 | Prop                            | Description                                                                                                       |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -219,14 +221,15 @@ Parts: `Root`, `Field`. A paste keeps its lines, and `root.api.rows(columns)` sa
 
 A box over everything else.
 
-| Prop                          | Description                                |
-| ----------------------------- | ------------------------------------------ |
-| `open`, `defaultOpen`         | Whether it is open.                        |
-| `onOpenChange(open, details)` | Reasons: `escape-key` or `imperative`.     |
-| `title`                       | Drawn in its border.                       |
-| `dismissible`                 | Whether Escape closes it. True unless set. |
+| Prop                          | Description                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `open`, `defaultOpen`         | Whether it is open.                                                                                              |
+| `onOpenChange(open, details)` | Reasons: `escape-key` or `imperative`.                                                                           |
+| `title`                       | Drawn in its border.                                                                                             |
+| `keys(key)`                   | Each key while it is open, before its parts and before Tab moves the focus. Return true when it handled the key. |
+| `dismissible`                 | Whether Escape closes it. True unless set.                                                                       |
 
-Parts: `Root`, `Content`. While it is open, Tab moves only between its own parts, keys reach nothing behind it, and Escape closes it. `root.api.open()` and `root.api.close()` change it imperatively.
+Parts: `Root`, `Content`. While it is open, Tab moves only between its own parts, keys reach nothing behind it, and Escape closes it. `keys` sees every key while it is open, its parts' included, so a dialog can own a key vocabulary; Escape closes it unless `keys` handled Escape. `root.api.open()` and `root.api.close()` change it imperatively.
 
 ## ScrollArea
 
@@ -270,9 +273,37 @@ Every change callback receives `details` after the new value:
 | `cancel()` | Stops the change.                                                                 |
 | `canceled` | Whether it was canceled.                                                          |
 
+## CommitDetails
+
+A commit callback receives `details` once an interaction settles, such as when a drag is released or a keyboard step ends. The value is final, so `CommitDetails` has no `cancel()`:
+
+| Field    | Description                                                         |
+| -------- | ------------------------------------------------------------------- |
+| `reason` | Why it settled, such as `"pointer-release"` or `"keyboard-step"`.   |
+| `source` | `"keyboard"`, `"mouse"`, `"paste"`, `"programmatic"`, or `"agent"`. |
+| `key`    | The key behind it, or null.                                         |
+
 ## definePrimitive
 
-`definePrimitive(definition)` builds a component on the same state, focus, and change contract as the built-in components. The definition has `name`, `state`, `api`, optional `keys` and `agent`, and `slots`. Each slot is made with `slot(name, options)`, where the options are `focusable`, `keys`, `style`, `present`, `press`, `mouse`, `wheel`, `trap`, `decorate`, `draw`, `disabled`, and `acceptsTab`. `acceptsTab` gives the part Tab while it is focused, before the focus moves.
+`definePrimitive(definition)` builds a component on the same state, focus, and change contract as the built-in components. The definition has `name`, `state`, `api`, optional `keys` and `agent`, and `slots`. Each slot is made with `slot(name, options)`, where the options are `focusable`, `keys`, `keysFirst`, `style`, `present`, `press`, `mouse`, `wheel`, `trap`, `decorate`, `draw`, `disabled`, and `acceptsTab`. A `keysFirst` slot inside a `trap` sees each key before the focused part, Tab included; `Dialog` uses it for its `keys` prop. `acceptsTab` gives the part Tab while it is focused, before the focus moves.
+
+A part drawn with `item` takes `{ value, label, disabled? }`. An item with `disabled: true` takes no clicks and no `press`, and `context.isDisabled(value)` reports it so the component's keys and typeahead can skip it.
+
+### Layers
+
+A slot with `trap: true` is a modal layer: while it is drawn, only its own parts take keys, clicks, and the focus, and Tab stays inside it. An object configures the layer instead:
+
+| Option         | Description                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `modal`        | Whether it blocks keys, clicks, and the focus behind it. True unless set. False leaves the app behind it working. |
+| `initialFocus` | The part or component id to focus when it opens, over `autoFocus` and its first part.                             |
+| `finalFocus`   | The part or component id to focus when it closes, over the focus saved when it opened.                            |
+| `restoreFocus` | Whether the focus goes back to where it was when it closes. True unless set.                                      |
+| `contains`     | Whether a point is on the layer, for a menu and its trigger: `(x, y) => boolean`. Its rect by default.            |
+| `escape`       | Closes it on Escape, after the focused part left the key alone: `(key, part) => boolean`.                         |
+| `outsidePress` | Handles a press outside it: `(key, part) => boolean`.                                                             |
+
+Only the topmost layer hears Escape and a press outside it. A layer that is still drawn keeps the focus it saved, and a closed layer gives it back.
 
 ```ts
 import assert from "node:assert/strict"
@@ -342,8 +373,9 @@ console.log(app.screen().join("\n"))
 These are the behaviors the built-in components use; they are useful in a component of your own.
 
 - `createListNavigation({ loop?, page? })` returns `{ move(values, current, key), moveIndex(count, at, key) }`. It handles Up, Down, Home, End, PageUp, PageDown, Ctrl+P, and Ctrl+N.
+- `createSelection({ mode, values, selected, has?, set, current, selectable? })` returns `{ selected(), has(value), selectOnly(value, key), toggle(value, key), extendTo(value, key), pick(value, key), selectAll(key), toggleAll(key), clear(key) }`. In multiple mode, Shift extends from the previous choice and Ctrl toggles one value. `selectAll` selects every selectable value, and `toggleAll` clears the selection when they all are. `selectable(value)` says which values a pick, toggle, or range may include; all values unless set.
 - `scrollByKey(offset, key, rows, total)` returns the next offset, or null when the key does not scroll.
 - `scrollIntoView(offset, index, rows, total)` returns the offset that shows `index`, moving as little as it can.
 - `wheelOffset(offset, ticks, rows, total, step?)` returns the offset after `ticks` wheel reports of `step` rows each, 3 unless set, clamped to the content.
 - `createTextEditing()` returns `{ edit(state, key) }`, where `state` is `{ value, cursor }`. It returns the next state, or null when the key is not an edit. It handles arrows, Home and End, word moves, Ctrl+A, Ctrl+E, Ctrl+U, Ctrl+K, Ctrl+W, Alt+Backspace, Alt+D, and Ctrl+D.
-- `createTypeahead({ timeout?, now? })` returns `{ find(values, labelOf, current, key), reset() }`. Keys typed within `timeout` milliseconds add up; typing one letter again cycles through the items it starts.
+- `createTypeahead({ timeout?, now? })` returns `{ find(values, labelOf, current, key, isDisabled?), findIndex(count, labelAt, at, key, isDisabled?), isTyping(), reset() }`. Keys typed within `timeout` milliseconds add up; typing one letter again cycles through the items it starts. `findIndex` searches by index so a large collection needs no value array, and `isDisabled` skips items in either search. `isTyping()` is true while a query of more than one letter is within the timeout.

@@ -1,6 +1,7 @@
 import { instanceStyle } from "../app/theme.ts"
 import { paint } from "../app/frame.ts"
 import { drawBox } from "../draw/box.ts"
+import type { Key } from "../terminal/keys.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -18,6 +19,11 @@ interface DialogProps extends RootProps {
   onOpenChange?: (open: boolean, details: ChangeDetails) => void
   /** Drawn in its border. */
   title?: string
+  /**
+   * Each key while it's open, before its parts and before Tab moves the focus: true when it
+   * handled the key. Escape closes it unless this handled it.
+   */
+  keys?: (key: Key) => boolean
   /** Whether Escape closes it. True unless set. */
   dismissible?: boolean
 }
@@ -57,6 +63,7 @@ function createDialog() {
       const Content = slot("content", {
         trap: true,
         present: (content) => content.state.open.get(),
+        keysFirst: (key, content) => content.props.keys?.(key) === true,
         keys: (key, content) => {
           if (key.name === "escape" && content.props.dismissible !== false) {
             content.state.open.set(false, "escape-key", key)
@@ -100,7 +107,8 @@ function dialogComponent(): DialogComponent {
 
 /**
  * A box over everything else. While it's open, Tab moves only between its own parts, keys reach
- * nothing behind it, and Escape closes it.
+ * nothing behind it, and Escape closes it. `keys` sees every key while it's open, before its
+ * parts, so a dialog can own a key vocabulary of its own.
  * @experimental
  */
 const Dialog: DialogComponent = {

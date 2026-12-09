@@ -118,9 +118,33 @@ function createListbox() {
       function items() {
         return context.props().items ?? NO_ITEMS
       }
-      function values() {
+      // The values, filled once a frame: a drawn row asks for the current one, and a key or a
+      // selection can ask too, without building the list again.
+      const cachedValues: string[] = []
+      let cachedGeneration = -1
+      let cachedItems: readonly ListboxItem[] | null = null
+      function valuesNow() {
         const given = context.props().items
-        return given ? given.map((item) => item.value) : context.items()
+        if (!given) {
+          return context.items()
+        }
+        if (cachedGeneration !== context.generation() || cachedItems !== given) {
+          cachedGeneration = context.generation()
+          cachedItems = given
+          cachedValues.length = 0
+          for (let index = 0; index < given.length; index++) {
+            cachedValues.push(given[index].value)
+          }
+        }
+        return cachedValues
+      }
+      function values() {
+        const live = valuesNow()
+        return live === cachedValues ? live.slice() : live
+      }
+      function firstValue() {
+        const given = context.props().items
+        return given ? (given[0]?.value ?? "") : (context.items()[0] ?? "")
       }
       function labelOf(value: string) {
         const item = items().find((candidate) => candidate.value === value)
@@ -166,11 +190,11 @@ function createListbox() {
       }
       /** The highlighted item, or the first when none is. */
       function current() {
-        return state.highlighted.get() || values()[0] || ""
+        return state.highlighted.get() || firstValue()
       }
       const selection = createSelection({
         mode: selectionMode,
-        values,
+        values: valuesNow,
         selected: selectedValues,
         has: isSelected,
         set: setSelectedValues,
@@ -216,7 +240,7 @@ function createListbox() {
         if (context.props().disabled === true) {
           return false
         }
-        const all = values()
+        const all = valuesNow()
         const at = current()
         const moved = navigation.move(all, at, key)
         if (moved !== null) {
@@ -332,7 +356,7 @@ function createListbox() {
           }
           return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : resting(theme, item.frame.tint, selected, item.props.style)
+            : resting(item.frame, theme, selected, item.props.style)
         },
         press: (item, key) => {
           item.api.pick(item.value, key)
@@ -358,6 +382,24 @@ function createListbox() {
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
+        mouse: (key, content) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            content.props.disabled === true ||
+            content.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const item = content.api.items()[content.state.offset + mouse.y - content.rect.y]
+          if (!item) {
+            return false
+          }
+          content.api.pick(item.value, key)
+          return true
+        },
         wheel: (key, content) => {
           if (content.props.wheelAsArrows) {
             const arrow = wheelKey(key)

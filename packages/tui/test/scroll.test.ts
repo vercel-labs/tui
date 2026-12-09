@@ -1,0 +1,205 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createScroll, type Key, type KeyName, type MouseAction } from "../src/index.ts"
+
+function key(
+  name: KeyName,
+  extra: { text?: string; ctrl?: boolean; alt?: boolean; shift?: boolean } = {},
+): Key {
+  const text = extra.text ?? ""
+  return {
+    name,
+    text,
+    base: name === "char" ? text : name,
+    event: "press",
+    ctrl: extra.ctrl === true,
+    alt: extra.alt === true,
+    shift: extra.shift === true,
+    alone: true,
+  }
+}
+
+function wheel(action: MouseAction): Key {
+  return {
+    name: "mouse",
+    text: "",
+    base: "mouse",
+    event: "press",
+    ctrl: false,
+    alt: false,
+    shift: false,
+    alone: true,
+    mouse: { action, button: "none", x: 0, y: 0 },
+  }
+}
+
+/** An offset the caller holds, as a plain app or a component's state does. */
+function held(initial = 0) {
+  let value = initial
+  const writes: number[] = []
+  return {
+    offset: {
+      get: () => value,
+      set: (next: number) => {
+        const changed = next !== value
+        value = next
+        writes.push(next)
+        return changed
+      },
+    },
+    value: () => value,
+    writes,
+  }
+}
+
+test("a view settles its offset and clamps it to the content", () => {
+  let total = 20
+  const state = held()
+  const scroll = createScroll({ total: () => total, offset: state.offset })
+  assert.equal(scroll.settle(4), 0)
+  assert.equal(scroll.scrollToEnd(), true)
+  assert.equal(scroll.offset(), 16)
+  assert.equal(scroll.isAtEnd(), true)
+  assert.equal(scroll.isAtStart(), false)
+  total = 10
+  assert.equal(scroll.settle(4), 6)
+  assert.equal(scroll.offset(), 6)
+  assert.equal(scroll.scrollToStart(), true)
+  assert.equal(scroll.offset(), 0)
+  assert.equal(scroll.scrollToStart(), false)
+})
+
+test("stickToEnd follows new rows while the view is at the end", () => {
+  let total = 20
+  const state = held()
+  const scroll = createScroll({
+    total: () => total,
+    offset: state.offset,
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.settle(4), 16)
+  total = 25
+  assert.equal(scroll.settle(4), 21)
+  assert.equal(scroll.scrollTo(10), true)
+  total = 30
+  assert.equal(scroll.settle(4), 10, "scrolling up stops following")
+  assert.equal(scroll.scrollToEnd(), true)
+  total = 35
+  assert.equal(scroll.settle(4), 31)
+})
+
+test("reveal and scrollToIndex show an item", () => {
+  const state = held()
+  const scroll = createScroll({ total: () => 100, offset: state.offset })
+  assert.equal(scroll.settle(5), 0)
+  assert.equal(scroll.scrollToIndex(3), 0)
+  assert.equal(scroll.scrollToIndex(90), 86)
+  assert.equal(scroll.scrollToIndex(99), 95)
+  scroll.reveal(50)
+  assert.equal(scroll.settle(5), 50)
+  scroll.reveal(10)
+  assert.equal(scroll.settle(5), 10)
+  scroll.reveal(-1)
+  assert.equal(scroll.settle(5), 10)
+})
+
+test("the keys scroll by a row, a page, and to the ends", () => {
+  const state = held()
+  const scroll = createScroll({ total: () => 30, offset: state.offset })
+  scroll.settle(5)
+  assert.equal(scroll.keys(key("down")), true)
+  assert.equal(scroll.offset(), 1)
+  assert.equal(scroll.keys(key("end")), true)
+  assert.equal(scroll.offset(), 25)
+  assert.equal(scroll.keys(key("end")), false)
+  assert.equal(scroll.keys(key("home")), true)
+  assert.equal(scroll.offset(), 0)
+  assert.equal(scroll.keys(key("pagedown")), true)
+  assert.equal(scroll.offset(), 4)
+  assert.equal(scroll.keys(key("char", { text: "x" })), false)
+})
+
+test("the wheel scrolls by its step and bubbles at an end", () => {
+  const state = held()
+  const scroll = createScroll({ total: () => 30, offset: state.offset })
+  scroll.settle(5)
+  assert.equal(scroll.wheel(wheel("scroll-down"), 3), true)
+  assert.equal(scroll.offset(), 3)
+  assert.equal(scroll.wheel(wheel("scroll-up"), 3), true)
+  assert.equal(scroll.offset(), 0)
+  assert.equal(scroll.wheel(wheel("scroll-up"), 3), false)
+  assert.equal(scroll.wheel(wheel("scroll-left"), 3), false)
+  scroll.scrollToEnd()
+  assert.equal(scroll.wheel(wheel("scroll-down"), 3), false)
+})
+
+test("the wheel as arrows moves one row and its own step wins", () => {
+  const state = held()
+  const scroll = createScroll({
+    total: () => 30,
+    offset: state.offset,
+    wheelAsArrows: () => true,
+    wheelRows: () => 2,
+  })
+  scroll.settle(5)
+  assert.equal(scroll.wheel(wheel("scroll-down"), 3), true)
+  assert.equal(scroll.offset(), 1)
+  const stepped = held()
+  const rows = createScroll({
+    total: () => 30,
+    offset: stepped.offset,
+    wheelRows: () => 2,
+  })
+  rows.settle(5)
+  assert.equal(rows.wheel(wheel("scroll-down"), 3), true)
+  assert.equal(rows.offset(), 2)
+})
+
+test("the thumb is the share of the content in view", () => {
+  const state = held()
+  const scroll = createScroll({ total: () => 20, offset: state.offset })
+  const thumb = scroll.thumb(5)
+  assert.deepEqual(thumb, { top: 0, height: 1 })
+  assert.equal(scroll.thumb(5), thumb, "the thumb object is reused")
+  scroll.scrollTo(15)
+  assert.deepEqual(scroll.thumb(5), { top: 4, height: 1 })
+  const fits = createScroll({ total: () => 5, offset: held().offset })
+  assert.equal(fits.thumb(5), null)
+})
+
+test("a controlled offset follows its owner and waits for it", () => {
+  let owner = 0
+  const writes: number[] = []
+  const scroll = createScroll({
+    total: () => 20,
+    offset: {
+      get: () => owner,
+      set: (next: number) => {
+        writes.push(next)
+        return true
+      },
+    },
+  })
+  assert.equal(scroll.settle(4), 0)
+  assert.equal(scroll.scrollTo(10), false, "the owner has not passed the row back yet")
+  assert.deepEqual(writes, [10])
+  owner = 10
+  assert.equal(scroll.settle(4), 10)
+  owner = 99
+  assert.equal(scroll.settle(4), 16, "the view clamps what its owner passes")
+  assert.deepEqual(writes, [10, 16])
+})
+
+test("an end anchor keeps the distance to the end as rows arrive", () => {
+  let total = 20
+  const state = held()
+  const scroll = createScroll({
+    total: () => total,
+    offset: state.offset,
+    anchor: () => "end",
+  })
+  assert.equal(scroll.settle(4), 0)
+  assert.equal(scroll.scrollTo(13), true)
+  total = 25
+  assert.equal(scroll.settle(4), 18)
+})

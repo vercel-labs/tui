@@ -127,7 +127,32 @@ const asciiGlyphs: Glyphs = {
  * @experimental
  */
 function mergeGlyphs(glyphs: Glyphs, over: Partial<Glyphs> | undefined): Glyphs {
-  return over ? { ...glyphs, ...over } : glyphs
+  if (!over) {
+    return glyphs
+  }
+  // Written out, so the result has one shape: a spread builds it key by key at run time.
+  return {
+    checked: over.checked ?? glyphs.checked,
+    unchecked: over.unchecked ?? glyphs.unchecked,
+    radioOn: over.radioOn ?? glyphs.radioOn,
+    radioOff: over.radioOff ?? glyphs.radioOff,
+    switchOn: over.switchOn ?? glyphs.switchOn,
+    switchOff: over.switchOff ?? glyphs.switchOff,
+    expanded: over.expanded ?? glyphs.expanded,
+    collapsed: over.collapsed ?? glyphs.collapsed,
+    selectOpen: over.selectOpen ?? glyphs.selectOpen,
+    selectClosed: over.selectClosed ?? glyphs.selectClosed,
+    selected: over.selected ?? glyphs.selected,
+    check: over.check ?? glyphs.check,
+    sliderFilled: over.sliderFilled ?? glyphs.sliderFilled,
+    sliderEmpty: over.sliderEmpty ?? glyphs.sliderEmpty,
+    sliderKnob: over.sliderKnob ?? glyphs.sliderKnob,
+    scrollThumb: over.scrollThumb ?? glyphs.scrollThumb,
+    scrollTrack: over.scrollTrack ?? glyphs.scrollTrack,
+    buttonStart: over.buttonStart ?? glyphs.buttonStart,
+    buttonEnd: over.buttonEnd ?? glyphs.buttonEnd,
+    border: over.border ?? glyphs.border,
+  }
 }
 
 export { asciiGlyphs, classicGlyphs, defaultGlyphs, type Glyphs, mergeGlyphs }

@@ -1,4 +1,5 @@
 import type { StyleInput } from "../cells/style.ts"
+import type { Frame } from "./frame.ts"
 
 /**
  * The styles components, prompts and Markdown draw with, by what they mean. Each is a style, so
@@ -86,24 +87,25 @@ const defaultTheme: Theme = {
  * @experimental
  */
 const classicTheme: Theme = {
-  primary: { fg: 6, bold: true },
-  success: { fg: 2, bold: true },
-  destructive: { fg: 1, bold: true },
-  muted: { dim: true },
+  // The roles both looks share, kept as one object each: only the three below differ.
+  primary: defaultTheme.primary,
+  success: defaultTheme.success,
+  destructive: defaultTheme.destructive,
+  muted: defaultTheme.muted,
   highlight: { inverse: true },
-  selected: { bold: true },
-  code: { fg: 3 },
-  link: { fg: 4, underline: true },
-  heading: { bold: true },
-  border: {},
-  match: { fg: 0, bg: 3 },
-  disabled: { dim: true },
-  hover: { underline: true },
+  selected: defaultTheme.selected,
+  code: defaultTheme.code,
+  link: defaultTheme.link,
+  heading: defaultTheme.heading,
+  border: defaultTheme.border,
+  match: defaultTheme.match,
+  disabled: defaultTheme.disabled,
+  hover: defaultTheme.hover,
   active: { bold: true },
-  warning: { fg: 3, bold: true },
-  info: { fg: 4 },
-  selection: { bg: 8 },
-  focusBorder: { fg: 6, bold: true },
+  warning: defaultTheme.warning,
+  info: defaultTheme.info,
+  selection: defaultTheme.selection,
+  focusBorder: defaultTheme.focusBorder,
 }
 
 /**
@@ -145,9 +147,45 @@ function instanceStyle(part: StyleInput, instance: StyleInput) {
   }
 }
 
-/** A channel of a color as a terminal answers with it, one to four hex digits, as 0 to 255. */
-function channel(digits: string) {
-  return Math.round((Number.parseInt(digits, 16) / (16 ** digits.length - 1)) * 255)
+// The most a channel's hex digits can hold, by how many there are: 15, 255, 4095 or 65535.
+const CHANNEL_MOST = [15, 255, 4095, 65535]
+
+/** A channel as two hex digits. Written by hand so a binary needs no padding runtime. */
+function hexByte(value: number) {
+  const hex = Math.round(value).toString(16)
+  return hex.length < 2 ? `0${hex}` : hex
+}
+
+/** A hex digit's value, in either case, or -1 when the character isn't one. */
+function hexDigit(code: number) {
+  if (code >= 48 && code <= 57) {
+    return code - 48
+  }
+  if (code >= 97 && code <= 102) {
+    return code - 87
+  }
+  if (code >= 65 && code <= 70) {
+    return code - 55
+  }
+  return -1
+}
+
+/** A channel as one to four hex digits, as 0 to 255, or -1 when the digits aren't that. */
+function channel(reply: string, from: number, to: number) {
+  const digits = to - from
+  if (digits < 1 || digits > 4) {
+    return -1
+  }
+  let value = 0
+  for (let index = from; index < to; index++) {
+    const digit = hexDigit(reply.charCodeAt(index))
+    if (digit < 0) {
+      return -1
+    }
+    value = value * 16 + digit
+  }
+  const most = CHANNEL_MOST[digits - 1]!
+  return Math.round((value / most) * 255)
 }
 
 /**
@@ -155,18 +193,47 @@ function channel(digits: string) {
  * when it isn't that answer.
  */
 function backgroundFrom(reply: string) {
-  const found = /^11;rgba?:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})/i.exec(reply)
-  if (!found) {
+  // "11;rgb:" or "11;rgba:", the keyword's letters in either case.
+  if (
+    reply.length < 8 ||
+    reply.charCodeAt(0) !== 49 ||
+    reply.charCodeAt(1) !== 49 ||
+    reply.charCodeAt(2) !== 59 ||
+    (reply.charCodeAt(3) | 32) !== 114 ||
+    (reply.charCodeAt(4) | 32) !== 103 ||
+    (reply.charCodeAt(5) | 32) !== 98
+  ) {
     return null
   }
-  const hex = [found[1], found[2], found[3]]
-    .map((digits) =>
-      channel(digits ?? "0")
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")
-  return `#${hex}`
+  let at: number
+  if ((reply.charCodeAt(6) | 32) === 97) {
+    // "a" of "rgba:": the colon follows it.
+    if (reply.charCodeAt(7) !== 58) {
+      return null
+    }
+    at = 8
+  } else if (reply.charCodeAt(6) === 58) {
+    at = 7
+  } else {
+    return null
+  }
+  const first = reply.indexOf("/", at)
+  const second = first < 0 ? -1 : reply.indexOf("/", first + 1)
+  if (first < 0 || second < 0) {
+    return null
+  }
+  // The last channel ends at the first character that isn't a hex digit, or after four.
+  let end = second + 1
+  while (end < reply.length && end < second + 5 && hexDigit(reply.charCodeAt(end)) >= 0) {
+    end++
+  }
+  const red = channel(reply, at, first)
+  const green = channel(reply, first + 1, second)
+  const blue = channel(reply, second + 1, end)
+  if (red < 0 || green < 0 || blue < 0) {
+    return null
+  }
+  return `#${hexByte(red)}${hexByte(green)}${hexByte(blue)}`
 }
 
 /**
@@ -174,18 +241,15 @@ function backgroundFrom(reply: string) {
  * dark, and toward black when it's light, so text that reads on one reads on the other.
  */
 function surfaceFor(background: string): StyleInput {
-  const rgb = [1, 3, 5].map((at) => Number.parseInt(background.slice(at, at + 2), 16))
-  const light = ((rgb[0] ?? 0) * 0.2126 + (rgb[1] ?? 0) * 0.7152 + (rgb[2] ?? 0) * 0.0722) / 255
+  const red = Number.parseInt(background.slice(1, 3), 16)
+  const green = Number.parseInt(background.slice(3, 5), 16)
+  const blue = Number.parseInt(background.slice(5, 7), 16)
+  const light = (red * 0.2126 + green * 0.7152 + blue * 0.0722) / 255
   const toward = light < 0.5 ? 255 : 0
   const amount = light < 0.5 ? 0.08 : 0.06
-  const hex = rgb
-    .map((value) =>
-      Math.round(value + (toward - value) * amount)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")
-  return { bg: `#${hex}` }
+  return {
+    bg: `#${hexByte(red + (toward - red) * amount)}${hexByte(green + (toward - green) * amount)}${hexByte(blue + (toward - blue) * amount)}`,
+  }
 }
 
 /**
@@ -193,13 +257,12 @@ function surfaceFor(background: string): StyleInput {
  * keys will come back to, in a theme with a surface and an instance with no background. The
  * row's own style stays over the surface's.
  */
-function resting(
-  theme: Theme,
-  tint: StyleInput | null,
-  style: StyleInput,
-  instance: StyleInput | undefined,
-) {
-  const surface = surfaceOf(theme, tint)
+function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
+  const surface = surfaceOfTint(theme, frame.tint)
+  if (instance?.bg === undefined && (surface !== null || theme.surface === "auto")) {
+    // The row's look changes when the terminal says what its background is.
+    frame.surfaceUsed = true
+  }
   return surface !== null && instance?.bg === undefined ? mergeStyles(surface, style) : style
 }
 
@@ -207,34 +270,34 @@ function resting(
  * The surface a theme draws raised things on, or null when it has none: its own, or for
  * `"auto"` the tint of the terminal's background, which is `frame.tint`.
  */
+// The frame being drawn, so a view that asks for the surface itself counts as one that uses it.
+let drawing: Frame | null = null
+
+/** @internal */
+function beginDraw(frame: Frame) {
+  drawing = frame
+}
+
+/** @internal */
+function endDraw() {
+  drawing = null
+}
+
 function surfaceOf(theme: Theme, tint: StyleInput | null) {
+  if (drawing !== null) {
+    // The view asked for the surface: the answer changes its look, so it has to be drawn.
+    drawing.surfaceUsed = true
+  }
+  return surfaceOfTint(theme, tint)
+}
+
+function surfaceOfTint(theme: Theme, tint: StyleInput | null) {
   const surface = theme.surface
   if (typeof surface === "string") {
     return tint
   }
   return surface !== undefined && surface.bg !== undefined ? surface : null
 }
-
-const ROLES: readonly Exclude<keyof Theme, "surface">[] = [
-  "primary",
-  "success",
-  "destructive",
-  "muted",
-  "highlight",
-  "selected",
-  "code",
-  "link",
-  "heading",
-  "border",
-  "match",
-  "disabled",
-  "hover",
-  "active",
-  "warning",
-  "info",
-  "selection",
-  "focusBorder",
-]
 
 /**
  * A theme over another: each role in `over` keeps its settings from `theme` that it doesn't set.
@@ -255,8 +318,10 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
   if (!changed) {
     return theme
   }
-  const surface = over.surface
+  // Written out, so the result has one shape: spreading and indexing by role at run time builds
+  // it a key at a time, and the code for that is large.
   const under = theme.surface
+  const surface = over.surface
   return {
     primary: over.primary ? mergeStyles(theme.primary, over.primary) : theme.primary,
     success: over.success ? mergeStyles(theme.success, over.success) : theme.success,
@@ -291,12 +356,15 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
 
 export {
   backgroundFrom,
+  beginDraw,
   classicTheme,
   defaultTheme,
+  endDraw,
   instanceStyle,
   resting,
   surfaceFor,
   surfaceOf,
+  surfaceOfTint,
   mergeStyles,
   mergeThemes,
   type Theme,

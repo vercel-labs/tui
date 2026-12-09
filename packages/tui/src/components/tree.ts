@@ -469,7 +469,7 @@ function createTree() {
           }
           return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : resting(theme, item.frame.tint, selected, item.props.style)
+            : resting(item.frame, theme, selected, item.props.style)
         },
         press: (item, key) => {
           const onRow = item.api.row(item.value)
@@ -514,6 +514,33 @@ function createTree() {
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
+        mouse: (key, content) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            content.props.disabled === true ||
+            content.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const row = content.api.rows()[content.state.offset + mouse.y - content.rect.y]
+          if (!row) {
+            return false
+          }
+          const marker = content.rect.x + row.depth * content.spacing.indent
+          const across = Math.max(
+            1,
+            widthOf(row.expanded ? content.glyphs.expanded : content.glyphs.collapsed),
+          )
+          if (row.hasChildren && mouse.x >= marker && mouse.x < marker + across) {
+            content.api.toggle(row.value, key)
+          } else {
+            content.api.select(row.value, key)
+          }
+          return true
+        },
         wheel: (key, content) => {
           if (content.props.wheelAsArrows) {
             const arrow = wheelKey(key)
