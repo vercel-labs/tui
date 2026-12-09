@@ -11,6 +11,7 @@ import {
   drawSparkline,
   rowText,
   setCell,
+  text,
   write,
 } from "../src/index.ts"
 
@@ -214,4 +215,17 @@ test("a chart with nothing to show, or one value, still draws its axis", () => {
       chart.draw(frame, frame.rect, { series: [{ values: [5] }], format: (v) => `${v}%` }),
   })
   assert.equal(flat.screen()[0]?.slice(0, 3), "6%┤")
+})
+
+test("text skips what starts left of its clip instead of shifting it in", () => {
+  const app = createTestApp({
+    columns: 10,
+    rows: 3,
+    view: (frame) => {
+      text(frame, -3, 0, "hello", 0, { x: 0, y: 0, columns: 5, rows: 1 })
+      text(frame, 2, 1, "hello", 0, { x: 4, y: 1, columns: 3, rows: 1 })
+      text(frame, -1, 2, "日本", 0, { x: 0, y: 2, columns: 4, rows: 1 })
+    },
+  })
+  assert.deepEqual(app.screen(), ["lo", "    llo", " 本"])
 })

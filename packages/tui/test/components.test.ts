@@ -26,6 +26,10 @@ function key(name: string, text = "", mods: { ctrl?: boolean; alt?: boolean } = 
   }
 }
 
+function appleLabel() {
+  return "Apple"
+}
+
 const fruits = [
   { value: "apple", label: "Apple" },
   { value: "banana", label: "Banana" },
@@ -102,6 +106,22 @@ test("a controlled listbox keeps its value until the owner changes it", () => {
   app.press("down")
   app.press("enter")
   app.screen()
+})
+
+test("a listbox reads items changed in place on the next frame", () => {
+  const items = [
+    { value: "a", label: "Alpha" },
+    { value: "b", label: "Beta" },
+  ]
+  const app = createTestApp({
+    columns: 10,
+    rows: 2,
+    view: (frame) => Listbox.Root(frame, { items }, (root) => Listbox.Content(root, frame.rect)),
+  })
+  assert.deepEqual(app.screen(), [" Alpha", " Beta"])
+  items[1] = { value: "b", label: "Bravo" }
+  app.frame.redraw()
+  assert.deepEqual(app.screen(), [" Alpha", " Bravo"])
 })
 
 test("a change can be canceled", () => {
@@ -350,6 +370,92 @@ test("text editing moves by word and deletes by word", () => {
   assert.equal(edit({ ...state, cursor: 4 }, key("char", "k", { ctrl: true }))?.value, "one ")
   assert.equal(edit({ value: "a👍🏽", cursor: 5 }, key("backspace"))?.value, "a", "a whole emoji")
   assert.equal(edit({ value: "", cursor: 0 }, key("backspace")), null)
+})
+
+test("typeahead matches labels whatever the case of the keys", () => {
+  const typeahead = createTypeahead({ now: () => 0 })
+  const values = ["apple", "banana"]
+  assert.equal(
+    typeahead.find(values, (value) => value, "", key("char", "A")),
+    "apple",
+  )
+  typeahead.reset()
+  assert.equal(
+    typeahead.findIndex(2, (index) => values[index], -1, key("char", "B")),
+    1,
+  )
+})
+
+test("typeahead skips items that cannot be chosen", () => {
+  const typeahead = createTypeahead({ now: () => 0 })
+  const values = ["apple", "apricot", "banana"]
+  assert.equal(
+    typeahead.find(
+      values,
+      (value) => value,
+      "",
+      key("char", "a"),
+      (value) => value === "apple",
+    ),
+    "apricot",
+  )
+  typeahead.reset()
+  assert.equal(
+    typeahead.find(
+      values,
+      (value) => value,
+      "",
+      key("char", "a"),
+      () => true,
+    ),
+    null,
+  )
+})
+
+test("typeahead cycles through values with repeated letters", () => {
+  const typeahead = createTypeahead({ now: () => 0 })
+  const values = ["apple", "apricot", "avocado", "banana"]
+  assert.equal(
+    typeahead.find(values, (value) => value, "", key("char", "a")),
+    "apple",
+  )
+  assert.equal(
+    typeahead.find(values, (value) => value, "apple", key("char", "a")),
+    "apricot",
+  )
+  assert.equal(
+    typeahead.find(values, (value) => value, "apricot", key("char", "a")),
+    "avocado",
+  )
+})
+
+test("typeahead finds an index and skips the items it cannot choose", () => {
+  const typeahead = createTypeahead({ now: () => 0 })
+  const labels = ["Apple", "Apricot", "Banana"]
+  const labelAt = (index: number) => labels[index]
+  assert.equal(
+    typeahead.findIndex(3, labelAt, -1, key("char", "a"), (index) => index === 0),
+    1,
+  )
+  typeahead.reset()
+  assert.equal(typeahead.findIndex(3, labelAt, 0, key("char", "b")), 2)
+  assert.equal(typeahead.findIndex(0, labelAt, 0, key("char", "a")), null)
+  assert.equal(typeahead.findIndex(3, labelAt, 0, key("down")), null)
+})
+
+test("typeahead reports a multi-letter query within its timeout", () => {
+  let time = 0
+  const typeahead = createTypeahead({ now: () => time })
+  assert.equal(typeahead.isTyping(), false)
+  typeahead.findIndex(1, appleLabel, -1, key("char", "a"))
+  assert.equal(typeahead.isTyping(), false)
+  time = 100
+  typeahead.findIndex(1, appleLabel, -1, key("char", "p"))
+  assert.equal(typeahead.isTyping(), true)
+  time = 700
+  assert.equal(typeahead.isTyping(), false)
+  typeahead.reset()
+  assert.equal(typeahead.isTyping(), false)
 })
 
 test("typeahead starts over after a pause", () => {

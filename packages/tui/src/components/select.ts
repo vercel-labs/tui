@@ -283,7 +283,17 @@ function createSelect() {
             }
             return true
           }
-          return false
+          if (!part.state.open.get() || part.drew.indexOf("item") >= 0) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const items = itemsOf(part.props)
+          const item = items[part.state.offset + mouse.y - part.rect.y - 1]
+          if (!item) {
+            return false
+          }
+          part.api.select(item.value, key)
+          return true
         },
         draw: (part) => drawSelect(part),
       })

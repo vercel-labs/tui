@@ -623,6 +623,28 @@ test("piped answers reach text, select, multiselect and confirm", () => {
   assert.ok(!result.stdout.includes(escape))
 })
 
+test("a piped multiselect answer takes whole labels that have spaces", () => {
+  const code = `
+    import { multiselect } from ${promptUrl}
+    const items = [
+      { value: "ny", label: "New York" },
+      { value: "la", label: "Los Angeles" },
+      { value: "sf", label: "San Francisco" },
+    ]
+    const one = await multiselect({ message: "City", items })
+    const two = await multiselect({ message: "Cities", items })
+    process.stdout.write("RESULT " + JSON.stringify({ one, two }) + "\\n")
+  `
+  const result = run(code, "New York\nNew York, Los Angeles\n")
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(!result.stdout.includes("No item matches"), result.stdout)
+  assert.ok(result.stdout.includes("✔ City New York"), result.stdout)
+  assert.ok(result.stdout.includes("✔ Cities New York, Los Angeles"), result.stdout)
+  const line = result.stdout.split("\n").find((value) => value.startsWith("RESULT "))
+  assert.ok(line, result.stdout)
+  assert.deepEqual(JSON.parse(line.slice(7)), { one: ["ny"], two: ["ny", "la"] })
+})
+
 test("a piped answer may take a default, and text checks it before taking it", () => {
   const code = `
     import { text } from ${promptUrl}

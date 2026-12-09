@@ -21,6 +21,7 @@
     "build:strict": "node scripts/examples.mjs strict",
     "bench": "node benchmarks/render.ts",
     "bench:parts": "node benchmarks/parts.ts",
+    "bench:behaviors": "node benchmarks/behaviors-run.mjs",
     "bench:node-vs-native": "node benchmarks/node-vs-native.ts",
     "generate:width": "node scripts/generate-width.mjs",
     "lint": "oxlint --deny-warnings packages examples benchmarks scripts apps/docs/src apps/docs/snippets apps/docs/scripts",

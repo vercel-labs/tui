@@ -404,3 +404,145 @@ test("a click reports the click reason to both focus callbacks", () => {
   assert.equal(app.focused(), "second/view")
   assert.deepEqual(events, ["blur first click", "focus second click"])
 })
+
+interface PanelProps extends RootProps {
+  open: boolean
+}
+
+// A modal layer over the screen, with the two parts it draws inside it.
+const Panel = definePrimitive({
+  name: "panel",
+  state: (_context: PrimitiveContext<PanelProps>) => ({}),
+  api: () => ({}),
+  slots: (slot, Root) => {
+    const Content = slot("content", {
+      trap: { initialFocus: "second", finalFocus: "editor" },
+      present: (content) => content.props.open,
+      draw: (content) => text(content.frame, content.rect.x, content.rect.y, "panel"),
+    })
+    return { Root, Content }
+  },
+})
+
+test("a layer's initialFocus takes the focus when it opens, and finalFocus when it closes", () => {
+  const state = { panel: false }
+  const app = createTestApp({
+    columns: 24,
+    rows: 6,
+    view: (frame) => {
+      const [editor, other, front] = split(frame.rect, "rows", [1, 1, -1])
+      Input.Root(frame, { id: "editor" }, (root) => Input.Field(root, editor))
+      Input.Root(frame, { id: "other" }, (root) => Input.Field(root, other))
+      Panel.Root(frame, { id: "panel", open: state.panel }, (root) =>
+        Panel.Content(root, front, (content) => {
+          const [first, second] = split(content.rect, "rows", [1, -1])
+          Input.Root(frame, { id: "first" }, (input) => Input.Field(input, first))
+          Input.Root(frame, { id: "second" }, (input) => Input.Field(input, second))
+        }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "editor/field")
+  // The focus behind the panel is on another part, so a restore would show the difference.
+  app.focus("other")
+  state.panel = true
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "second/field", "initialFocus named the part to start on")
+  state.panel = false
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "editor/field", "finalFocus named the part to return to")
+})
+
+test("a non-modal layer leaves the keys behind it working and hears a press outside it", () => {
+  const opened = { menu: true }
+  let dismissed = 0
+  interface MenuProps extends RootProps {
+    open?: boolean
+  }
+  const Menu = definePrimitive({
+    name: "menu",
+    state: (_context: PrimitiveContext<MenuProps>) => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        trap: {
+          modal: false,
+          // The trigger is part of the layer: a click on it is not outside it.
+          contains: (x, y) => (x < 3 && y === 0) || (x >= 5 && x < 9 && y === 2),
+          outsidePress: () => {
+            dismissed++
+            opened.menu = false
+            return true
+          },
+        },
+        present: (content) => content.props.open === true,
+        draw: (content) => text(content.frame, 5, 2, "menu"),
+      })
+      return { Root, Content }
+    },
+  })
+  const typed: string[] = []
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 4,
+    view: (frame) => {
+      Input.Root(frame, { id: "field", onValueChange: (value) => typed.push(value) }, (root) =>
+        Input.Field(root, { ...frame.rect, rows: 1 }),
+      )
+      Menu.Root(frame, { id: "menu", open: opened.menu }, (root) =>
+        Menu.Content(root, { x: 5, y: 2, columns: 4, rows: 1 }),
+      )
+    },
+  })
+  app.type("a")
+  assert.deepEqual(typed, ["a"], "a non-modal layer keeps no keys from the part behind it")
+  app.click(1, 0)
+  assert.equal(dismissed, 0, "a press on the trigger is not outside the layer")
+  app.click(6, 2)
+  assert.equal(dismissed, 0, "a press inside the layer is not outside it")
+  app.click(15, 3)
+  assert.equal(dismissed, 1, "a press outside the layer dismisses it")
+  assert.equal(opened.menu, false)
+})
+
+interface PopupProps extends RootProps {
+  open?: boolean
+}
+
+test("a non-modal layer that moves the focus gives it back when it closes", () => {
+  const state = { menu: false }
+  const Popup = definePrimitive({
+    name: "popup",
+    state: (_context: PrimitiveContext<PopupProps>) => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        trap: { modal: false, initialFocus: "second" },
+        present: (content) => content.props.open === true,
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 3,
+    view: (frame) => {
+      const [editor, second, front] = split(frame.rect, "rows", [1, 1, -1])
+      Input.Root(frame, { id: "editor" }, (root) => Input.Field(root, editor))
+      Input.Root(frame, { id: "second" }, (root) => Input.Field(root, second))
+      Popup.Root(frame, { id: "popup", open: state.menu }, (root) => Popup.Content(root, front))
+    },
+  })
+  assert.equal(app.focused(), "editor/field")
+  state.menu = true
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "second/field", "the layer moved the focus to initialFocus")
+  state.menu = false
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "editor/field", "closing gave the focus back")
+})

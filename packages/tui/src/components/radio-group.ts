@@ -229,6 +229,24 @@ function createRadioGroup() {
       const live = slot("content", {
         focusable: true,
         keys: (key, part) => part.api.navigate(key),
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            part.props.disabled === true ||
+            part.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const item = part.api.items()[part.state.offset + mouse.y - part.rect.y]
+          if (!item) {
+            return false
+          }
+          part.api.select(item.value, key)
+          return true
+        },
         draw: (part) => drawRadioGroup(part),
       })
       const off = slot("content", { draw: (part) => drawRadioGroup(part) })

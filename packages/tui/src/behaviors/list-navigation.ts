@@ -1,63 +1,175 @@
 import type { Key } from "../terminal/keys.ts"
 
+/** Which arrow keys move a list: Up and Down, Left and Right, or both. @experimental */
+type NavigationOrientation = "vertical" | "horizontal" | "both"
+
 /** @experimental */
 interface ListNavigationOptions {
-  /** Whether moving past the last item goes to the first, and back. */
-  loop?: boolean
-  /** How many items a page key moves by. */
-  page?: number
+  /** Whether moving past the last item goes to the first, and back. A function is read per key. */
+  loop?: boolean | (() => boolean)
+  /** How many items a page key moves by. 10 unless set. A function is read per key. */
+  page?: number | (() => number)
+  /** Which arrow keys move: `"vertical"`, `"horizontal"`, or `"both"`. `"vertical"` unless set. */
+  orientation?: NavigationOrientation | (() => NavigationOrientation)
+}
+
+/** The first or last enabled index, or null when every item is disabled. */
+function edgeIndex(count: number, direction: number, isDisabled?: (index: number) => boolean) {
+  let index = direction > 0 ? 0 : count - 1
+  if (isDisabled === undefined) {
+    return index
+  }
+  for (let moved = 0; moved < count; moved++) {
+    if (!isDisabled(index)) {
+      return index
+    }
+    index += direction
+  }
+  return null
 }
 
 /**
  * Where a key moves the highlight in a list: up, down, Home, End and the page keys, plus
- * Ctrl+P and Ctrl+N. Null when the key doesn't move it.
+ * Ctrl+P and Ctrl+N. Left and Right move a horizontal or both-way list. Disabled items are
+ * skipped, and an all-disabled list reports no move. Null when the key doesn't move it.
  * @experimental
  */
 function createListNavigation(options: ListNavigationOptions = {}) {
-  const loop = options.loop ?? false
-  /** Where a key moves the highlight from index `at` of `count` items, -1 for none; null when it doesn't move it. */
-  function moveIndex(count: number, at: number, key: Key) {
-    if (!count || key.alt) {
-      return null
-    }
+  function loopSetting() {
+    const value = options.loop
+    return value === undefined ? false : typeof value === "function" ? value() : value
+  }
+
+  function pageSetting() {
+    const value = options.page
+    return Math.max(1, value === undefined ? 10 : typeof value === "function" ? value() : value)
+  }
+
+  function orientationSetting() {
+    const value = options.orientation
+    return value === undefined ? "vertical" : typeof value === "function" ? value() : value
+  }
+
+  /** Where `by` items from index `at` land, skipping disabled items the way it moves. */
+  function stepIndex(
+    count: number,
+    at: number,
+    by: number,
+    isDisabled?: (index: number) => boolean,
+  ) {
     const last = count - 1
-    const page = Math.max(1, options.page ?? 10)
-    const step = (by: number) => {
-      if (at < 0) {
-        return by > 0 ? 0 : last
-      }
-      const next = at + by
+    const loop = loopSetting()
+    let next: number
+    if (at < 0) {
+      next = by > 0 ? 0 : last
+    } else {
+      next = at + by
       if (loop && (next < 0 || next > last) && Math.abs(by) === 1) {
-        return next < 0 ? last : 0
+        next = next < 0 ? last : 0
+      } else {
+        next = Math.max(0, Math.min(last, next))
       }
-      return Math.max(0, Math.min(last, next))
     }
-    if (key.name === "down" || (key.ctrl && key.name === "char" && key.text === "n")) {
-      return step(1)
+    if (isDisabled === undefined) {
+      return next
     }
-    if (key.name === "up" || (key.ctrl && key.name === "char" && key.text === "p")) {
-      return step(-1)
+    if (!isDisabled(next)) {
+      return next
     }
-    if (key.name === "home" && !key.ctrl) {
-      return 0
+    const direction = by > 0 ? 1 : -1
+    const wraps = loop && Math.abs(by) === 1
+    let index = next
+    // At most one pass, so an all-disabled list ends without looping forever.
+    for (let moved = 0; moved < count; moved++) {
+      index += direction
+      if (index < 0 || index > last) {
+        if (!wraps) {
+          break
+        }
+        index = direction > 0 ? 0 : last
+      }
+      if (!isDisabled(index)) {
+        return index
+      }
     }
-    if (key.name === "end" && !key.ctrl) {
-      return last
-    }
-    if (key.name === "pagedown") {
-      return step(page)
-    }
-    if (key.name === "pageup") {
-      return step(-page)
+    // Nothing enabled ahead: an enabled current item stays where it is.
+    if (at >= 0 && at <= last && !isDisabled(at)) {
+      return at
     }
     return null
   }
 
-  function move(values: readonly string[], current: string, key: Key) {
-    const index = moveIndex(values.length, values.indexOf(current), key)
+  /**
+   * Where a key moves the highlight from index `at` of `count` items, -1 for none; null when it
+   * doesn't move it or when every item is disabled.
+   */
+  function moveIndex(count: number, at: number, key: Key, isDisabled?: (index: number) => boolean) {
+    if (!count || key.alt) {
+      return null
+    }
+    const orientation = orientationSetting()
+    const vertical = orientation !== "horizontal"
+    const horizontal = orientation !== "vertical"
+    if (
+      vertical &&
+      (key.name === "down" || (key.ctrl && key.name === "char" && key.text === "n"))
+    ) {
+      return stepIndex(count, at, 1, isDisabled)
+    }
+    if (vertical && (key.name === "up" || (key.ctrl && key.name === "char" && key.text === "p"))) {
+      return stepIndex(count, at, -1, isDisabled)
+    }
+    if (horizontal && key.name === "left") {
+      return stepIndex(count, at, -1, isDisabled)
+    }
+    if (horizontal && key.name === "right") {
+      return stepIndex(count, at, 1, isDisabled)
+    }
+    if (key.name === "home" && !key.ctrl) {
+      return edgeIndex(count, 1, isDisabled)
+    }
+    if (key.name === "end" && !key.ctrl) {
+      return edgeIndex(count, -1, isDisabled)
+    }
+    if (key.name === "pagedown") {
+      return stepIndex(count, at, pageSetting(), isDisabled)
+    }
+    if (key.name === "pageup") {
+      return stepIndex(count, at, -pageSetting(), isDisabled)
+    }
+    return null
+  }
+
+  // One adapter for a value check, so passing `isDisabled` doesn't build a closure per key.
+  let checkedValues: readonly string[] | null = null
+  let valueIsDisabled: ((value: string) => boolean) | null = null
+
+  function indexIsDisabled(index: number) {
+    const values = checkedValues
+    const check = valueIsDisabled
+    return values === null || check === null ? false : check(values[index] ?? "")
+  }
+
+  /** Where a key moves the highlight of `values`, or the next enabled value; null when none. */
+  function move(
+    values: readonly string[],
+    current: string,
+    key: Key,
+    isDisabled?: (value: string) => boolean,
+  ) {
+    if (isDisabled === undefined) {
+      const index = moveIndex(values.length, values.indexOf(current), key)
+      return index === null ? null : (values[index] ?? null)
+    }
+    checkedValues = values
+    valueIsDisabled = isDisabled
+    const index = moveIndex(values.length, values.indexOf(current), key, indexIsDisabled)
+    checkedValues = null
+    valueIsDisabled = null
     return index === null ? null : (values[index] ?? null)
   }
+
   return { move, moveIndex }
 }
 
-export { createListNavigation, type ListNavigationOptions }
+export { createListNavigation, type ListNavigationOptions, type NavigationOrientation }

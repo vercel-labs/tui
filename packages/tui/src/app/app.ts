@@ -34,10 +34,17 @@ import {
 } from "../terminal/terminal.ts"
 import type { AgentApp } from "../agent/agent.ts"
 import { takeControlledChange } from "../primitive/primitive.ts"
-import { createFrame, type Focusable, type Frame } from "./frame.ts"
+import { createFrame, type Focusable, type Frame, type Layer } from "./frame.ts"
 import { defaultGlyphs, type Glyphs, mergeGlyphs } from "./glyphs.ts"
 import { defaultSpacing, mergeSpacing, type Spacing } from "./spacing.ts"
-import { backgroundFrom, defaultTheme, surfaceFor, type Theme } from "./theme.ts"
+import {
+  backgroundFrom,
+  beginDraw,
+  defaultTheme,
+  endDraw,
+  surfaceFor,
+  type Theme,
+} from "./theme.ts"
 
 /**
  * What lets AI agents use an app: `agentServer` from `tui/agent` makes one.
@@ -155,7 +162,7 @@ function graphicsOf(env: Record<string, string | undefined>) {
   }
   // TERM, which each terminal sets for what it runs: TERM_PROGRAM passes on to a terminal started
   // from another.
-  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty"
+  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty" || env.TERM === "xterm-rex"
 }
 
 // The arrow key the wheel moves a part with.
@@ -278,7 +285,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     const now = clock()
     frame.delta = frame.generation ? Math.max(0, now - frame.time) : 0
     frame.time = now
-    compose()
+    beginDraw(frame)
+    try {
+      compose()
+    } finally {
+      endDraw()
+    }
     // The props a controlled change made are the frame's now.
     takeControlledChange()
   }
@@ -290,10 +302,10 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   let focusHeld = false
   // The part whose `onFocus` last heard about it, kept for its `onBlur` after it goes.
   let focusHeard: Focusable | null = null
-  // The focus saved by each open trap, outermost first.
-  const focusStack: string[] = []
-  // The traps drawn in the frame before.
-  let openTraps: string[] = []
+  // The focus saved for each open layer, by its id: where it goes back when it closes.
+  const savedFocus = new Map<string, string>()
+  // The layers drawn in the frame before.
+  const openLayers: Layer[] = []
 
   interface FocusEvent {
     /** The part that takes the focus, or null when the focus goes. */
@@ -308,8 +320,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   interface FocusTransaction {
     focused: string
     heard: string
-    openTraps: string[]
-    focusStack: string[]
+    layers: Layer[]
+    saved: Map<string, string>
     /** The focus callbacks the step would have delivered, in order. */
     queue: FocusEvent[]
     /** The focused id the queue last saw. */
@@ -319,9 +331,32 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
 
   let transaction: FocusTransaction | null = null
 
-  /** While a dialog is open, only its parts take the focus, even when it has none. */
+  /** The layer drawn last, which is on top, or null when there's none. */
+  function topLayer() {
+    return frame.layers.length ? (frame.layers[frame.layers.length - 1] ?? null) : null
+  }
+
+  /** Whether a layer that blocks what's behind it is open. */
+  function modalOpen() {
+    for (let index = 0; index < frame.layers.length; index++) {
+      if (frame.layers[index]?.modal) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * Whether an agent step may reach the component that owns a layer handler. The owner travels
+   * with the handler, since a nested layer can carry an ancestor's keys.
+   */
+  function allowedOwner(owner: string) {
+    return !frame.keysFirstAllowed || owner === "" || frame.keysFirstAllowed(owner)
+  }
+
+  /** While a modal layer is open, only the parts inside it take the focus, even when it has none. */
   function candidates() {
-    return frame.traps.length ? frame.focusables.filter((item) => item.trapped) : frame.focusables
+    return modalOpen() ? frame.focusables.filter((item) => item.trapped) : frame.focusables
   }
 
   /** The parts that take the focus now: drawn, and not disabled. */
@@ -348,12 +383,21 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     )
   }
 
+  /** A part an id names, or a component's first part: undefined when it can't take the focus. */
+  function layerTarget(id: string) {
+    const exact = frame.focusables.find((item) => item.id === id)
+    if (exact) {
+      return exact.disabled ? undefined : exact
+    }
+    return frame.focusables.find((item) => item.root === id && !item.disabled)
+  }
+
   /** Moves the focus to a part; false when it takes none now. */
   function focusOn(target: Focusable | undefined, reason: string) {
     if (!target || target.disabled) {
       return false
     }
-    if (frame.traps.length && !target.trapped) {
+    if (modalOpen() && !target.trapped) {
       return false
     }
     if (frame.focused !== target.id) {
@@ -414,8 +458,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     transaction = {
       focused: frame.focused,
       heard: focusHeard ? focusHeard.id : "",
-      openTraps: openTraps.slice(),
-      focusStack: focusStack.slice(),
+      layers: openLayers.slice(),
+      saved: new Map(savedFocus),
       queue: [],
       last: frame.focused,
       recording: true,
@@ -423,14 +467,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     focusHeld = true
   }
 
-  /** Puts the focus and the trap stack back, redraws behind the gate, and drops the queue. */
+  /** Puts the focus and the layer stack back, redraws behind the gate, and drops the queue. */
   function rollbackFocusTransaction(tx: FocusTransaction, settle: () => void) {
     tx.recording = false
-    openTraps = tx.openTraps.slice()
-    focusStack.length = 0
-    for (const id of tx.focusStack) {
-      focusStack.push(id)
+    openLayers.length = 0
+    for (const layer of tx.layers) {
+      openLayers.push(layer)
     }
+    savedFocus.clear()
+    tx.saved.forEach((saved, id) => savedFocus.set(id, saved))
     frame.focused = tx.focused
     focusHeard = tx.heard ? (frame.focusables.find((item) => item.id === tx.heard) ?? null) : null
     frame.redraw()
@@ -533,14 +578,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   function compose() {
     dirty = false
     unpainted = true
+    frame.surfaceUsed = false
     clear(cells)
     frame.focusables.length = 0
     frame.seen.clear()
     frame.generation++
     frame.cursor = null
     frame.trapDepth = 0
-    frame.traps.length = 0
-    frame.keysFirst.length = 0
+    frame.layers.length = 0
     frame.trapIds.length = 0
     frame.agents.length = 0
     frame.privateParts.length = 0
@@ -548,49 +593,97 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.owner = ""
     frame.blocked = false
     frame.keysHandler = null
+    frame.keysHandlerOwner = ""
     frame.animating = false
     const before = frame.focused
-    const trapsBefore = openTraps
-    openTraps = []
     options.view(frame)
-    const trapsAfter = frame.trapIds.slice()
-    let common = 0
-    while (
-      common < trapsBefore.length &&
-      common < trapsAfter.length &&
-      trapsBefore[common] === trapsAfter[common]
-    ) {
-      common++
-    }
-    // A dialog that closed gives the focus back to what had it when it opened, the innermost
-    // first.
+    const layers = frame.layers
+    // A layer that closed gives the focus back to where it was when it opened, or to the part
+    // it names. The outermost one that names a part wins.
     let restored = ""
-    for (let index = trapsBefore.length - 1; index >= common; index--) {
-      const saved = focusStack.pop()
-      if (saved !== undefined) {
-        restored = saved
+    let finalTarget = ""
+    for (let index = openLayers.length - 1; index >= 0; index--) {
+      const closed = openLayers[index]
+      if (!closed) {
+        continue
+      }
+      let open = false
+      for (let next = 0; next < layers.length; next++) {
+        if (layers[next]?.id === closed.id) {
+          open = true
+          break
+        }
+      }
+      if (open) {
+        continue
+      }
+      if (closed.finalFocus) {
+        finalTarget = closed.finalFocus
+      }
+      if (closed.restoreFocus) {
+        const saved = savedFocus.get(closed.id)
+        if (saved !== undefined) {
+          restored = saved
+        }
+      }
+      savedFocus.delete(closed.id)
+    }
+    // A layer that opened and takes the focus remembers what had it. The last one that names a
+    // part, or that is modal, chooses where the focus goes.
+    let opened: Layer | null = null
+    for (let index = 0; index < layers.length; index++) {
+      const layer = layers[index]
+      if (!layer) {
+        continue
+      }
+      let known = false
+      for (let previous = 0; previous < openLayers.length; previous++) {
+        if (openLayers[previous]?.id === layer.id) {
+          known = true
+          break
+        }
+      }
+      if (known) {
+        continue
+      }
+      if (layer.restoreFocus && (layer.modal || layer.initialFocus)) {
+        savedFocus.set(layer.id, before)
+      }
+      if (layer.initialFocus || layer.modal) {
+        opened = layer
       }
     }
-    // A dialog that opened remembers what had the focus behind it.
-    for (let index = common; index < trapsAfter.length; index++) {
-      focusStack.push(before)
+    openLayers.length = 0
+    for (let index = 0; index < layers.length; index++) {
+      const layer = layers[index]
+      if (layer) {
+        openLayers.push(layer)
+      }
     }
-    openTraps = trapsAfter
     // Whether the parts drawn above saw the focus the frame ends with.
     let refocus = false
-    // A dialog that opened takes the focus, inside the one that opened last.
-    const opened = trapsAfter.length - common
-    if (opened > 0) {
-      const innermost = trapsAfter[trapsAfter.length - 1]
-      const members = eligible().filter((item) => item.trap === innermost)
-      const next = members.find((item) => item.autoFocus) ?? members[0]
+    if (opened) {
+      let next = opened.initialFocus ? layerTarget(opened.initialFocus) : undefined
+      if (next && modalOpen() && !next.trapped) {
+        next = undefined
+      }
+      if (!next && opened.modal) {
+        const members = eligible().filter((item) => item.trap === opened.id)
+        next = members.find((item) => item.autoFocus) ?? members[0]
+      }
       if (next && frame.focused !== next.id) {
         frame.focused = next.id
         focusReason = "auto"
         refocus = true
       }
     }
-    const back = restored ? eligible().find((item) => item.id === restored) : undefined
+    let back = finalTarget ? layerTarget(finalTarget) : undefined
+    if (back && modalOpen() && !back.trapped) {
+      back = undefined
+    }
+    if (!back && restored) {
+      back = eligible().find((item) => item.id === restored)
+    }
     if (back) {
       if (frame.focused !== back.id) {
         frame.focused = back.id
@@ -598,13 +691,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         refocus = true
       }
     }
+    const restoring = restored !== "" || finalTarget !== ""
     const order = eligible()
     if (order.length && !order.some((item) => item.id === frame.focused)) {
-      // A dialog that closed without its saved part goes to the first eligible part; otherwise
-      // the component that asked with `autoFocus`, then the first.
-      const next = restored ? order[0] : (order.find((item) => item.autoFocus) ?? order[0])
+      // A layer that closed without the part it names goes to the first eligible part;
+      // otherwise the component that asked with `autoFocus`, then the first.
+      const next = restoring ? order[0] : (order.find((item) => item.autoFocus) ?? order[0])
       frame.focused = next.id
-      focusReason = restored ? "restore" : "auto"
+      focusReason = restoring ? "restore" : "auto"
       // What was drawn didn't know its focus yet.
       compose()
       return
@@ -713,23 +807,40 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   // A surface is a color of its own, so it needs a terminal that shows every color.
   const surfaces =
     options.surfaces !== false && (options.colors ?? colorDepthOf(process.env)) === "truecolor"
+  frame.surfaces = surfaces
   /** Takes the terminal's background, and the tint an `"auto"` surface is drawn in from it. */
   function setBackground(background: string | null) {
     if (background === null || background === frame.background) {
       return
     }
     frame.background = background
-    if (surfaces) {
-      frame.tint = surfaceFor(background)
+    if (!surfaces) {
+      return
     }
-    frame.redraw()
+    frame.tint = surfaceFor(background)
+    // What the surface changes is the view's own knowledge: a replay of parts can diverge
+    // from it. Draw the view once instead, on the next frame, and only when something in the
+    // frame rests on the surface.
+    if (frame.surfaceUsed) {
+      frame.redraw()
+    }
   }
 
   /** A mouse key: to the part under it, from the top, then the app's keys. */
   function point(item: Key, mouse: Mouse) {
     frame.pointer.x = mouse.x
     frame.pointer.y = mouse.y
-    const trapping = frame.traps.length > 0
+    const top = topLayer()
+    // The top layer hears a press outside it first: closing a menu, or a dialog that opts in.
+    const outsideOwner = top?.onOutsidePressOwner ?? ""
+    if (top?.onOutsidePress && mouse.action === "press") {
+      const on = top.contains ? top.contains(mouse.x, mouse.y) : inside(top.rect, mouse.x, mouse.y)
+      if (!on && allowedOwner(outsideOwner) && top.onOutsidePress(item)) {
+        frame.redraw()
+        return COMPONENT
+      }
+    }
+    const trapping = modalOpen()
     const regions = frame.regions
     // The wheel moves a view, never a selection: it goes to the nearest part under the pointer
     // that takes it, then outward to the scrollable parts around it, then to the app's keys.
@@ -807,23 +918,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (item.mouse) {
       return point(item, item.mouse)
     }
-    // An open dialog's own keys see every key first, its parts' included. Only the innermost
-    // trap-like part answers, so a dialog behind it can't take a key it left.
-    const innermost = frame.trapIds[frame.trapIds.length - 1]
-    for (let index = frame.keysFirst.length - 1; index >= 0; index--) {
-      const entry = frame.keysFirst[index]
-      if (entry?.trap !== innermost) {
-        continue
-      }
-      // An agent may only reach a dialog's own keys when its step allows that component.
-      if (frame.keysFirstAllowed && !frame.keysFirstAllowed(entry.owner)) {
-        break
-      }
-      if (entry.keys(item)) {
-        frame.redraw()
-        return APP
-      }
-      break
+    // The top layer's keys see every key first, its parts' included. A layer behind it can't take
+    // a key it left. An agent step is judged by the component that owns the handler, which may be
+    // an ancestor when a nested layer carries its keys.
+    const top = topLayer()
+    const firstOwner = top?.keysFirstOwner ?? ""
+    if (top?.keysFirst && allowedOwner(firstOwner) && top.keysFirst(item)) {
+      frame.redraw()
+      return APP
     }
     // A dialog's keys can move the focus while forwarding a key. The agent step's policy must
     // allow the part that would take it now, not only the focus deliver() started with.
@@ -860,18 +962,25 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       frame.redraw()
       return COMPONENT
     }
-    const trap = frame.traps[frame.traps.length - 1]
-    if (trap) {
-      // The trap's own keys, such as Escape closing a dialog, belong to a component the agent's
-      // step must allow, like its keys-first handler.
-      const trapId = frame.trapIds[frame.trapIds.length - 1] ?? ""
-      const owner = trapId.slice(0, trapId.lastIndexOf("/"))
-      const allowed = !frame.keysFirstAllowed || (owner !== "" && frame.keysFirstAllowed(owner))
-      if (allowed && trap(item)) {
-        frame.redraw()
-        return APP
-      }
-      // Nothing behind an open dialog takes keys, the app's included.
+    // The top layer's own keys, such as Escape closing a dialog, belong to the component that owns
+    // them, which its agent step must allow like its keys-first handler.
+    const keysOwner = top?.keysOwner ?? ""
+    if (top?.keys && allowedOwner(keysOwner) && top.keys(item)) {
+      frame.redraw()
+      return APP
+    }
+    const escapeOwner = top?.onEscapeOwner ?? ""
+    if (
+      item.name === "escape" &&
+      top?.onEscape &&
+      allowedOwner(escapeOwner) &&
+      top.onEscape(item)
+    ) {
+      frame.redraw()
+      return APP
+    }
+    if (modalOpen()) {
+      // Nothing behind a modal layer takes keys, the app's included.
       return UNHANDLED
     }
     if (options.keys?.(item, frame)) {
@@ -978,6 +1087,9 @@ function runApp(options: AppOptions) {
   // The capture to ask for when a view turns the mouse on: the app's setting, or all motion.
   const capture = options.mouse === undefined || options.mouse === false ? true : options.mouse
   let wantedMouse = loop.frame.mouse
+  // Whether the app has asked the terminal for its background: once, and only after a frame
+  // rests something on a surface.
+  let asked = false
   const plain = plainOutput(
     process.env,
     options.output ? options.output.isTTY === true : process.stdout.isTTY === true,
@@ -1072,6 +1184,19 @@ function runApp(options: AppOptions) {
       shown = bytes.slice()
     }
     terminal.write(bytes)
+    // The answer comes as a key, whenever it comes: nothing waits for it. An app that draws
+    // nothing on a surface never asks, and the Linux console would show the question.
+    if (
+      !asked &&
+      !final &&
+      !plain &&
+      loop.surfaces &&
+      loop.frame.surfaceUsed &&
+      process.env.TERM !== "linux"
+    ) {
+      asked = true
+      terminal.askBackground()
+    }
     painted[paints % FPS_WINDOW] = clock()
     paints++
   }
@@ -1254,11 +1379,6 @@ function runApp(options: AppOptions) {
     },
   })
   paint()
-  // The answer comes as a key, whenever it comes: nothing waits for it. The Linux console
-  // shows the question instead of answering it.
-  if (loop.surfaces && process.env.TERM !== "linux") {
-    terminal.askBackground()
-  }
   if (interval) {
     due = clock()
     tick()

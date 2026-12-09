@@ -1,7 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createAgent } from "../src/agent/agent.ts"
-import { Button, createTestApp, Dialog, Input, inset } from "../src/index.ts"
+import {
+  Button,
+  createTestApp,
+  Dialog,
+  definePrimitive,
+  Input,
+  inset,
+  type PrimitiveContext,
+  type RootProps,
+} from "../src/index.ts"
 
 test("a dialog sees every key before its parts, and leaves unhandled keys to them", () => {
   const seen: string[] = []
@@ -321,4 +330,207 @@ test("a keys handler can't forward a key onto a part the step doesn't allow", ()
   assert.deepEqual(allowed, [])
   assert.equal(result.ok, false, "the step is refused rather than leaving focus on the denied part")
   assert.equal(app.focused(), "allowed/field")
+})
+
+interface LayerProps extends RootProps {
+  open?: boolean
+  onDismiss?: () => void
+}
+
+// A layer drawn over the app, with nothing inside it unless a body draws it.
+function makeLayer(name: string, modal: boolean) {
+  return definePrimitive({
+    name,
+    state: (_context: PrimitiveContext<LayerProps>) => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        trap: {
+          modal,
+          escape: (key, content) => {
+            if (key.name !== "escape") {
+              return false
+            }
+            content.props.onDismiss?.()
+            return true
+          },
+        },
+        present: (content) => content.props.open === true,
+        draw: () => {},
+      })
+      return { Root, Content }
+    },
+  })
+}
+
+const Menu = makeLayer("menu", false)
+const Sheet = makeLayer("sheet", true)
+
+test("only the topmost layer hears Escape", () => {
+  const state = { back: true, front: true }
+  const closed: string[] = []
+  const app = createTestApp({
+    columns: 10,
+    rows: 2,
+    view: (frame) => {
+      Menu.Root(
+        frame,
+        {
+          id: "back",
+          open: state.back,
+          onDismiss: () => {
+            state.back = false
+            closed.push("back")
+          },
+        },
+        (root) => Menu.Content(root, frame.rect),
+      )
+      Menu.Root(
+        frame,
+        {
+          id: "front",
+          open: state.front,
+          onDismiss: () => {
+            state.front = false
+            closed.push("front")
+          },
+        },
+        (root) => Menu.Content(root, frame.rect),
+      )
+    },
+  })
+  app.press("escape")
+  assert.deepEqual(closed, ["front"], "the layer behind saw nothing")
+  app.press("escape")
+  assert.deepEqual(closed, ["front", "back"])
+})
+
+test("an agent's policy keeps a denied layer's Escape from running", () => {
+  let open = true
+  const closes: string[] = []
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) => {
+      Sheet.Root(
+        frame,
+        {
+          id: "sheet",
+          open,
+          onDismiss: () => {
+            open = false
+            closes.push("sheet")
+          },
+        },
+        (root) =>
+          Sheet.Content(root, frame.rect, (content) => {
+            Input.Root(frame, { id: "inside" }, (input) =>
+              Input.Field(input, { ...content.rect, rows: 1 }),
+            )
+          }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "inside/field")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "sheet" })
+  const pressed = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.deepEqual(closes, [], "the denied layer's Escape did not run")
+  assert.equal(open, true)
+})
+
+// A non-modal layer with no keys of its own: drawn inside a part that takes keys, it carries
+// that part's handler.
+const Drawer = definePrimitive({
+  name: "drawer",
+  state: (_context: PrimitiveContext<LayerProps>) => ({}),
+  api: () => ({}),
+  slots: (slot, Root) => {
+    const Content = slot("content", {
+      trap: { modal: false },
+      present: (content) => content.props.open === true,
+      draw: () => {},
+    })
+    return { Root, Content }
+  },
+})
+
+test("a nested layer can't run a denied ancestor's keys for an agent", () => {
+  let open = true
+  const app = createTestApp({
+    columns: 24,
+    rows: 6,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "outer",
+          open,
+          onOpenChange: (next) => {
+            open = next
+          },
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            Drawer.Root(frame, { id: "drawer", open: true }, (drawer) =>
+              Drawer.Content(drawer, content.rect, (inside) =>
+                Input.Root(frame, { id: "inside" }, (input) =>
+                  Input.Field(input, { ...inside.rect, rows: 1 }),
+                ),
+              ),
+            )
+          }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "inside/field")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "outer" })
+  const pressed = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.equal(open, true, "the denied outer dialog's Escape did not run")
+})
+
+test("nested dialogs keep each dialog's own policy", () => {
+  const state = { outer: true, inner: true }
+  const app = createTestApp({
+    columns: 26,
+    rows: 8,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "outer",
+          open: state.outer,
+          onOpenChange: (next) => {
+            state.outer = next
+          },
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            Dialog.Root(
+              frame,
+              {
+                id: "inner",
+                open: state.inner,
+                onOpenChange: (next) => {
+                  state.inner = next
+                },
+              },
+              (inner) =>
+                Dialog.Content(inner, content.rect, (inside) => {
+                  Input.Root(frame, { id: "inside" }, (input) =>
+                    Input.Field(input, { ...inside.rect, rows: 1 }),
+                  )
+                }),
+            )
+          }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "inside/field")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "outer" })
+  const pressed = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.equal(state.inner, false, "the allowed inner dialog closed")
+  assert.equal(state.outer, true, "the denied outer dialog stayed open")
 })

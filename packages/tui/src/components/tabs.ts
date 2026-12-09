@@ -123,6 +123,32 @@ function createTabs() {
       const List = slot("list", {
         focusable: true,
         keys: (key, list) => list.api.move(key),
+        mouse: (key, list) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            list.props.disabled === true ||
+            list.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a tab by its column.
+          const right = list.rect.x + list.rect.columns
+          let column = list.rect.x
+          for (const item of list.api.items()) {
+            const width = widthOf(item.label || item.value) + list.spacing.padding * 2
+            if (column + width > right) {
+              break
+            }
+            if (mouse.x >= column && mouse.x < column + width) {
+              list.api.open(item.value, key)
+              return true
+            }
+            column += width
+          }
+          return false
+        },
         draw: (list) => {
           const { x, y, columns } = list.rect
           const right = x + columns

@@ -216,6 +216,26 @@ function createSlider() {
       const live = slot("content", {
         focusable: true,
         keys: (key, part) => part.api.navigate(key),
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          const drags = mouse?.action === "press" || mouse?.action === "drag"
+          if (
+            !drags ||
+            mouse.button !== "left" ||
+            part.props.disabled === true ||
+            part.drew.indexOf("track") >= 0
+          ) {
+            return false
+          }
+          const { x, columns } = part.rect
+          if (columns <= 0) {
+            return false
+          }
+          const { min, max, step } = bounds(part.props)
+          const fraction = columns === 1 ? 0 : clamp((mouse.x - x) / (columns - 1), 0, 1)
+          part.api.setValue(snap(min + fraction * (max - min), min, max, step), key)
+          return true
+        },
         draw: (part) => drawSlider(part),
       })
       const off = slot("content", { draw: (part) => drawSlider(part) })
