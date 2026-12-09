@@ -126,6 +126,7 @@ export { defaultSpacing, mergeSpacing, type Spacing } from "./app/spacing.ts"
 export {
   type ChangeDetails,
   type ChangeSource,
+  type CommitDetails,
   type Controllable,
   controllable,
   definePrimitive,
@@ -138,6 +139,14 @@ export {
   type RootFunction,
   type RootProps,
 } from "./primitive/primitive.ts"
+export {
+  createCollection,
+  type CollectionEntry,
+  type CollectionGroup,
+  type CollectionItem,
+  type CollectionRow,
+  type CollectionSeparator,
+} from "./behaviors/collection.ts"
 export {
   createListNavigation,
   type ListNavigationOptions,

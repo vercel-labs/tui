@@ -141,7 +141,7 @@ console.log(app.screen().join("\n"))
 
 ## Markdown
 
-`createMarkdown(styles, theme?)` lays out Markdown as rows of styled text that fit a width. It reads paragraphs, headings, lists and task lists, quotes, code blocks, tables, rules, and inline code, strong, emphasis, strikethrough, and links. Each source is laid out once for each width it is drawn at. Rows break at spaces and tabs; a no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) keep their word together.
+`createMarkdown(styles, theme?)` lays out Markdown as rows of styled text that fit a width. It reads paragraphs, headings, lists and task lists, quotes, code blocks, tables, rules, and inline code, strong, emphasis, strikethrough, and links. Each source is laid out once for each width it is drawn at. Rows break at spaces and tabs and beside Chinese and Japanese characters; a no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) keep their word together.
 
 `markdown.lines(source, columns)` returns the rows for a source at a width. `drawLines(frame, rect, lines, offset?)` draws them, from row `offset`.
 

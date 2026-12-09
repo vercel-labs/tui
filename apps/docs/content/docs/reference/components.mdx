@@ -205,7 +205,7 @@ Parts: `Root`, `Field`. `Field` takes the focus and sets `frame.cursor` while fo
 
 ## Textarea
 
-Text with a cursor, wrapped to its width.
+Text with a cursor, wrapped to its width at spaces and beside Chinese and Japanese characters.
 
 | Prop                            | Description                                                                                                       |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -273,9 +273,21 @@ Every change callback receives `details` after the new value:
 | `cancel()` | Stops the change.                                                                 |
 | `canceled` | Whether it was canceled.                                                          |
 
+## CommitDetails
+
+A commit callback receives `details` once an interaction settles, such as when a drag is released or a keyboard step ends. The value is final, so `CommitDetails` has no `cancel()`:
+
+| Field    | Description                                                         |
+| -------- | ------------------------------------------------------------------- |
+| `reason` | Why it settled, such as `"pointer-release"` or `"keyboard-step"`.   |
+| `source` | `"keyboard"`, `"mouse"`, `"paste"`, `"programmatic"`, or `"agent"`. |
+| `key`    | The key behind it, or null.                                         |
+
 ## definePrimitive
 
 `definePrimitive(definition)` builds a component on the same state, focus, and change contract as the built-in components. The definition has `name`, `state`, `api`, optional `keys` and `agent`, and `slots`. Each slot is made with `slot(name, options)`, where the options are `focusable`, `keys`, `keysFirst`, `style`, `present`, `press`, `mouse`, `wheel`, `trap`, `decorate`, `draw`, `disabled`, and `acceptsTab`. A `keysFirst` slot inside a `trap` sees each key before the focused part, Tab included; `Dialog` uses it for its `keys` prop. `acceptsTab` gives the part Tab while it is focused, before the focus moves.
+
+A part drawn with `item` takes `{ value, label, disabled? }`. An item with `disabled: true` takes no clicks and no `press`, and `context.isDisabled(value)` reports it so the component's keys and typeahead can skip it.
 
 ### Layers
 

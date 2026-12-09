@@ -85,6 +85,21 @@ interface ChangeDetails {
   readonly canceled: boolean
 }
 
+/**
+ * What a commit callback hears once an interaction settles: the value is final and cannot be
+ * canceled. A drag commits when the pointer is released. A keyboard step commits when the key
+ * that moved it ends.
+ * @experimental
+ */
+interface CommitDetails {
+  /** Why it settled: `pointer-release`, `keyboard-step`... */
+  reason: string
+  /** How the user caused it. */
+  source: ChangeSource
+  /** The key behind it, or null. */
+  key: Key | null
+}
+
 function createChangeDetails(reason: string, key: Key | null): ChangeDetails {
   const source: ChangeSource =
     agentChanges !== null
@@ -126,6 +141,8 @@ interface PrimitiveContext<Props> {
   items: () => readonly string[]
   /** An item's label, for typeahead; its value when it has none. */
   labelOf: (value: string) => string
+  /** Whether the item drawn with `value` was disabled. */
+  isDisabled: (value: string) => boolean
   /** Runs the `press` of the item drawn with `value`. False when there's none. */
   press: (value: string, key: Key | null) => boolean
   /** Draws again. */
@@ -317,6 +334,8 @@ interface Core<Props> {
   last: string[]
   labels: Map<string, string>
   presses: Map<string, (key: Key | null) => void>
+  /** The values of the disabled items it drew. */
+  disabled: Set<string>
 }
 
 /** @experimental */
@@ -367,6 +386,11 @@ interface PartProps {
   value: string
   /** An item's label, for typeahead; its value when empty. */
   label: string
+  /**
+   * Whether the item is disabled: it takes no clicks and no `press`, and a component's keys and
+   * typeahead skip it.
+   */
+  disabled?: boolean
 }
 
 const NO_ITEM: PartProps = { value: "", label: "" }
@@ -439,6 +463,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       last: [],
       labels: new Map(),
       presses: new Map(),
+      disabled: new Set(),
     }
     const context: PrimitiveContext<Props> = {
       id,
@@ -447,6 +472,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       theme: () => mergeThemes(core.frame.theme, core.props.theme),
       items: () => core.last,
       labelOf: (value) => core.labels.get(value) ?? value,
+      isDisabled: (value) => core.disabled.has(value),
       press: (value, key) => {
         const press = core.presses.get(value)
         if (!press) {
@@ -484,6 +510,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     core.last = core.drawn
     core.drawn = []
     core.presses.clear()
+    core.disabled.clear()
     const theme = mergeThemes(frame.theme, props.theme)
     const surface = surfaceOfTint(theme, frame.tint)
     const raised = definition.raised === true && surface !== null && props.style?.bg === undefined
@@ -575,11 +602,14 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           parent.props.style ? instanceStyle(own, parent.props.style) : own,
         )
       }
+      const itemDisabled = item.disabled === true
       if (item.value) {
         core.drawn.push(item.value)
         core.labels.set(item.value, current.label)
-        const press = options.press
-        if (press) {
+        if (itemDisabled) {
+          core.disabled.add(item.value)
+        } else if (options.press) {
+          const press = options.press
           core.presses.set(item.value, (key) => press(current, key))
         }
       }
@@ -588,6 +618,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const keys = (key: Key) =>
         (own ? own(key, current) : false) || (root ? root(key, current) : false)
       const disabled =
+        itemDisabled ||
         parent.props.disabled === true ||
         options.disabled === true ||
         (typeof options.disabled === "function" && options.disabled(current))
@@ -700,6 +731,7 @@ export {
   runAsAgent,
   type ChangeDetails,
   type ChangeSource,
+  type CommitDetails,
   type Controllable,
   controllable,
   definePrimitive,

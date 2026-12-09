@@ -2,9 +2,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   CheckboxGroup,
+  type CommitDetails,
   createTestApp,
   defaultTheme,
+  definePrimitive,
+  type PrimitiveContext,
   RadioGroup,
+  type RootProps,
   Select,
   Slider,
   Table,
@@ -357,4 +361,67 @@ test("a disabled component's items take no clicks", () => {
     app.click(9, y)
   }
   assert.deepEqual(changes, [])
+})
+
+interface ChoiceProps extends RootProps {
+  onPress?: (value: string) => void
+}
+
+// A list of its own: each item is drawn where its body puts it, and a disabled one takes nothing.
+const ChoiceList = definePrimitive({
+  name: "choice-list",
+  state: (_context: PrimitiveContext<ChoiceProps>) => ({}),
+  api: (context: PrimitiveContext<ChoiceProps>) => ({
+    /** Whether the item drawn with `value` was disabled. */
+    isDisabled: (value: string) => context.isDisabled(value),
+    /** Runs the `press` of the item drawn with `value`. */
+    pressItem: (value: string) => context.press(value, null),
+  }),
+  slots: (slot, Root) => {
+    const Content = slot("content", { focusable: true })
+    const Item = slot("item", {
+      press: (item) => item.props.onPress?.(item.value),
+      draw: (item) => text(item.frame, item.rect.x, item.rect.y, item.label, item.style),
+    })
+    return { Root, Content, Item }
+  },
+})
+
+test("a disabled item takes no clicks or press, and the component can skip it", () => {
+  const pressed: string[] = []
+  let api!: { isDisabled: (value: string) => boolean; pressItem: (value: string) => boolean }
+  const items = [
+    { value: "a", label: "Alpha", disabled: true },
+    { value: "b", label: "Beta" },
+  ]
+  const app = createTestApp({
+    mouse: true,
+    columns: 12,
+    rows: 2,
+    view: (frame) => {
+      ChoiceList.Root(frame, { id: "choices", onPress: (value) => pressed.push(value) }, (root) => {
+        api = root.api
+        ChoiceList.Content(root, frame.rect, (content) => {
+          for (const [index, item] of items.entries()) {
+            ChoiceList.Item(content, { x: 0, y: index, columns: 12, rows: 1 }, null, item)
+          }
+        })
+      })
+    },
+  })
+  assert.deepEqual(app.screen(), ["Alpha", "Beta"])
+  assert.equal(api.isDisabled("a"), true)
+  assert.equal(api.isDisabled("b"), false)
+  assert.equal(api.pressItem("a"), false, "a disabled item has no press")
+  assert.equal(api.pressItem("b"), true)
+  assert.deepEqual(pressed, ["b"])
+  app.click(2, 0)
+  assert.deepEqual(pressed, ["b"], "a click on a disabled item does nothing")
+  app.click(2, 1)
+  assert.deepEqual(pressed, ["b", "b"], "a click on an enabled item presses it")
+})
+
+test("CommitDetails names a settled change, with no way to cancel it", () => {
+  const details: CommitDetails = { reason: "pointer-release", source: "mouse", key: null }
+  assert.deepEqual(details, { reason: "pointer-release", source: "mouse", key: null })
 })

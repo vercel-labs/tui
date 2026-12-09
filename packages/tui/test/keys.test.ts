@@ -279,3 +279,97 @@ test("the space bar matches the shortcut space, with its modifiers", () => {
   assert.ok(letter)
   assert.ok(!matchesShortcut(letter, "space"))
 })
+
+test("an escaped Escape and an escaped arrow keep their alt modifier", () => {
+  const reader = createKeyReader()
+  assert.deepEqual(reader.read("\x1b\x1b"), [], "a doubled Esc waits for its rest")
+  const [altEscape] = reader.flush()
+  assert.equal(altEscape?.name, "escape")
+  assert.equal(altEscape?.alt, true)
+  assert.ok(altEscape && matchesShortcut(altEscape, "alt+escape"))
+
+  for (const input of ["\x1b\x1b[A", "\x1b\x1bOA"]) {
+    const [up] = read(input)
+    assert.equal(up?.name, "up", JSON.stringify(input))
+    assert.equal(up?.alt, true, JSON.stringify(input))
+  }
+  const [ctrlUp] = read("\x1b\x1b[1;5A")
+  assert.equal(ctrlUp?.name, "up")
+  assert.ok(ctrlUp?.alt && ctrlUp.ctrl, "the sequence's own modifiers stay")
+
+  const split = createKeyReader()
+  assert.deepEqual(split.read("\x1b\x1b["), [])
+  const [splitUp] = split.read("A")
+  assert.equal(splitUp?.name, "up")
+  assert.equal(splitUp?.alt, true)
+})
+
+test("a stray Esc before a paste or a reply is a plain Escape", () => {
+  const [escape, paste] = read("\x1b\x1b[200~hi\x1b[201~")
+  assert.equal(escape?.name, "escape")
+  assert.ok(!escape?.alt, "not Alt+Escape")
+  assert.equal(paste?.name, "paste")
+  assert.equal(paste?.text, "hi")
+  const [replyEscape, reply] = read("\x1b\x1b]11;rgb:ffff/ffff/ffff\x07")
+  assert.equal(replyEscape?.name, "escape")
+  assert.ok(!replyEscape?.alt)
+  assert.equal(reply?.name, "reply")
+  assert.equal(reply?.text, "11;rgb:ffff/ffff/ffff")
+})
+
+test("input without a doubled Esc reads as before", () => {
+  const [up] = read("\x1b[A")
+  assert.equal(up?.name, "up")
+  assert.ok(!up?.alt)
+  const [altX] = read("\x1ba")
+  assert.equal(altX?.text, "a")
+  assert.equal(altX?.alt, true)
+  const [altEnter] = read("\x1b\r")
+  assert.equal(altEnter?.name, "newline")
+  assert.equal(altEnter?.alt, true)
+})
+
+test("an Alt+Escape before an ordinary key keeps both keys", () => {
+  const [escape, letter] = read("\x1b\x1bA")
+  assert.equal(escape?.name, "escape")
+  assert.equal(escape?.alt, true)
+  assert.equal(letter?.name, "char")
+  assert.equal(letter?.text, "A")
+  assert.ok(!letter?.alt, "the following key is not Alt-held")
+
+  const [escapeControl, enter] = read("\x1b\x1b\r")
+  assert.equal(escapeControl?.name, "escape")
+  assert.equal(escapeControl?.alt, true)
+  assert.equal(enter?.name, "enter")
+  assert.ok(!enter?.alt)
+})
+
+test("a burst ending in Alt+Escape marks neither key standalone", () => {
+  const reader = createKeyReader()
+  const [letter] = reader.read("y\x1b\x1b")
+  assert.equal(letter?.name, "char")
+  assert.equal(letter?.alone, false, "the Alt+Escape was in the same read")
+  const [escape] = reader.flush()
+  assert.equal(escape?.name, "escape")
+  assert.equal(escape?.alt, true)
+  assert.equal(escape?.alone, false, "a key came before it in its read")
+
+  const lone = createKeyReader()
+  assert.deepEqual(lone.read("\x1b\x1b"), [])
+  assert.equal(lone.flush()[0]?.alone, true, "Alt+Escape on its own is still standalone")
+})
+
+test("a modify-other-keys sequence with no character is skipped", () => {
+  for (const input of [
+    "\x1b[27;1;99999999~",
+    "\x1b[27;1;0~",
+    "\x1b[27;1;55296~",
+    "\x1b[27;1;57344~",
+    "\x1b[27;1;~",
+  ]) {
+    assert.deepEqual(read(input), [], JSON.stringify(input))
+  }
+  const [shiftEnter] = read("\x1b[27;2;13~")
+  assert.equal(shiftEnter.name, "newline")
+  assert.equal(shiftEnter.shift, true, "a valid modify-other-keys sequence is unchanged")
+})

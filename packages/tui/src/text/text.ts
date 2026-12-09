@@ -86,6 +86,8 @@ function scanCluster(text: string, index: number, ambiguousWidth: number): NoThr
     } else if (next === ZWJ) {
       const joined = text.codePointAt(end + 1) ?? 0
       if (emoji && isPictographic(joined)) {
+        // A joined emoji is one two-column glyph, even when neither part widened alone.
+        width = 2
         end += 1 + sizeOf(joined)
         continue
       }
@@ -121,6 +123,201 @@ function isBreakingSpace(char: string) {
   return char === " " || char === "\t" || char === "\n" || char === "\r"
 }
 
+/** Whether `codePoint` is a Chinese or Japanese character: kana, ideographs, and their blocks. */
+function isCjkLetter(codePoint: number) {
+  return (
+    (codePoint >= 0x3041 && codePoint <= 0x309f) ||
+    (codePoint >= 0x30a1 && codePoint <= 0x30ff) ||
+    (codePoint >= 0x31f0 && codePoint <= 0x31ff) ||
+    (codePoint >= 0x3400 && codePoint <= 0x4dbf) ||
+    (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0xff66 && codePoint <= 0xff9d) ||
+    (codePoint >= 0x1b000 && codePoint <= 0x1b0ff) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3ffff)
+  )
+}
+
+/** Nonstarters: closing punctuation, small kana and marks that cannot start a line. */
+function isClosing(codePoint: number) {
+  switch (codePoint) {
+    case 0x0021:
+    case 0x0029:
+    case 0x002c:
+    case 0x002e:
+    case 0x002f:
+    case 0x003a:
+    case 0x003b:
+    case 0x003f:
+    case 0x005d:
+    case 0x007d:
+    case 0x3001:
+    case 0x3002:
+    case 0x3005:
+    case 0x3009:
+    case 0x300b:
+    case 0x300d:
+    case 0x300f:
+    case 0x3011:
+    case 0x3015:
+    case 0x3017:
+    case 0x3019:
+    case 0x301b:
+    case 0x301c:
+    case 0x301e:
+    case 0x301f:
+    case 0x3030:
+    case 0x3031:
+    case 0x3032:
+    case 0x3033:
+    case 0x3034:
+    case 0x3035:
+    case 0x303b:
+    case 0x303d:
+    case 0x3041:
+    case 0x3043:
+    case 0x3045:
+    case 0x3047:
+    case 0x3049:
+    case 0x3063:
+    case 0x3083:
+    case 0x3085:
+    case 0x3087:
+    case 0x308e:
+    case 0x3095:
+    case 0x3096:
+    case 0x309b:
+    case 0x309c:
+    case 0x309d:
+    case 0x309e:
+    case 0x30a0:
+    case 0x30a1:
+    case 0x30a3:
+    case 0x30a5:
+    case 0x30a7:
+    case 0x30a9:
+    case 0x30c3:
+    case 0x30e3:
+    case 0x30e5:
+    case 0x30e7:
+    case 0x30ee:
+    case 0x30f5:
+    case 0x30f6:
+    case 0x30fb:
+    case 0x30fc:
+    case 0x30fd:
+    case 0x30fe:
+    case 0x2019:
+    case 0x201d:
+    case 0x2025:
+    case 0x2026:
+    case 0x203c:
+    case 0x2047:
+    case 0x2048:
+    case 0x2049:
+    case 0xff01:
+    case 0xff09:
+    case 0xff0c:
+    case 0xff0e:
+    case 0xff1a:
+    case 0xff1b:
+    case 0xff1f:
+    case 0xff3d:
+    case 0xff5d:
+    case 0xff60:
+    case 0xff61:
+    case 0xff63:
+    case 0xff64:
+    case 0xff65:
+    case 0xff67:
+    case 0xff68:
+    case 0xff69:
+    case 0xff6a:
+    case 0xff6b:
+    case 0xff6c:
+    case 0xff6d:
+    case 0xff6e:
+    case 0xff6f:
+    case 0xff70:
+    case 0xff9e:
+    case 0xff9f:
+      return true
+    default:
+      return false
+  }
+}
+
+/** Opening brackets and quotes that cannot end a line. */
+function isOpening(codePoint: number) {
+  switch (codePoint) {
+    case 0x0028:
+    case 0x005b:
+    case 0x007b:
+    case 0x2018:
+    case 0x201c:
+    case 0x201e:
+    case 0x3008:
+    case 0x300a:
+    case 0x300c:
+    case 0x300e:
+    case 0x3010:
+    case 0x3014:
+    case 0x3016:
+    case 0x3018:
+    case 0x301a:
+    case 0x301d:
+    case 0xff08:
+    case 0xff3b:
+    case 0xff5b:
+    case 0xff5f:
+    case 0xff62:
+      return true
+    default:
+      return false
+  }
+}
+
+/** Glue and word joiners: no-break spaces and word joiners, which join both sides. */
+function isGlue(codePoint: number) {
+  return (
+    codePoint === 0x00a0 || codePoint === 0x202f || codePoint === 0x2060 || codePoint === 0xfeff
+  )
+}
+
+/**
+ * Whether a line may break between two clusters, from the first code point of the one before,
+ * its last code unit, and the first code point of the one after: beside a Chinese or Japanese
+ * character, unless that would put a nonstarter first or an opening bracket last. No-break
+ * spaces, word joiners and zero width joiners join the characters on both sides. Korean and
+ * Latin text break only at spaces.
+ * @internal
+ */
+function breaksBetweenCodes(first: number, last: number, next: number) {
+  // No ASCII character is glue, a CJK letter, a bracket or a joiner.
+  if (first < 0x80 && last < 0x80 && next < 0x80) {
+    return false
+  }
+  // UAX #14: LB11 and LB12 keep glue and word joiners whole, and LB8a keeps a joining emoji so.
+  if (isGlue(first) || isGlue(last) || isGlue(next) || last === 0x200d || next === 0x200d) {
+    return false
+  }
+  if (!isCjkLetter(first) && !isCjkLetter(next)) {
+    return false
+  }
+  return !isClosing(next) && !isOpening(first)
+}
+
+/**
+ * Whether a line may break between two clusters, from the clusters' strings.
+ * @internal
+ */
+function breaksBetween(before: string, after: string) {
+  const first = before.codePointAt(0) ?? 0
+  const last = before.length > 0 ? before.charCodeAt(before.length - 1) : 0
+  const next = after.codePointAt(0) ?? 0
+  return breaksBetweenCodes(first, last, next)
+}
+
 /**
  * Whether a line may break at a cluster whose first code unit is `unit`, without building the
  * cluster's string. Only a one-unit cluster can be one of its spaces.
@@ -147,10 +344,10 @@ function widthOf(text: string, ambiguousWidth: number = 1): NoThrow<number> {
 }
 
 /**
- * `text` in lines of at most `columns`, broken at spaces where it can and inside a word only when
- * the word is longer than a line. Its own line breaks start new lines, and a tab is a space. A
- * character wider than `columns` goes on a line by itself. Empty text has no lines; text made only
- * of line breaks keeps its empty lines.
+ * `text` in lines of at most `columns`, broken at spaces and beside Chinese and Japanese
+ * characters where it can, and inside a word only when the word is longer than a line. Its own
+ * line breaks start new lines, and a tab is a space. A character wider than `columns` goes on a
+ * line by itself. Empty text has no lines; text made only of line breaks keeps its empty lines.
  * @experimental
  */
 function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
@@ -164,6 +361,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
     let used = 0
     let breakAt = 0
     let breakUsed = 0
+    let previous = ""
     let index = 0
     while (index < paragraph.length) {
       const packed = scan(paragraph, index, ambiguousWidth)
@@ -176,15 +374,22 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
           line = ""
           used = 0
           breakAt = 0
+          previous = ""
           continue
         }
         line += " "
         used += 1
         breakAt = line.length
         breakUsed = used
+        previous = ""
         continue
       }
       const width = clusterWidth(packed)
+      if (used > 0 && breaksBetween(previous, cluster)) {
+        breakAt = line.length
+        breakUsed = used
+      }
+      previous = cluster
       if (used + width > room && breakAt > 0) {
         lines.push(line.slice(0, breakAt).trimEnd())
         line = line.slice(breakAt)
@@ -230,6 +435,8 @@ function truncate(text: string, columns: number, ellipsis = "…", ambiguousWidt
 }
 
 export {
+  breaksBetween,
+  breaksBetweenCodes,
   clusterAt,
   clusterEnd,
   clusterWidth,
