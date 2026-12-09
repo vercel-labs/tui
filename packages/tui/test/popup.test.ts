@@ -1,0 +1,172 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  Button,
+  createPopup,
+  createTestApp,
+  definePrimitive,
+  type Frame,
+  type Key,
+  type KeyName,
+} from "../src/index.ts"
+
+function key(name: KeyName): Key {
+  return {
+    name,
+    text: "",
+    base: name,
+    event: "press",
+    ctrl: false,
+    alt: false,
+    shift: false,
+    alone: true,
+  }
+}
+
+function harness(
+  options: {
+    open?: boolean
+    modal?: boolean
+    closeOnOutsidePress?: boolean
+    initialFocus?: string
+    finalFocus?: string
+  } = {},
+) {
+  const state = { open: options.open ?? true }
+  const changes: string[] = []
+  const popup = createPopup({
+    open: {
+      get: () => state.open,
+      set: (value, reason) => {
+        changes.push(`${value}:${reason}`)
+        state.open = value
+        return true
+      },
+    },
+    modal: () => options.modal !== false,
+    closeOnOutsidePress: () => options.closeOnOutsidePress === true,
+    initialFocus: () => options.initialFocus,
+    finalFocus: () => options.finalFocus,
+    placement: () => ({ side: "top", padding: 1 }),
+  })
+  return { popup, state, changes }
+}
+
+test("a popup opens, closes, and toggles its controllable state", () => {
+  const run = harness({ open: false })
+  assert.equal(run.popup.isOpen(), false)
+  assert.equal(run.popup.open("trigger-press", key("enter")), true)
+  assert.equal(run.state.open, true)
+  assert.equal(run.popup.toggle("trigger-press"), true)
+  assert.equal(run.state.open, false)
+  assert.equal(run.popup.toggle("trigger-press"), true)
+  assert.deepEqual(run.changes, ["true:trigger-press", "false:trigger-press", "true:trigger-press"])
+})
+
+test("placing uses the popup's preferred side and bounds", () => {
+  const run = harness()
+  const placed = run.popup.place(
+    { x: 4, y: 5, columns: 6, rows: 1 },
+    { columns: 8, rows: 2 },
+    { x: 0, y: 0, columns: 30, rows: 12 },
+  )
+  assert.deepEqual(placed.rect, { x: 4, y: 3, columns: 8, rows: 2 })
+  assert.equal(placed.side, "top")
+})
+
+test("a closed popup registers no layer", () => {
+  const run = harness({ open: false })
+  const frame = { layers: [] } as unknown as Frame
+  assert.equal(
+    run.popup.register(frame, {
+      id: "popup/content",
+      owner: "popup",
+      rect: { x: 0, y: 0, columns: 4, rows: 2 },
+    }),
+    undefined,
+  )
+  assert.equal(frame.layers.length, 0)
+})
+
+test("a registered popup carries dismissal and focus settings", () => {
+  const run = harness({ initialFocus: "inside", finalFocus: "outside" })
+  const frame = { layers: [] } as unknown as Frame
+  const layer = run.popup.register(frame, {
+    id: "popup/content",
+    owner: "popup",
+    rect: { x: 0, y: 0, columns: 4, rows: 2 },
+    contains: () => true,
+  })
+  assert.equal(layer?.modal, true)
+  assert.equal(layer?.initialFocus, "inside")
+  assert.equal(layer?.finalFocus, "outside")
+  assert.equal(layer?.restoreFocus, true)
+  assert.equal(layer?.onEscape?.(key("escape")), true)
+  assert.equal(run.state.open, false)
+})
+
+test("Escape and an outside press close an app's popup and restore focus", () => {
+  let open = true
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => {
+      const popup = createPopup({
+        open: {
+          get: () => open,
+          set: (value) => {
+            open = value
+            return true
+          },
+        },
+        closeOnOutsidePress: () => true,
+        initialFocus: () => "inside",
+        finalFocus: () => "outside",
+      })
+      return { popup }
+    },
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: true,
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+          part.api.popup.register(part.frame, {
+            id: "popup/content",
+            owner: "popup",
+            rect: part.rect,
+          })
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Button.Root(frame, { id: "outside", label: "Outside", onPress: () => {} }, (root) =>
+        Button.Content(root, { x: 0, y: 5, columns: 10, rows: 1 }),
+      )
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "inside/content")
+  app.press("escape")
+  app.frame.redraw()
+  app.settle()
+  assert.equal(open, false)
+  assert.equal(app.focused(), "outside/content")
+  open = true
+  app.frame.redraw()
+  app.settle()
+  app.click(15, 5)
+  app.frame.redraw()
+  app.settle()
+  assert.equal(open, false)
+})

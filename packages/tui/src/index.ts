@@ -206,6 +206,7 @@ export {
 export { createInputHistory, type InputHistoryOptions } from "./behaviors/input-history.ts"
 export { createPress, type PressOptions } from "./behaviors/press.ts"
 export { createDrag, type DragOptions, type DragSample } from "./behaviors/drag.ts"
+export { createPopup, type PopupOptions } from "./behaviors/popup.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Form, type FormField, type FormProps } from "./components/form.ts"
 export { Input, type InputProps } from "./components/input.ts"
