@@ -1,0 +1,71 @@
+---
+title: Ranges
+description: Step a number or a row of thumbs on a cell track, with exact decimals and one commit per interaction.
+type: reference
+---
+
+`createRange` is the numeric part of a slider or scrubber: the step grid, the cell coordinates along a track, the nearest thumb, neighbor clamping, the arrow and page keys, and one commit when an interaction ends. It reads and writes the caller's values; it draws nothing.
+
+```ts
+import { createRange, runApp, text } from "tui"
+
+let value = 40
+let redraw = () => {}
+const range = createRange({
+  min: () => 0,
+  max: () => 100,
+  step: () => 5,
+  values: () => [value],
+  set: (values) => {
+    value = values[0] ?? 0
+    redraw()
+    return true
+  },
+})
+
+runApp({
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    const width = Math.max(1, frame.rect.columns)
+    const knob = range.cellOf(value, width)
+    const track = "━".repeat(knob) + "●" + "─".repeat(Math.max(0, width - knob - 1))
+    text(frame, 0, 0, track, frame.theme.primary)
+    text(frame, 0, 1, `${value}`, frame.theme.muted)
+  },
+  keys: (key) => range.keys(key),
+})
+```
+
+## Options
+
+| Option              | What it does                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `min()` / `max()`   | The bounds.                                                                             |
+| `step()`            | One step from `min`. 1 unless set.                                                      |
+| `largeStep()`       | Shift with an arrow and the page keys. `step * 10` unless set.                          |
+| `smallStep()`       | Alt with an arrow. `step` unless set.                                                   |
+| `minStepsBetween()` | Steps kept between neighboring thumbs. 0 unless set.                                    |
+| `orientation()`     | `"horizontal"` (default) or `"vertical"`; a vertical track puts the maximum at the top. |
+| `disabled()`        | Whether it takes nothing. False unless set.                                             |
+| `values()`          | One number per thumb; they are clamped and sorted.                                      |
+| `set()`             | Stores one thumb's change. True when it changed.                                        |
+| `onCommit()`        | Runs once when a run of changes settles, with `CommitDetails` and the thumb.            |
+
+## What it returns
+
+| Method                                | What it does                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| `values()`                            | The values, clamped and sorted.                                          |
+| `fractionOf(value)`                   | Where a value sits between the bounds, 0 to 1.                           |
+| `cellOf(value, length)`               | The cell a value sits on along a track of `length` cells.                |
+| `valueAtCell(x, y, track)`            | The snapped value at a cell on a track.                                  |
+| `nearestThumb(value)`                 | The thumb closest to a value.                                            |
+| `setThumb(thumb, value, reason, key)` | Sets one thumb, clamped between its neighbors.                           |
+| `keys(key, thumb?)`                   | Arrows, Shift, Alt, PageUp/PageDown, Home and End.                       |
+| `commit(reason, key, thumb?)`         | Fires `onCommit` if a change since the interaction began is still there. |
+
+`snapToStep(value, min, max, step)` and `stepValue(value, delta, min, max, step)` are the pure helpers; both keep the step's decimal precision and leave the ends reachable.
+
+## Built-in components
+
+`Slider` migrates onto `createRange` and `createDrag` in Wave 7. Until then it owns its snapping and key map.
