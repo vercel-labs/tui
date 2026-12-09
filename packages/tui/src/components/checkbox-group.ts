@@ -1,10 +1,10 @@
 import { text } from "../app/frame.ts"
 import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createSelection } from "../behaviors/selection.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -62,8 +62,8 @@ function createCheckboxGroup() {
       offset: 0,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
-      const typeahead = createTypeahead()
+      const navigation = createNavigationState({ loop: context.props().loop ?? true })
+      const typeahead = createTypeaheadState()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
@@ -114,7 +114,8 @@ function createCheckboxGroup() {
         const at = current()
         // Navigation reads the items themselves, so an edit anywhere in an array
         // changed in place is seen on the next key, however long the group is.
-        const index = navigation.moveIndex(
+        const index = navigationMoveIndex(
+          navigation,
           all.length,
           all.findIndex((item) => item.value === at),
           key,
@@ -143,7 +144,7 @@ function createCheckboxGroup() {
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(values(), labelOf, at, key)
+          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
           if (found !== null) {
             state.highlighted.set(found, "list-navigation", key)
             return true

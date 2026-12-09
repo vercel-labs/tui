@@ -1,6 +1,6 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles, resting } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
 import {
   anchoredOffset,
@@ -11,7 +11,7 @@ import {
   wheelSteps,
 } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -154,8 +154,8 @@ function createTable() {
       drawing: NO_ROW,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
-      const typeahead = createTypeahead()
+      const navigation = createNavigationState({ loop: context.props().loop ?? true })
+      const typeahead = createTypeaheadState()
       function rows() {
         return context.props().rows ?? NO_ROWS
       }
@@ -251,7 +251,7 @@ function createTable() {
         }
         const list = rows()
         const at = current()
-        const moved = navigation.moveIndex(list.length, indexOf(at), key)
+        const moved = navigationMoveIndex(navigation, list.length, indexOf(at), key)
         const value = moved === null ? undefined : list[moved]?.value
         if (value !== undefined) {
           if (key.shift && selectionMode() === "multiple") {
@@ -268,7 +268,8 @@ function createTable() {
           !key.alt
         ) {
           const labels = new Map(list.map((row) => [row.value, row.cells[0] ?? row.value]))
-          const found = typeahead.find(
+          const found = typeaheadFind(
+            typeahead,
             list.map((row) => row.value),
             (item) => labels.get(item) ?? item,
             at,

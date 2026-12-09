@@ -1,6 +1,6 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles, resting } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMove } from "../behaviors/list-navigation.ts"
 import { flattenTree, type TreeItem, type TreeRow } from "../behaviors/tree-collection.ts"
 import {
   anchoredOffset,
@@ -11,7 +11,7 @@ import {
   wheelSteps,
 } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -113,8 +113,8 @@ function createTree() {
       reveal: false,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
-      const typeahead = createTypeahead()
+      const navigation = createNavigationState({ loop: context.props().loop ?? true })
+      const typeahead = createTypeaheadState()
       let cachedGeneration = -1
       let cachedItems: readonly TreeItem[] | undefined
       let cachedExpanded: readonly string[] | undefined
@@ -290,13 +290,13 @@ function createTree() {
           }
           return false
         }
-        const moved = navigation.move(values(), at, key)
+        const moved = navigationMove(navigation, values(), at, key)
         if (moved !== null) {
           moveTo(moved, "list-navigation", key)
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(values(), labelOf, at, key)
+          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
           if (found !== null) {
             moveTo(found, "list-navigation", key)
             return true

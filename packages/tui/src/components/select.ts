@@ -1,9 +1,9 @@
 import { text } from "../app/frame.ts"
 import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFindIndex } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -111,10 +111,10 @@ function createSelect() {
       offset: 0,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({
+      const navigation = createNavigationState({
         loop: () => context.props().loop ?? true,
       })
-      const typeahead = createTypeahead()
+      const typeahead = createTypeaheadState()
       function items() {
         return itemsOf(context.props())
       }
@@ -162,14 +162,15 @@ function createSelect() {
         const all = items()
         const at = current()
         const from = all.findIndex((item) => item.value === at)
-        const index = navigation.moveIndex(all.length, from, key)
+        const index = navigationMoveIndex(navigation, all.length, from, key)
         const moved = index === null ? null : (all[index]?.value ?? null)
         if (moved !== null) {
           state.highlighted.set(moved, "list-navigation", key)
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.findIndex(
+          const found = typeaheadFindIndex(
+            typeahead,
             all.length,
             (position) => {
               const item = all[position]

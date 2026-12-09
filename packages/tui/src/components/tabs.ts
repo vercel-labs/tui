@@ -1,6 +1,6 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -40,7 +40,7 @@ function createTabs() {
       ),
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({
+      const navigation = createNavigationState({
         orientation: "horizontal",
         loop: () => context.props().loop ?? true,
       })
@@ -71,7 +71,8 @@ function createTabs() {
         // Navigation reads the tabs themselves, so an edit anywhere in an array
         // changed in place is seen on the next key without rebuilding its values.
         const at = value()
-        const index = navigation.moveIndex(
+        const index = navigationMoveIndex(
+          navigation,
           all.length,
           all.findIndex((item) => item.value === at),
           key,

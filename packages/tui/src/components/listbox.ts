@@ -1,7 +1,7 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles, resting } from "../app/theme.ts"
 import type { StyleInput } from "../cells/style.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
 import {
   anchoredOffset,
@@ -12,7 +12,7 @@ import {
   wheelSteps,
 } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFindIndex } from "../behaviors/typeahead.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -112,11 +112,11 @@ function createListbox() {
       reveal: false,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({
+      const navigation = createNavigationState({
         loop: () => context.props().loop ?? true,
       })
       const automatic = () => context.props().activation === "automatic"
-      const typeahead = createTypeahead()
+      const typeahead = createTypeaheadState()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
@@ -236,7 +236,7 @@ function createListbox() {
         const count = given ? given.length : drawn.length
         const at = current()
         const from = given ? given.findIndex((item) => item.value === at) : drawn.indexOf(at)
-        const index = navigation.moveIndex(count, from, key)
+        const index = navigationMoveIndex(navigation, count, from, key)
         const moved = index === null ? null : ((given ? given[index]?.value : drawn[index]) ?? null)
         if (moved !== null) {
           if (key.shift && selectionMode() === "multiple") {
@@ -246,7 +246,8 @@ function createListbox() {
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.findIndex(
+          const found = typeaheadFindIndex(
+            typeahead,
             count,
             (position) => {
               if (given) {

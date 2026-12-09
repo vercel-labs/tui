@@ -1,9 +1,9 @@
 import { text } from "../app/frame.ts"
 import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
-import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeahead } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -62,11 +62,11 @@ function createRadioGroup() {
       offset: 0,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({
+      const navigation = createNavigationState({
         orientation: "both",
         loop: () => context.props().loop ?? true,
       })
-      const typeahead = createTypeahead()
+      const typeahead = createTypeaheadState()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
@@ -107,7 +107,8 @@ function createRadioGroup() {
         const at = current()
         // Navigation reads the items themselves, so an edit anywhere in an array
         // changed in place is seen on the next key, however long the group is.
-        const index = navigation.moveIndex(
+        const index = navigationMoveIndex(
+          navigation,
           all.length,
           all.findIndex((item) => item.value === at),
           key,
@@ -120,7 +121,7 @@ function createRadioGroup() {
           }
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(values(), labelOf, at, key)
+          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
           if (found !== null) {
             moveTo(found, key)
             return true
