@@ -217,6 +217,32 @@ test("a switch toggles with Space, Enter and a click, and stays controlled when 
   assert.deepEqual(app.screen(), ["━━● Dark", "○── Mute"])
 })
 
+test("a canceled switch key bubbles to the app", () => {
+  const seen: string[] = []
+  const app = createTestApp({
+    columns: 40,
+    rows: 1,
+    view: (frame) =>
+      Switch.Root(
+        frame,
+        {
+          id: "dark",
+          label: "Dark",
+          onCheckedChange: (_value, details) => details.cancel(),
+        },
+        (root) => Switch.Content(root, frame.rect),
+      ),
+    keys: (key) => {
+      seen.push(key.name)
+      return false
+    },
+  })
+  app.press("space")
+  app.press("enter")
+  assert.deepEqual(seen, ["char", "enter"])
+  assert.deepEqual(app.screen(), ["○── Dark"])
+})
+
 test("a disabled switch draws muted and ignores keys", () => {
   const changes: boolean[] = []
   const app = createTestApp({

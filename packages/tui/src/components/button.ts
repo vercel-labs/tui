@@ -21,7 +21,9 @@ function createButton() {
     state: (context: PrimitiveContext<ButtonProps>) => ({
       activation: createPress({
         disabled: () => context.props().disabled === true,
-        onPress: (key) => context.props().onPress?.(key),
+        onPress: (key) => {
+          context.props().onPress?.(key)
+        },
       }),
     }),
     api: (context, state) => ({

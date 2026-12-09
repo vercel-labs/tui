@@ -64,6 +64,14 @@ test("space can be left to the app", () => {
   assert.equal(count, 1)
 })
 
+test("a press the control did not take lets the key bubble", () => {
+  const press = createPress({ onPress: () => false })
+  assert.equal(press.keys(key("enter")), false)
+  assert.equal(press.keys(key("char", { text: " " })), false)
+  assert.equal(press.press(), false)
+  assert.equal(press.mouse(mouse("press")), true, "a click is still consumed")
+})
+
 test("a disabled control presses nothing", () => {
   let count = 0
   let disabled = true
