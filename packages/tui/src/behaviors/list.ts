@@ -85,6 +85,7 @@ function createList<Item extends CollectionItem = CollectionItem>(
   })
   let lastCurrent = ""
   let lastRows = -1
+  let revealNext = false
 
   function disabled() {
     return options.disabled?.() === true
@@ -170,8 +171,9 @@ function createList<Item extends CollectionItem = CollectionItem>(
       if (key.shift && mode() === "multiple") {
         selection.extendTo(moved, key)
       }
-      options.highlighted.set(moved, "list-navigation", key)
-      if (automatic() && mode() === "single") {
+      const highlighted = options.highlighted.set(moved, "list-navigation", key)
+      revealNext = true
+      if (highlighted && automatic() && mode() === "single") {
         options.setSelected([moved], "list-navigation", key)
       }
       return true
@@ -185,15 +187,13 @@ function createList<Item extends CollectionItem = CollectionItem>(
         (value) => collection.isDisabled(value),
       )
       if (found !== null) {
-        options.highlighted.set(found, "list-navigation", key)
-        if (automatic() && mode() === "single") {
+        const highlighted = options.highlighted.set(found, "list-navigation", key)
+        revealNext = true
+        if (highlighted && automatic() && mode() === "single") {
           options.setSelected([found], "list-navigation", key)
         }
         return true
       }
-    }
-    if (key.name === "enter" && options.onEnter?.(at, key) === true) {
-      return true
     }
     const space =
       options.spaceSelects?.() !== false &&
@@ -205,10 +205,18 @@ function createList<Item extends CollectionItem = CollectionItem>(
     if (!picks || !key.alone || !at) {
       return false
     }
+    if (key.name === "enter" && options.onEnter?.(at, key) === true) {
+      return true
+    }
     if (options.onItemPress?.(at, key) === true) {
       return true
     }
-    return mode() === "multiple" ? toggle(at, key) : select(at, key)
+    if (mode() === "multiple") {
+      toggle(at, key)
+    } else {
+      select(at, key)
+    }
+    return true
   }
   function wheel(key: Key, viewportRows: number, fallbackStep: number) {
     if (disabled()) {
@@ -223,8 +231,9 @@ function createList<Item extends CollectionItem = CollectionItem>(
   /** Settles the view for `viewportRows` and returns the first row in view. */
   function settle(viewportRows: number) {
     const at = current()
-    if (at !== lastCurrent || viewportRows !== lastRows) {
+    if (revealNext || at !== lastCurrent || viewportRows !== lastRows) {
       scroll.reveal(collection.rowIndexOf(at))
+      revealNext = false
       lastCurrent = at
       lastRows = viewportRows
     }

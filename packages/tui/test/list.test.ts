@@ -52,6 +52,8 @@ function harness(
     multipleClick?: "replace" | "toggle"
     wheelAsArrows?: boolean
     selectAll?: boolean
+    cancelHighlight?: boolean
+    onEnter?: (current: string, key: Key) => boolean
   } = {},
 ) {
   const state = { highlighted: "", selected: [] as readonly string[] }
@@ -62,6 +64,10 @@ function harness(
     highlighted: {
       get: () => state.highlighted,
       set: (value, reason) => {
+        if (options.cancelHighlight === true) {
+          changes.push(`cancel:${value}:${reason}`)
+          return false
+        }
         state.highlighted = value
         changes.push(`highlight:${value}:${reason}`)
         return true
@@ -79,6 +85,7 @@ function harness(
     multipleClick: () => options.multipleClick ?? "replace",
     wheelAsArrows: () => options.wheelAsArrows === true,
     selectAll: () => options.selectAll !== false,
+    onEnter: options.onEnter,
   })
   return { list, state, changes }
 }
@@ -151,6 +158,36 @@ test("multiple picks toggle, Shift extends, and Ctrl+A toggles every enabled ite
   assert.deepEqual(run.state.selected, [])
 })
 
+test("a canceled highlight does not select under automatic activation", () => {
+  const run = harness({ activation: "automatic", cancelHighlight: true })
+  assert.equal(run.list.keys(key("down")), true)
+  assert.deepEqual(run.state.selected, [])
+})
+
+test("Enter and Space are handled even when the selection does not change", () => {
+  const run = harness()
+  assert.equal(run.list.keys(key("enter")), true)
+  assert.equal(run.list.keys(key("enter")), true)
+  assert.deepEqual(run.state.selected, ["a"])
+})
+
+test("onEnter runs only for a standalone Enter, before selection", () => {
+  const entered: string[] = []
+  const run = harness({
+    onEnter: (current) => {
+      entered.push(current)
+      return true
+    },
+  })
+  const burst = key("enter")
+  burst.alone = false
+  assert.equal(run.list.keys(burst), false)
+  assert.deepEqual(entered, [])
+  assert.equal(run.list.keys(key("enter")), true)
+  assert.deepEqual(entered, ["a"])
+  assert.deepEqual(run.state.selected, [])
+})
+
 test("a plain click replaces a multiple selection unless toggle is asked for", () => {
   const replace = harness({ multiple: true })
   replace.list.pick("c", key("mouse"))
@@ -172,6 +209,16 @@ test("the wheel scrolls the view, or moves the highlight as arrows", () => {
   arrows.list.settle(2)
   arrows.list.wheel(key("mouse", { wheel: "down" }), 2, 1)
   assert.equal(arrows.state.highlighted, "c")
+})
+
+test("Home reveals the highlighted row after the wheel scrolled it away", () => {
+  const run = harness()
+  assert.equal(run.list.settle(2), 0)
+  run.list.wheel(key("mouse", { wheel: "down" }), 2, 1)
+  assert.equal(run.list.settle(2), 1)
+  assert.equal(run.list.keys(key("home")), true)
+  assert.equal(run.state.highlighted, "a")
+  assert.equal(run.list.settle(2), 0)
 })
 
 test("settle reveals the highlighted row", () => {
