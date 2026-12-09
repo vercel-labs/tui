@@ -282,10 +282,16 @@ interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
   modalRule?: () => boolean
   /** The part or component id to focus when it opens, over `autoFocus` and the first part. */
   initialFocus?: string
+  /** The part or component id to focus when it opens now, read when the layer is drawn. */
+  initialFocusRule?: () => string | undefined
   /** The part or component id to focus when it closes, over the part that had it before. */
   finalFocus?: string
+  /** The part or component id to focus when it closes now, read when the layer is drawn. */
+  finalFocusRule?: () => string | undefined
   /** Whether the focus goes back to where it was when it closes. True unless set. */
   restoreFocus?: boolean
+  /** Whether the focus goes back now, read when the layer is drawn. */
+  restoreFocusRule?: () => boolean
   /** Whether a point is on it: its rect, plus an anchor's, for a menu and its trigger. */
   contains?: (x: number, y: number) => boolean
   /** Closes it on Escape, after the focused part left the key alone. */
@@ -692,9 +698,15 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           onEscapeOwner: escape ? core.id : "",
           onOutsidePress: outsidePress ? (key: Key) => outsidePress(key, current) : null,
           onOutsidePressOwner: outsidePress ? core.id : "",
-          initialFocus: settings?.initialFocus ?? "",
-          finalFocus: settings?.finalFocus ?? "",
-          restoreFocus: settings?.restoreFocus !== false,
+          initialFocus: settings?.initialFocusRule
+            ? (settings.initialFocusRule() ?? "")
+            : (settings?.initialFocus ?? ""),
+          finalFocus: settings?.finalFocusRule
+            ? (settings.finalFocusRule() ?? "")
+            : (settings?.finalFocus ?? ""),
+          restoreFocus: settings?.restoreFocusRule
+            ? settings.restoreFocusRule()
+            : settings?.restoreFocus !== false,
         })
         if (modal) {
           frame.trapDepth++
