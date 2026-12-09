@@ -1,0 +1,67 @@
+---
+title: Dismiss
+description: Close a layer on Escape or a press outside it, and report a refused dismissal.
+type: reference
+---
+
+`createDismiss` is the dismissal shared by dialogs, menus, selects and other layers. While the layer is open it registers itself on `frame.layers` for the frame; the loop then sends Escape and a press outside it to the top layer first. It can also run as a pure Escape handler with no frame, which a custom key loop can call itself.
+
+```ts
+import { createDismiss, drawBox, runApp, text } from "tui"
+
+let open = true
+let redraw = () => {}
+const dismiss = createDismiss({
+  open: () => open,
+  close: (reason) => {
+    open = false
+    redraw()
+    return true
+  },
+  closeOnOutsidePress: () => true,
+})
+
+runApp({
+  mouse: true,
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    text(frame, 1, frame.rect.rows - 1, open ? "Escape or click outside" : "Closed")
+    if (!open) {
+      return
+    }
+    const rect = { x: 2, y: 1, columns: 16, rows: 3 }
+    drawBox(frame.cells, rect, { title: "Tip" })
+    text(frame, rect.x + 1, rect.y + 1, "A dismissible layer", undefined, rect)
+    dismiss.register(frame, {
+      id: "tip/content",
+      owner: "tip",
+      rect,
+      modal: false,
+    })
+  },
+})
+```
+
+## Options
+
+| Option                  | What it does                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `open()`                | Whether the layer is open. A closed layer registers nothing.                                       |
+| `close(reason, key)`    | Closes it. Return true to take the key or press. Reasons are `"escape-key"` and `"outside-press"`. |
+| `dismissible()`         | Whether Escape closes it. True unless set.                                                         |
+| `closeOnOutsidePress()` | Whether a press outside closes it. False unless set.                                               |
+| `onDismissAttempt()`    | Heard when `dismissible` or `closeOnOutsidePress` refuses a dismissal.                             |
+| `keysFirst(key)`        | Its own keys before Escape, such as a dialog's `keys` prop. True takes the key.                    |
+
+## What it returns
+
+| Method                    | What it does                                                                                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register(frame, config)` | Adds the open layer to this frame. `config` takes `id`, `owner`, `rect`, `modal`, and an optional `contains(x, y)` for a layer plus its anchor. |
+| `escape(key)`             | Handles Escape on its own, for a loop that has no layers. True when it closed the layer.                                                        |
+
+A layer's `owner` is the component that owns the handler, so an agent step is judged by it. `modal` keeps keys, clicks and the focus behind the layer out while it is open.
+
+## Built-in components
+
+`Dialog` uses `frame.layers` directly today. `createPopup` will compose `createDismiss` for dialogs, menus and selects.
