@@ -328,3 +328,33 @@ test("input without a doubled Esc reads as before", () => {
   assert.equal(altEnter?.name, "newline")
   assert.equal(altEnter?.alt, true)
 })
+
+test("an Alt+Escape before an ordinary key keeps both keys", () => {
+  const [escape, letter] = read("\x1b\x1bA")
+  assert.equal(escape?.name, "escape")
+  assert.equal(escape?.alt, true)
+  assert.equal(letter?.name, "char")
+  assert.equal(letter?.text, "A")
+  assert.ok(!letter?.alt, "the following key is not Alt-held")
+
+  const [escapeControl, enter] = read("\x1b\x1b\r")
+  assert.equal(escapeControl?.name, "escape")
+  assert.equal(escapeControl?.alt, true)
+  assert.equal(enter?.name, "enter")
+  assert.ok(!enter?.alt)
+})
+
+test("a burst ending in Alt+Escape marks neither key standalone", () => {
+  const reader = createKeyReader()
+  const [letter] = reader.read("y\x1b\x1b")
+  assert.equal(letter?.name, "char")
+  assert.equal(letter?.alone, false, "the Alt+Escape was in the same read")
+  const [escape] = reader.flush()
+  assert.equal(escape?.name, "escape")
+  assert.equal(escape?.alt, true)
+  assert.equal(escape?.alone, false, "a key came before it in its read")
+
+  const lone = createKeyReader()
+  assert.deepEqual(lone.read("\x1b\x1b"), [])
+  assert.equal(lone.flush()[0]?.alone, true, "Alt+Escape on its own is still standalone")
+})

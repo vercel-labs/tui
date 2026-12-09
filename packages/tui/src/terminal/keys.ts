@@ -497,7 +497,8 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       if (char === ESC) {
         const next = chunk[index + 1]
         // Without the kitty keyboard protocol, a terminal sends Alt as an ESC prefix
-        // (metaSendsEscape), so a doubled Esc prefixes the key after it and keeps its Alt.
+        // (metaSendsEscape): a doubled Esc before a sequence is Alt held with it, and the pair
+        // itself is Alt+Escape before any other key.
         const alt = next === ESC
         const at = alt ? index + 1 : index
         if (alt) {
@@ -563,8 +564,8 @@ function createKeyReader(options: KeyReaderOptions = {}) {
           holdFor(chunk.slice(index), escapeDelay)
           break
         }
-        if (alt && symbol === ESC) {
-          // A third Esc is a key of its own: the pair before it is Alt+Escape.
+        if (alt) {
+          // The pair is Alt+Escape; the key after it is a key of its own, not Alt-held.
           keys.push(key("escape", "", 3))
           index = at + 1
           continue
@@ -596,17 +597,17 @@ function createKeyReader(options: KeyReaderOptions = {}) {
         typed++
       }
     }
-    // A trailing Escape is still part of its read, so it keeps an earlier key from being
-    // the read's only keystroke.
-    if (typed + (held === ESC ? 1 : 0) === 1) {
+    // A trailing Escape or Alt+Escape is still part of its read, so it keeps an earlier key from
+    // being the read's only keystroke.
+    if (typed + (held === ESC || held === ESC + ESC ? 1 : 0) === 1) {
       for (const item of keys) {
         if (isTyped(item) && item.name !== "paste") {
           item.alone = true
         }
       }
     }
-    if (held === ESC) {
-      // A held Esc is a key of its own when nothing else was typed in its read.
+    if (held === ESC || held === ESC + ESC) {
+      // A held Esc or Alt+Escape is a key of its own when nothing else was typed in its read.
       heldAlone = typed === 0
     }
     return keys
@@ -636,9 +637,10 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       return [escape]
     }
     if (prefix === ESC + ESC) {
-      // A doubled Esc held for its deadline is Alt+Escape, the only key in its read.
+      // A doubled Esc held for its deadline is Alt+Escape; it is alone only when its read held
+      // nothing else.
       const escape = key("escape", "", 3)
-      escape.alone = true
+      escape.alone = alone
       return [escape]
     }
     return []
