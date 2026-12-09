@@ -518,7 +518,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       definition.raised === true &&
       frame.surfaces &&
       props.style?.bg === undefined &&
-      (surface !== null || theme.surface === "auto")
+      (surface !== null || typeof theme.surface === "string")
     ) {
       // Its look changes when the terminal says what its background is.
       frame.surfaceUsed = true

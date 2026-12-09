@@ -154,16 +154,24 @@ function baseOf(name: KeyName, text: string) {
   return text === " " ? "space" : text.toLowerCase()
 }
 
-function key(name: KeyName, text = "", modifiers: number = 0, event: KeyEvent = "press"): Key {
+function key(
+  name: KeyName,
+  text = "",
+  modifiers: number = 0,
+  event: KeyEvent = "press",
+  base = baseOf(name, text),
+): Key {
   const bits = Math.max(0, modifiers - 1)
+  // One key order, with every field, so no later write changes a key's shape.
   return {
     name,
     text,
-    base: baseOf(name, text),
+    base,
     event,
-    shift: (bits & 1) !== 0,
-    alt: (bits & 2) !== 0,
     ctrl: (bits & 4) !== 0,
+    alt: (bits & 2) !== 0,
+    shift: (bits & 1) !== 0,
+    mouse: undefined,
     alone: false,
   }
 }
@@ -188,7 +196,12 @@ function controlKey(code: number, alt: boolean): Key {
   return key("char", String.fromCharCode(code + 96), alt ? 7 : 5)
 }
 
-function fromCodePoint(code: number, modifiers: number, event: KeyEvent = "press"): Key {
+function fromCodePoint(
+  code: number,
+  modifiers: number,
+  event: KeyEvent = "press",
+  typed = "",
+): Key {
   if (code === 13) {
     return modifiers > 1 ? key("newline", "", modifiers, event) : key("enter", "", 1, event)
   }
@@ -201,7 +214,8 @@ function fromCodePoint(code: number, modifiers: number, event: KeyEvent = "press
   if (code === 127 || code === 8) {
     return key("backspace", "", modifiers, event)
   }
-  return key("char", String.fromCodePoint(code), modifiers, event)
+  const plain = String.fromCodePoint(code)
+  return key("char", typed || plain, modifiers, event, baseOf("char", plain))
 }
 
 // The kitty keyboard protocol's own codes, in Unicode's private use area.
@@ -258,21 +272,17 @@ function codeKey(parts: string[], modifiers: number, event: KeyEvent): Key | nul
   if ((code >= PRIVATE_START && code <= PRIVATE_END) || code > 0x10ffff) {
     return null
   }
-  const pressed = fromCodePoint(code, modifiers, event)
   const typed = parts[2]
-  if (pressed.name === "char" && typed) {
-    let text = ""
+  let text = ""
+  if (typed) {
     for (const unit of typed.split(":")) {
       const point = parseInt(unit, 10)
       if (point > 0x1f && point <= 0x10ffff && (point < PRIVATE_START || point > PRIVATE_END)) {
         text += String.fromCodePoint(point)
       }
     }
-    if (text) {
-      pressed.text = text
-    }
   }
-  return pressed
+  return fromCodePoint(code, modifiers, event, text)
 }
 
 const BUTTONS: MouseButton[] = ["left", "middle", "right", "none"]

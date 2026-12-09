@@ -179,6 +179,7 @@ export {
   type DismissOptions,
   type DismissReason,
 } from "./behaviors/dismiss.ts"
+export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Input, type InputProps } from "./components/input.ts"
 export { Listbox, type ListboxItem, type ListboxProps } from "./components/listbox.ts"
