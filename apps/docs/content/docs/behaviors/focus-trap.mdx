@@ -1,0 +1,84 @@
+---
+title: Focus Trap
+description: Choose where focus starts and returns for a modal layer, and whether the previous part gets it back.
+type: reference
+---
+
+`createFocusTrap` is the focus half of a modal layer. The loop already keeps keys, clicks and the focus inside a modal layer; this says which part takes the focus when it opens, which part gets it when it closes, and whether the part that had it before gets it back. Its `config()` is ready for a slot's `trap` option or a layer.
+
+```ts
+import { Button, createFocusTrap, definePrimitive, runApp, text } from "tui"
+
+let open = true
+const trap = createFocusTrap({
+  initialFocus: () => "confirm",
+  finalFocus: () => "outside",
+})
+
+const Panel = definePrimitive({
+  name: "panel",
+  state: () => ({}),
+  api: () => ({}),
+  slots: (slot, Root) => {
+    const Content = slot("content", {
+      present: () => open,
+      trap: trap.config(),
+      draw: (part) => {
+        text(part.frame, part.rect.x, part.rect.y, "Focused panel", part.style, part.rect)
+        Button.Root(
+          part.frame,
+          {
+            id: "confirm",
+            label: "Confirm",
+            onPress: () => {
+              open = false
+            },
+          },
+          (root) =>
+            Button.Content(root, {
+              x: part.rect.x,
+              y: part.rect.y + 1,
+              columns: 10,
+              rows: 1,
+            }),
+        )
+      },
+    })
+    return { Root, Content }
+  },
+})
+
+runApp({
+  view: (frame) => {
+    Button.Root(frame, { id: "outside", label: "Outside", onPress: () => {} }, (root) =>
+      Button.Content(root, { x: 0, y: 0, columns: 10, rows: 1 }),
+    )
+    Panel.Root(frame, { id: "panel" }, (root) =>
+      Panel.Content(root, { x: 0, y: 2, columns: 16, rows: 2 }),
+    )
+  },
+})
+```
+
+## Options
+
+| Option           | What it does                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `initialFocus()` | The part or component id to focus when the trap opens. The first focusable part unless set.  |
+| `finalFocus()`   | The part or component id to focus when it closes. The part that had focus before unless set. |
+| `restoreFocus()` | Whether the part that had focus before gets it back. True unless set.                        |
+| `modal()`        | Whether the trap blocks keys, clicks and focus behind it. True unless set.                   |
+
+## What it returns
+
+| Method           | What it does                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| `config()`       | `{ modal, initialFocus, finalFocus, restoreFocus }`, ready for a slot's `trap` or a layer. |
+| `initialFocus()` | The opening target, or `""` for the default.                                               |
+| `finalFocus()`   | The closing target, or `""` for the default.                                               |
+
+The loop reads the settings when the layer opens and closes, so a function can answer from the component's state. `createFocusTrap` only answers; `createDismiss` and the layer loop do the containment and the restore.
+
+## Built-in components
+
+`Dialog` uses the same focus settings through `frame.layers`. `createPopup` composes `createFocusTrap` with `createDismiss` and `positionRect`.
