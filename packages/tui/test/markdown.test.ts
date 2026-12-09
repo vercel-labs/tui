@@ -51,6 +51,67 @@ test("inline code, strong, emphasis, strikethrough, links, and escapes", () => {
   assert.deepEqual(render("a * b and `open"), ["a * b and `open"])
 })
 
+test("a link's address keeps its balanced parentheses and drops its title", () => {
+  const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)"
+  const lines = markdown.lines(`See [Mercury](${wiki}) now.`, 80)
+  assert.deepEqual(rows(lines), [`See Mercury (${wiki}) now.`])
+  assert.equal(styles.links[styleOf(lines, "Mercury")], wiki)
+  assert.deepEqual(render("[a](https://x.dev/f((g))) b", 80), ["a (https://x.dev/f((g))) b"])
+  assert.deepEqual(render("[a](<https://x.dev/a b>) c", 80), ["a (https://x.dev/a b) c"])
+  assert.deepEqual(
+    render(`[a](https://x.dev "t") [b](https://y.dev 't') [c](https://z.dev (t))`, 80),
+    ["a (https://x.dev) b (https://y.dev) c (https://z.dev)"],
+  )
+  // What doesn't balance still ends at the first `)`, as before.
+  assert.deepEqual(render("[a](https://x.dev/(b) c", 80), ["a (https://x.dev/(b) c"])
+  assert.deepEqual(render("(see [a](https://x.dev))", 80), ["(see a (https://x.dev))"])
+})
+
+test("parentheses inside a quoted link title don't count", () => {
+  const lines = markdown.lines(`[a](https://x.dev "see (b") then (c) end)`, 80)
+  assert.deepEqual(rows(lines), ["a (https://x.dev) then (c) end)"])
+  assert.equal(styles.links[styleOf(lines, "a")], "https://x.dev")
+  assert.deepEqual(render(`[a](https://x.dev 'x (') tail)`, 80), ["a (https://x.dev) tail)"])
+  assert.deepEqual(render(`[a](https://x.dev "x )") tail`, 80), ["a (https://x.dev) tail"])
+  assert.deepEqual(render(`[a](https://x.dev/f(g) "t (") z)`, 80), ["a (https://x.dev/f(g)) z)"])
+  // A quote that never closes is not a title, so the address ends at the first `)`, as before.
+  assert.deepEqual(render(`[a](https://x.dev "(b) c`, 80), [`a (https://x.dev "(b) c`])
+})
+
+test("an angled address needs a closing bracket inside its own link", () => {
+  assert.deepEqual(render("[a](<b>c)", 80), ["a (<b>c)"])
+  assert.deepEqual(render("[a](<a>b>)", 80), ["a (<a>b>)"])
+  assert.deepEqual(render("[a](<b>)", 80), ["a (b)"])
+  assert.deepEqual(render(`[a](<b> "t")`, 80), ["a (b)"])
+  assert.deepEqual(render("[a](<b) and 5 > 3 then)", 80), ["a (<b) and 5 > 3 then)"])
+})
+
+test("a backslash escape in an address is removed", () => {
+  assert.deepEqual(render("[a](a\\)b)", 80), ["a (a)b)"])
+  assert.deepEqual(render("[a](a\\_b\\x)", 80), ["a (a_b\\x)"])
+})
+
+test("an image shows its alt text and address, and a bare `!` stays", () => {
+  const lines = markdown.lines("Logo: ![the logo](https://x.dev/logo.png) done", 80)
+  assert.deepEqual(rows(lines), ["Logo: the logo (https://x.dev/logo.png) done"])
+  assert.equal(styles.links[styleOf(lines, "the logo")], "https://x.dev/logo.png")
+  assert.deepEqual(render("![](https://x.dev/a.png)", 80), ["https://x.dev/a.png"])
+  assert.deepEqual(render("Wow! [a](https://x.dev) \\![b](https://y.dev) ![c]", 80), [
+    "Wow! a (https://x.dev) !b (https://y.dev) ![c]",
+  ])
+})
+
+test("hostile link openers lay out in time", () => {
+  const started = performance.now()
+  render(`[a](${"(".repeat(20_000)}`, 80)
+  render("[a](".repeat(5_000), 80)
+  render("[](<a ".repeat(5_000), 80)
+  render('[a](x "('.repeat(5_000), 80)
+  render(`[a](x '${"(".repeat(20_000)}`, 80)
+  render(`![${"![a](".repeat(5_000)}`, 80)
+  assert.ok(performance.now() - started < 2_000)
+})
+
 test("lists nest and hang their lines; tasks show their state; quotes have a bar", () => {
   assert.deepEqual(
     render(
