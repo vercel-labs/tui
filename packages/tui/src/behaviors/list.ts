@@ -1,6 +1,6 @@
 import type { Controllable } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
-import { createCollection, type CollectionItem, type CollectionRow } from "./collection.ts"
+import { createCollection, type CollectionItem } from "./collection.ts"
 import { createListNavigation, type NavigationOrientation } from "./list-navigation.ts"
 import { createScroll, type ScrollAnchor, wheelKey } from "./scroll.ts"
 import { createSelection, type SelectionMode } from "./selection.ts"
@@ -131,7 +131,6 @@ function createList<Item extends CollectionItem = CollectionItem>(
     if (disabled() || collection.isDisabled(value)) {
       return false
     }
-    const at = current()
     if (mode() === "multiple" && key?.shift) {
       selection.extendTo(value, key)
       options.highlighted.set(value, "item-press", key)
