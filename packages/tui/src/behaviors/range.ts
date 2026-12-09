@@ -35,13 +35,13 @@ function precisionOf(step: number) {
   if (!(step > 0)) {
     return 0
   }
-  if (step >= 1) {
-    const text = String(step)
-    const at = text.indexOf(".")
-    return at < 0 ? 0 : Math.min(12, text.length - at - 1)
-  }
-  const digits = Math.ceil(-Math.log10(step))
-  return Math.max(0, Math.min(12, digits))
+  const text = String(step)
+  const cut = text.indexOf("e-")
+  const mantissa = cut < 0 ? text : text.slice(0, cut)
+  const exponent = cut < 0 ? 0 : Number(text.slice(cut + 2))
+  const dot = mantissa.indexOf(".")
+  const decimals = (dot < 0 ? 0 : mantissa.length - dot - 1) + exponent
+  return Math.max(0, Math.min(12, decimals))
 }
 
 function round(value: number, precision: number) {
@@ -69,8 +69,9 @@ function snapToStep(value: number, min: number, max: number, step: number) {
     return max
   }
   const size = step > 0 ? step : 1
+  const precision = Math.max(precisionOf(min), precisionOf(size))
   const snapped = min + Math.round((value - min) / size) * size
-  return clamp(round(snapped, precisionOf(size)), min, max)
+  return clamp(round(snapped, precision), min, max)
 }
 
 /** `value` moved by `delta` on the step grid, clamped to the bounds. @experimental */
@@ -130,7 +131,11 @@ function createRange(options: RangeOptions) {
     if (length <= 1) {
       return 0
     }
-    return Math.round(fractionOf(value) * (length - 1))
+    const fraction =
+      (options.orientation?.() ?? "horizontal") === "vertical"
+        ? 1 - fractionOf(value)
+        : fractionOf(value)
+    return Math.round(fraction * (length - 1))
   }
   function valueAtCell(x: number, y: number, track: Rect) {
     const vertical = (options.orientation?.() ?? "horizontal") === "vertical"
@@ -164,13 +169,14 @@ function createRange(options: RangeOptions) {
     const gapSize = gap()
     const lower = index > 0 ? (all[index - 1] ?? min()) + gapSize : min()
     const upper = index < all.length - 1 ? (all[index + 1] ?? max()) - gapSize : max()
-    let next = snapToStep(clamp(value, lower, upper), min(), max(), step())
-    if (next < lower) {
-      next = snapToStep(lower, min(), max(), step())
+    const size = step()
+    const precision = Math.max(precisionOf(min()), precisionOf(size))
+    const first = round(min() + Math.ceil((lower - min()) / size - 1e-9) * size, precision)
+    const last = round(min() + Math.floor((upper - min()) / size + 1e-9) * size, precision)
+    if (first > last) {
+      return false
     }
-    if (next > upper) {
-      next = snapToStep(upper, min(), max(), step())
-    }
+    const next = clamp(snapToStep(value, min(), max(), size), first, last)
     if (next === before) {
       return false
     }

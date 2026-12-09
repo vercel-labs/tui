@@ -29,7 +29,7 @@ test("snapping keeps the step's decimals and reaches both ends", () => {
 type CommitRecord = { values: readonly number[]; reason: string; thumb: number }
 function harness(
   values: number[] = [50],
-  extra: { gap?: number; disabled?: boolean } = {},
+  extra: { gap?: number; disabled?: boolean; step?: number } = {},
 ): {
   range: ReturnType<typeof createRange>
   commits: CommitRecord[]
@@ -40,7 +40,7 @@ function harness(
   const range = createRange({
     min: () => 0,
     max: () => 100,
-    step: () => 1,
+    step: () => extra.step ?? 1,
     minStepsBetween: () => extra.gap ?? 0,
     disabled: () => extra.disabled === true,
     values: () => current,
@@ -92,6 +92,30 @@ test("values are clamped and sorted, and the nearest thumb is found", () => {
   assert.deepEqual(run.range.values(), [20, 50, 80])
   assert.equal(run.range.nearestThumb(48), 1)
   assert.equal(run.range.nearestThumb(90), 2)
+})
+
+test("a fractional step and a fractional origin stay on the same grid", () => {
+  assert.equal(snapToStep(0.35, 0.05, 1, 0.1), 0.35)
+  assert.equal(snapToStep(0.44, 0.05, 1, 0.1), 0.45)
+  assert.equal(snapToStep(0.83, 0.05, 1, 0.25), 0.8)
+})
+
+test("a neighbor limit that falls between grid points still keeps the gap", () => {
+  const run = harness([0.35, 0.5, 1], { gap: 1, step: 0.25 })
+  run.range.setThumb(1, 0.62, "item-press", null)
+  assert.deepEqual(run.values, [0.35, 0.75, 1])
+})
+
+test("a vertical range puts the maximum at the top in both directions", () => {
+  const axis = createRange({
+    min: () => 0,
+    max: () => 100,
+    orientation: () => "vertical",
+    values: () => [0],
+    set: () => true,
+  })
+  assert.equal(axis.cellOf(100, 11), 0)
+  assert.equal(axis.cellOf(0, 11), 10)
 })
 
 test("a thumb clamps between its neighbors and their minimum gap", () => {
