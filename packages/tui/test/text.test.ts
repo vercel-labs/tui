@@ -54,3 +54,11 @@ test("characters past ASCII keep what follows them: marks, selectors, joiners an
   assert.equal(widthOf("·", 2), 2, "ambiguous characters take the width asked for")
   assert.equal(wrap("漢字漢字", 4).join("|"), "漢字|漢字")
 })
+
+test("a joined BMP pictograph is two columns wide", () => {
+  assert.equal(widthOf("❤‍❤"), 2, "a heart joined to a heart")
+  assert.equal(widthOf("☀‍☁"), 2, "a sun joined to a cloud")
+  assert.equal(widthOf("❤‍❤︎"), 1, "a trailing VS15 narrows it")
+  assert.equal(widthOf("❤️‍\u{1F525}"), 2, "an astral join is unchanged")
+  assert.deepEqual(wrap("❤‍❤x", 2), ["❤‍❤", "x"])
+})

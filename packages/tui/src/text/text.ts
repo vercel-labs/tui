@@ -86,6 +86,8 @@ function scanCluster(text: string, index: number, ambiguousWidth: number): NoThr
     } else if (next === ZWJ) {
       const joined = text.codePointAt(end + 1) ?? 0
       if (emoji && isPictographic(joined)) {
+        // A joined emoji is one two-column glyph, even when neither part widened alone.
+        width = 2
         end += 1 + sizeOf(joined)
         continue
       }
