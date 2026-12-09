@@ -59,9 +59,8 @@ interface Piece {
   url?: string
 }
 
-const HTML_RAW = /^ {0,3}<(script|pre|style|textarea)(?:\s|>|$)/i
-const HTML_BLOCK =
-  /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i
+let HTML_RAW: RegExp | null = null
+let HTML_BLOCK: RegExp | null = null
 // Deeper quotes and list items are laid out as text: hostile input must not exhaust the stack.
 const MAX_NESTING = 16
 
@@ -194,9 +193,14 @@ function completeTag(line: string) {
  * CommonMark rules end at a blank line.
  */
 function htmlKind(line: string) {
-  const raw = HTML_RAW.exec(line)
-  if (raw) {
-    return { end: `</${(raw[1] ?? "").toLowerCase()}>`, insensitive: true, interrupt: true }
+  const raw = HTML_RAW ?? (HTML_RAW = /^ {0,3}<(script|pre|style|textarea)(?:\s|>|$)/i)
+  const rawMatch = raw.exec(line)
+  if (rawMatch) {
+    return {
+      end: `</${(rawMatch[1] ?? "").toLowerCase()}>`,
+      insensitive: true,
+      interrupt: true,
+    }
   }
   if (/^ {0,3}<!--/.test(line)) {
     return { end: "-->", insensitive: false, interrupt: true }
@@ -210,7 +214,11 @@ function htmlKind(line: string) {
   if (/^ {0,3}<![A-Za-z]/.test(line)) {
     return { end: ">", insensitive: false, interrupt: true }
   }
-  if (HTML_BLOCK.test(line)) {
+  const block =
+    HTML_BLOCK ??
+    (HTML_BLOCK =
+      /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i)
+  if (block.test(line)) {
     return { end: "", insensitive: false, interrupt: true }
   }
   if (completeTag(line)) {
