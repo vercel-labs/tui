@@ -103,6 +103,29 @@ test("a radio group moves with the arrows and chooses as it moves", () => {
   assert.deepEqual(app.screen(), ["◉ Apple", "○ Banana", "○ Cherry"])
 })
 
+test("a radio group reads loop from the current props", () => {
+  const changes: string[] = []
+  let loop = true
+  const app = createTestApp({
+    columns: 40,
+    rows: 3,
+    view: (frame) =>
+      RadioGroup.Root(
+        frame,
+        { id: "fruit", items: fruits, loop, onValueChange: (value) => changes.push(value) },
+        (root) => RadioGroup.Content(root, frame.rect),
+      ),
+  })
+  app.press("left")
+  assert.deepEqual(changes, ["cherry"])
+  loop = false
+  app.frame.redraw()
+  app.settle()
+  app.press("right")
+  assert.equal(changes.at(-1), "cherry", "the last item stays when looping is off")
+  assert.deepEqual(app.screen(), ["○ Apple", "○ Banana", "◉ Cherry"])
+})
+
 test("in-place radio item changes reach navigation after a redraw", () => {
   const live = [
     { value: "a", label: "A" },

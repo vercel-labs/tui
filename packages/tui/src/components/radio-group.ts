@@ -64,7 +64,7 @@ function createRadioGroup() {
     api: (context, state) => {
       const navigation = createListNavigation({
         orientation: "both",
-        loop: context.props().loop ?? true,
+        loop: () => context.props().loop ?? true,
       })
       const typeahead = createTypeahead()
       function items() {
