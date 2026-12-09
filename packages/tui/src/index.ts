@@ -139,6 +139,10 @@ export {
   type RootFunction,
   type RootProps,
 } from "./primitive/primitive.ts"
+// Behaviors
+// Each behavior keeps its export region here, in file order, so new units stay apart.
+
+// collection
 export {
   createCollection,
   type CollectionEntry,
@@ -147,16 +151,58 @@ export {
   type CollectionRow,
   type CollectionSeparator,
 } from "./behaviors/collection.ts"
+
+// dismiss
+export {
+  createDismiss,
+  type DismissAttempt,
+  type DismissOptions,
+  type DismissReason,
+} from "./behaviors/dismiss.ts"
+
+// drag
+export { createDrag, type DragOptions, type DragSample } from "./behaviors/drag.ts"
+
+// focus-trap
+export {
+  createFocusTrap,
+  type FocusTrapConfig,
+  type FocusTrapLayerOptions,
+  type FocusTrapOptions,
+} from "./behaviors/focus-trap.ts"
+
+// grid-navigation
+export {
+  createGridNavigation,
+  type GridCell,
+  type GridNavigationOptions,
+} from "./behaviors/grid-navigation.ts"
+
+// input-history
+export { createInputHistory, type InputHistoryOptions } from "./behaviors/input-history.ts"
+
+// list
+export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
+
+// list-navigation
 export {
   createListNavigation,
   type ListNavigationOptions,
   type NavigationOrientation,
 } from "./behaviors/list-navigation.ts"
+
+// position
 export {
-  createSelection,
-  type SelectionMode,
-  type SelectionOptions,
-} from "./behaviors/selection.ts"
+  positionRect,
+  type PositionOptions,
+  type PositionedRect,
+  type Side,
+} from "./behaviors/position.ts"
+
+// press
+export { createPress, type PressOptions } from "./behaviors/press.ts"
+
+// scroll
 export {
   anchoredOffset,
   createScroll,
@@ -167,6 +213,15 @@ export {
   scrollIntoView,
   wheelOffset,
 } from "./behaviors/scroll.ts"
+
+// selection
+export {
+  createSelection,
+  type SelectionMode,
+  type SelectionOptions,
+} from "./behaviors/selection.ts"
+
+// text-editing
 export {
   createMultilineEditing,
   createTextEditing,
@@ -178,34 +233,12 @@ export {
   type TextRow,
   wrapTextRows,
 } from "./behaviors/text-editing.ts"
+
+// typeahead
 export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
-export {
-  createFocusTrap,
-  type FocusTrapConfig,
-  type FocusTrapLayerOptions,
-  type FocusTrapOptions,
-} from "./behaviors/focus-trap.ts"
-export {
-  positionRect,
-  type PositionOptions,
-  type PositionedRect,
-  type Side,
-} from "./behaviors/position.ts"
-export {
-  createDismiss,
-  type DismissAttempt,
-  type DismissOptions,
-  type DismissReason,
-} from "./behaviors/dismiss.ts"
-export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
-export {
-  createGridNavigation,
-  type GridCell,
-  type GridNavigationOptions,
-} from "./behaviors/grid-navigation.ts"
-export { createInputHistory, type InputHistoryOptions } from "./behaviors/input-history.ts"
-export { createPress, type PressOptions } from "./behaviors/press.ts"
-export { createDrag, type DragOptions, type DragSample } from "./behaviors/drag.ts"
+
+// Components
+
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Form, type FormField, type FormProps } from "./components/form.ts"
 export { Input, type InputProps } from "./components/input.ts"
