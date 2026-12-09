@@ -30,6 +30,27 @@ const rows: TableRow[] = [
 const click = (x: number, y: number, code = 0) =>
   `\x1b[<${code};${x + 1};${y + 1}M\x1b[<${code};${x + 1};${y + 1}m`
 
+function selectionOf(
+  values: readonly string[],
+  selectable?: (value: string) => boolean,
+  initial: readonly string[] = [],
+) {
+  let selected = initial
+  const selection = createSelection({
+    mode: () => "multiple",
+    values: () => values,
+    selected: () => selected,
+    has: (value) => selected.includes(value),
+    set: (next) => {
+      selected = next
+      return true
+    },
+    current: () => values[0] ?? "",
+    selectable,
+  })
+  return { selection, selected: () => selected }
+}
+
 function multipleListbox(callback: (values: readonly string[]) => void) {
   return createTestApp({
     columns: 20,
@@ -78,6 +99,57 @@ test("createSelection keeps the values outside a range and shrinks the range", (
   highlight = "b"
   selection.extendTo("b", null)
   assert.deepEqual(selected, ["a", "b", "c", "d"])
+})
+
+test("createSelection skips values it cannot select", () => {
+  const values = ["a", "b", "c", "d", "e"]
+  const { selection, selected } = selectionOf(values, (value) => value !== "c" && value !== "e")
+  assert.equal(selection.selectOnly("c", null), false)
+  assert.equal(selection.toggle("e", null), false)
+  assert.deepEqual(selected(), [])
+  assert.equal(selection.selectOnly("b", null), true)
+  assert.equal(selection.pick("c", null), false)
+  assert.deepEqual(selected(), ["b"])
+  assert.equal(selection.extendTo("e", null), false)
+  selection.extendTo("d", null)
+  assert.deepEqual(selected(), ["b", "d"])
+})
+
+test("createSelection keeps a selected value outside a range that it cannot select", () => {
+  const values = ["a", "b", "c", "d"]
+  const { selection, selected } = selectionOf(values, (value) => value !== "c", ["a", "c"])
+  selection.toggle("b", null)
+  assert.deepEqual(selected(), ["a", "b", "c"])
+  selection.extendTo("d", null)
+  assert.deepEqual(selected(), ["a", "b", "c", "d"])
+})
+
+test("createSelection selects and toggles every selectable value", () => {
+  const values = ["a", "b", "c", "d"]
+  const { selection, selected } = selectionOf(values, (value) => value !== "b")
+  assert.equal(selection.selectAll(null), true)
+  assert.deepEqual(selected(), ["a", "c", "d"])
+  assert.equal(selection.toggleAll(null), true)
+  assert.deepEqual(selected(), [])
+  assert.equal(selection.toggleAll(null), true)
+  assert.deepEqual(selected(), ["a", "c", "d"])
+})
+
+test("createSelection selects all only in multiple mode", () => {
+  let selected: readonly string[] = []
+  const selection = createSelection({
+    mode: () => "single",
+    values: () => ["a", "b"],
+    selected: () => selected,
+    set: (next) => {
+      selected = next
+      return true
+    },
+    current: () => "a",
+  })
+  assert.equal(selection.selectAll(null), false)
+  assert.equal(selection.toggleAll(null), false)
+  assert.deepEqual(selected, [])
 })
 
 test("the first Shift range keeps a default selection outside it", () => {

@@ -1,7 +1,7 @@
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
 import { type FocusDetails, type Frame, paint } from "../app/frame.ts"
-import { instanceStyle, mergeStyles, mergeThemes, surfaceOf, type Theme } from "../app/theme.ts"
+import { instanceStyle, mergeStyles, mergeThemes, surfaceOfTint, type Theme } from "../app/theme.ts"
 import type { Key } from "../terminal/keys.ts"
 import { type Glyphs, mergeGlyphs } from "../app/glyphs.ts"
 import { mergeSpacing, type Spacing } from "../app/spacing.ts"
@@ -85,6 +85,21 @@ interface ChangeDetails {
   readonly canceled: boolean
 }
 
+/**
+ * What a commit callback hears once an interaction settles: the value is final and cannot be
+ * canceled. A drag commits when the pointer is released. A keyboard step commits when the key
+ * that moved it ends.
+ * @experimental
+ */
+interface CommitDetails {
+  /** Why it settled: `pointer-release`, `keyboard-step`... */
+  reason: string
+  /** How the user caused it. */
+  source: ChangeSource
+  /** The key behind it, or null. */
+  key: Key | null
+}
+
 function createChangeDetails(reason: string, key: Key | null): ChangeDetails {
   const source: ChangeSource =
     agentChanges !== null
@@ -126,6 +141,8 @@ interface PrimitiveContext<Props> {
   items: () => readonly string[]
   /** An item's label, for typeahead; its value when it has none. */
   labelOf: (value: string) => string
+  /** Whether the item drawn with `value` was disabled. */
+  isDisabled: (value: string) => boolean
   /** Runs the `press` of the item drawn with `value`. False when there's none. */
   press: (value: string, key: Key | null) => boolean
   /** Draws again. */
@@ -249,6 +266,30 @@ interface Part<State, Api, Props> {
   core: Core<Props>
   /** @internal */
   trapped: boolean
+  /** @internal The names of the parts drawn inside this one in this frame. */
+  drew: string[]
+}
+
+/**
+ * How a part layers over what's behind it: a dialog, or an open menu. A modal layer blocks keys,
+ * clicks, and the focus behind it. Any layer hears Escape and a press outside it.
+ * @experimental
+ */
+interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
+  /** Whether it blocks keys, clicks, and the focus behind it. True unless set. */
+  modal?: boolean
+  /** The part or component id to focus when it opens, over `autoFocus` and the first part. */
+  initialFocus?: string
+  /** The part or component id to focus when it closes, over the part that had it before. */
+  finalFocus?: string
+  /** Whether the focus goes back to where it was when it closes. True unless set. */
+  restoreFocus?: boolean
+  /** Whether a point is on it: its rect, plus an anchor's, for a menu and its trigger. */
+  contains?: (x: number, y: number) => boolean
+  /** Closes it on Escape, after the focused part left the key alone. */
+  escape?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /** Handles a press outside it. */
+  outsidePress?: (key: Key, part: Part<State, Api, Props>) => boolean
 }
 
 /** @experimental */
@@ -260,6 +301,11 @@ interface PartOptions<State, Api, Props> {
   focusable?: boolean | ((part: Part<State, Api, Props>) => boolean)
   /** Its keys: while it's focused, or while it's an open dialog. True when it handled one. */
   keys?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /**
+   * While it's an open trap, sees each key before the focused part, Tab included. True when it
+   * handled one. Unlike `keys`, it hears keys a part inside it would take too.
+   */
+  keysFirst?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** Its style. */
   style?: (part: Part<State, Api, Props>) => StyleInput
   /** Whether it's drawn. */
@@ -276,8 +322,11 @@ interface PartOptions<State, Api, Props> {
    * handled it; false lets the report reach the part drawn under it, then the ones around it.
    */
   wheel?: (key: Key, part: Part<State, Api, Props>) => boolean
-  /** While it's drawn, only parts inside it take keys: a dialog. */
-  trap?: boolean
+  /**
+   * While it's drawn, a layer over what's behind it: a dialog with `true`, or an open menu with
+   * `{ modal: false }`. A modal layer keeps keys, clicks, and the focus inside it.
+   */
+  trap?: boolean | LayerOptions<State, Api, Props>
   /** Whether a raised component fills this part's rect with the surface before it draws. */
   fill?: boolean
   /** What it draws around its body, first: a border. Returns the rect left inside it. */
@@ -303,6 +352,8 @@ interface Core<Props> {
   last: string[]
   labels: Map<string, string>
   presses: Map<string, (key: Key | null) => void>
+  /** The values of the disabled items it drew. */
+  disabled: Set<string>
 }
 
 /** @experimental */
@@ -353,6 +404,11 @@ interface PartProps {
   value: string
   /** An item's label, for typeahead; its value when empty. */
   label: string
+  /**
+   * Whether the item is disabled: it takes no clicks and no `press`, and a component's keys and
+   * typeahead skip it.
+   */
+  disabled?: boolean
 }
 
 const NO_ITEM: PartProps = { value: "", label: "" }
@@ -425,6 +481,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       last: [],
       labels: new Map(),
       presses: new Map(),
+      disabled: new Set(),
     }
     const context: PrimitiveContext<Props> = {
       id,
@@ -433,6 +490,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       theme: () => mergeThemes(core.frame.theme, core.props.theme),
       items: () => core.last,
       labelOf: (value) => core.labels.get(value) ?? value,
+      isDisabled: (value) => core.disabled.has(value),
       press: (value, key) => {
         const press = core.presses.get(value)
         if (!press) {
@@ -470,9 +528,19 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     core.last = core.drawn
     core.drawn = []
     core.presses.clear()
+    core.disabled.clear()
     const theme = mergeThemes(frame.theme, props.theme)
-    const surface = surfaceOf(theme, frame.tint)
+    const surface = surfaceOfTint(theme, frame.tint)
     const raised = definition.raised === true && surface !== null && props.style?.bg === undefined
+    if (
+      definition.raised === true &&
+      frame.surfaces &&
+      props.style?.bg === undefined &&
+      (surface !== null || theme.surface === "auto")
+    ) {
+      // Its look changes when the terminal says what its background is.
+      frame.surfaceUsed = true
+    }
     if (raised && surface !== null) {
       // The parts draw with the surface under the app's own style, so its foreground and text
       // attributes reach them too.
@@ -495,6 +563,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       label: "",
       core,
       trapped: frame.trapDepth > 0,
+      drew: [],
     }
     const agent = definition.agent
     if (agent && props.agent !== "hidden") {
@@ -513,7 +582,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     const draw: PartFunction<State, Api, Props> = (parent, rect, body = null, item = NO_ITEM) => {
       const { frame, core } = parent
       const focusId = `${core.id}/${name}`
-      const trapped = parent.trapped || options.trap === true
+      const overlay = options.trap !== undefined && options.trap !== false
+      const settings = typeof options.trap === "object" ? options.trap : null
+      const modal = overlay && (settings === null || settings.modal !== false)
+      const trapped = parent.trapped || modal
       const current: Part<State, Api, Props> = {
         frame,
         rect,
@@ -531,6 +603,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         label: item.label || item.value,
         core,
         trapped,
+        drew: [],
       }
       if (options.present && !options.present(current)) {
         return
@@ -541,6 +614,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           ? options.focusable(current)
           : options.focusable === true)
       current.focused = focusable && frame.focused === focusId
+      parent.drew.push(name)
       const privacy = parent.props.agent
       if (privacy === "secret" || privacy === "hidden") {
         frame.privateParts.push({ rect, privacy })
@@ -551,11 +625,14 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           parent.props.style ? instanceStyle(own, parent.props.style) : own,
         )
       }
+      const itemDisabled = item.disabled === true
       if (item.value) {
         core.drawn.push(item.value)
         core.labels.set(item.value, current.label)
-        const press = options.press
-        if (press) {
+        if (itemDisabled) {
+          core.disabled.add(item.value)
+        } else if (options.press) {
+          const press = options.press
           core.presses.set(item.value, (key) => press(current, key))
         }
       }
@@ -564,11 +641,13 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const keys = (key: Key) =>
         (own ? own(key, current) : false) || (root ? root(key, current) : false)
       const disabled =
+        itemDisabled ||
         parent.props.disabled === true ||
         options.disabled === true ||
         (typeof options.disabled === "function" && options.disabled(current))
       const blocked = frame.blocked || disabled
       const parentKeys = frame.keysHandler
+      const parentKeysOwner = frame.keysHandlerOwner
       const ownsKeys = own !== undefined || root !== undefined
       if (focusable) {
         const acceptsTab =
@@ -588,10 +667,32 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           onBlur: parent.props.onBlur,
         })
       }
-      if (options.trap) {
-        frame.trapDepth++
-        frame.traps.push(keys)
-        frame.trapIds.push(focusId)
+      if (overlay) {
+        const first = options.keysFirst
+        const escape = settings?.escape
+        const outsidePress = settings?.outsidePress
+        frame.layers.push({
+          id: focusId,
+          owner: core.id,
+          rect,
+          modal,
+          contains: settings?.contains ?? null,
+          keysFirst: first ? (key: Key) => first(key, current) : null,
+          keysFirstOwner: first ? core.id : "",
+          keys: ownsKeys ? keys : parentKeys,
+          keysOwner: ownsKeys ? core.id : parentKeys ? parentKeysOwner : "",
+          onEscape: escape ? (key: Key) => escape(key, current) : null,
+          onEscapeOwner: escape ? core.id : "",
+          onOutsidePress: outsidePress ? (key: Key) => outsidePress(key, current) : null,
+          onOutsidePressOwner: outsidePress ? core.id : "",
+          initialFocus: settings?.initialFocus ?? "",
+          finalFocus: settings?.finalFocus ?? "",
+          restoreFocus: settings?.restoreFocus !== false,
+        })
+        if (modal) {
+          frame.trapDepth++
+          frame.trapIds.push(focusId)
+        }
       }
       const owner = frame.owner
       if (frame.mouse) {
@@ -621,6 +722,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const blockedBefore = frame.blocked
       frame.blocked = blocked
       frame.keysHandler = ownsKeys ? keys : parentKeys
+      frame.keysHandlerOwner = ownsKeys ? core.id : parentKeysOwner
       if (options.decorate) {
         current.rect = options.decorate(current)
       }
@@ -631,8 +733,9 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       }
       frame.blocked = blockedBefore
       frame.keysHandler = parentKeys
+      frame.keysHandlerOwner = parentKeysOwner
       frame.owner = owner
-      if (options.trap) {
+      if (modal) {
         frame.trapDepth--
       }
     }
@@ -650,10 +753,12 @@ export {
   runAsAgent,
   type ChangeDetails,
   type ChangeSource,
+  type CommitDetails,
   type Controllable,
   controllable,
   definePrimitive,
   REDACTED,
+  type LayerOptions,
   type Part,
   type PartFunction,
   type PartOptions,

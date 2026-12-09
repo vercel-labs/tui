@@ -324,24 +324,32 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
 
   /** Delivers a step's keys one at a time, judging the component that takes each one. */
   function deliver(step: AgentStep, mayTake: (root: string) => boolean) {
-    if (step.action === "type") {
-      for (const char of step.args.join("")) {
+    // A dialog's own keys run before the focused part, so a key's route is judged by the same
+    // step policy: a component the step doesn't allow doesn't see the key first.
+    const outer = app.frame.keysFirstAllowed
+    app.frame.keysFirstAllowed = mayTake
+    try {
+      if (step.action === "type") {
+        for (const char of step.args.join("")) {
+          if (!mayTake(focusedRoot())) {
+            return "refused"
+          }
+          app.type(char)
+          app.settle()
+        }
+        return ""
+      }
+      for (const shortcut of step.args) {
         if (!mayTake(focusedRoot())) {
           return "refused"
         }
-        app.type(char)
+        app.press(shortcut)
         app.settle()
       }
       return ""
+    } finally {
+      app.frame.keysFirstAllowed = outer
     }
-    for (const shortcut of step.args) {
-      if (!mayTake(focusedRoot())) {
-        return "refused"
-      }
-      app.press(shortcut)
-      app.settle()
-    }
-    return ""
   }
 
   function runHeld(step: AgentStep, entry: AgentEntry | null, mayTake: (root: string) => boolean) {

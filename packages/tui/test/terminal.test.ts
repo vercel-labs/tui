@@ -515,3 +515,72 @@ test("a terminal that doesn't answer leaves the pixel size unknown", () => {
     app.stop()
   }
 })
+
+test("a suspend whose stop is ignored takes the terminal back", async () => {
+  const stream = fakeTerminal()
+  const original = process.kill
+  process.kill = (pid, signal) => {
+    // A process in an orphaned process group: the stop is discarded and no SIGCONT comes.
+    if (signal === "SIGTSTP") {
+      return true
+    }
+    return original.call(process, pid, signal)
+  }
+  try {
+    let resumed = 0
+    const terminal = bindTerminal({
+      input: stream.input,
+      output: stream.output,
+      onKey: () => {},
+      onResume: () => {
+        resumed++
+      },
+    })
+    try {
+      const mark = stream.text().length
+      terminal.suspend()
+      assert.match(stream.text().slice(mark), /\x1b\[\?1049l/, "the alternate screen is given back")
+      assert.equal(stream.raw(), false)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      assert.match(stream.text().slice(mark), /\x1b\[\?1049h/, "and taken again without a SIGCONT")
+      assert.equal(stream.raw(), true)
+      assert.equal(resumed, 1)
+    } finally {
+      // If no restart came, continue the app and give the terminal back so the run ends. A
+      // signal reaches the process asynchronously, so let it arrive before the next test.
+      original.call(process, process.pid, "SIGCONT")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      terminal.restore()
+    }
+  } finally {
+    process.kill = original
+  }
+})
+
+test("a restore during an ignored suspend does not restart the app", async () => {
+  const stream = fakeTerminal()
+  const original = process.kill
+  process.kill = (pid, signal) => {
+    if (signal === "SIGTSTP") {
+      return true
+    }
+    return original.call(process, pid, signal)
+  }
+  try {
+    const terminal = bindTerminal({ input: stream.input, output: stream.output, onKey: () => {} })
+    try {
+      terminal.suspend()
+      const mark = stream.text().length
+      terminal.restore()
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      assert.doesNotMatch(stream.text().slice(mark), /\x1b\[\?1049h/, "no restart after restore")
+      assert.equal(stream.raw(), false)
+    } finally {
+      original.call(process, process.pid, "SIGCONT")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      terminal.restore()
+    }
+  } finally {
+    process.kill = original
+  }
+})

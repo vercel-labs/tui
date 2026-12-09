@@ -1,0 +1,73 @@
+---
+title: Scroll
+description: Keep a row in view as content changes, and move the view with keys and the wheel.
+type: reference
+---
+
+`createScroll` is the view on content taller than its rect. It reads the content's row count and one offset, keeps the first row in place as the content changes, and turns keys and wheel reports into offset changes. An app that draws into a frame without a component can create one at module scope, call `settle` in its draw, and pass keys to `keys`.
+
+```ts
+import { createScroll, runApp, text } from "tui"
+
+const lines = Array.from({ length: 100 }, (_, index) => `line ${index}`)
+let offset = 0
+
+const log = createScroll({
+  total: () => lines.length,
+  offset: {
+    get: () => offset,
+    set: (next) => {
+      const changed = next !== offset
+      offset = next
+      return changed
+    },
+  },
+  stickToEnd: () => true,
+})
+
+runApp({
+  view: (frame) => {
+    const first = log.settle(frame.rect.rows)
+    for (let row = 0; row < frame.rect.rows && first + row < lines.length; row++) {
+      text(frame, frame.rect.x, frame.rect.y + row, lines[first + row])
+    }
+  },
+  keys: (key) => log.keys(key),
+})
+```
+
+## Options
+
+| Option            | What it does                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `total()`         | How many rows the content has.                                                                                    |
+| `offset`          | The first row in view: `get()` and `set(value, reason, key)`. A controlled owner passes a new value back.         |
+| `anchor()`        | `"top"` keeps the first row as content changes; `"end"` keeps the distance from the last row. `"top"` unless set. |
+| `stickToEnd()`    | Keeps the end in view while the view is at the end, as a log's or a chat's. False unless set.                     |
+| `wheelRows()`     | Rows a wheel report scrolls. The step passed to `wheel` unless set.                                               |
+| `wheelAsArrows()` | Moves one row a wheel report and leaves the highlight where it is. False unless set.                              |
+
+## What it returns
+
+| Method                                | What it does                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `settle(viewportRows)`                | Re-derives the first row after content or height changes, and returns it. Call once in a draw.         |
+| `offset()`                            | The first row in view.                                                                                 |
+| `reveal(index)`                       | Reveals an item on the next settle, even when its highlight did not move.                              |
+| `scrollToIndex(index, viewportRows?)` | Scrolls so an item is visible now, and returns the first row in view.                                  |
+| `scrollTo(offset, key?, reason?)`     | Scrolls to a row, clamped to the content. False when the view did not move.                            |
+| `scrollToStart()`, `scrollToEnd()`    | Scrolls to the first row or the last page.                                                             |
+| `isAtStart()`, `isAtEnd()`            | Whether the first or last row is in view.                                                              |
+| `keys(key)`                           | Arrows by a row, the page keys and Space by a page, Home and End to the ends.                          |
+| `wheel(key, fallbackStep)`            | A wheel report by `wheelRows` rows, or one row as an arrow. False at a boundary, so the wheel bubbles. |
+| `thumb(viewportRows)`                 | The scrollbar thumb's `top` and `height` in viewport rows, or null when the content fits.              |
+
+The offset a behavior writes carries the reasons `keyboard`, `wheel`, `follow`, and `imperative`, so a controlled `onOffsetChange` can tell a key from the wheel from an anchored adjustment. `thumb` reuses one object: read `top` and `height` before the next call.
+
+## Pure helpers
+
+The same module exports the math a component can use on its own. `anchoredOffset(offset, previousTotal, total, rows, anchor)` is where the first row moves when the content changes. `scrollIntoView(offset, index, rows, total)` moves an offset as little as it can to show an item. `scrollByKey(offset, key, rows, total)` is where a key scrolls a view, and `wheelOffset(offset, ticks, rows, total, step)` is where a wheel report does. `wheelKey` and `wheelSteps` read a wheel report as an arrow or as ticks.
+
+## Built-in components
+
+`ScrollArea`, `Listbox`, `Table`, `Tree`, `CheckboxGroup`, `RadioGroup`, `Select`, `Input`, and `Textarea` scroll with these helpers today, and the scroll area holds the same state `createScroll` packages.

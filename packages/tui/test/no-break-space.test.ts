@@ -40,3 +40,15 @@ test("textarea keeps a no-break space in its word", () => {
   assert.equal(app.screen()[0], "Image 1")
   assert.equal(app.screen()[1] ?? "", "")
 })
+
+test("textarea breaks at a tab", () => {
+  const app = createTestApp({
+    columns: 8,
+    rows: 2,
+    view: (frame: Frame) =>
+      Textarea.Root(frame, { defaultValue: "abcd\tefgh" }, (root) =>
+        Textarea.Field(root, frame.rect),
+      ),
+  })
+  assert.deepEqual(app.screen(), ["abcd", "efgh"])
+})

@@ -2,20 +2,30 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   Button,
+  CheckboxGroup,
   classic,
   createTestApp,
   defaultTheme,
+  Dialog,
   type Frame,
   Input,
+  inset,
   type Key,
   Listbox,
+  RadioGroup,
   runApp,
   Select,
+  Slider,
+  Switch,
+  Tabs,
   surfaceFor,
   surfaceOf,
+  Table,
   type TerminalInput,
   type TerminalOutput,
+  text,
   Textarea,
+  Tree,
 } from "../src/index.ts"
 
 const choices = [
@@ -125,6 +135,296 @@ test("the terminal's answer sets the background, and still reaches the app's key
   assert.equal(app.cell(0, 1).bg, LIGHT_SURFACE)
   app.input("\x1b]10;rgb:0000/0000/0000\x1b\\")
   assert.equal(app.frame.background, LIGHT)
+})
+
+test("the answer draws the view once when something rests on a surface", () => {
+  let drawn = 0
+  const app = createTestApp({
+    ...size,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      drawn++
+      kit(frame)
+    },
+  })
+  // The first frame can draw the view more than once, settling the focus.
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the view is drawn again for the surface")
+  assert.equal(app.cell(0, 1).bg, DARK_SURFACE)
+})
+
+test("the answer paints the same cells as a frame drawn with the background known", () => {
+  const answered = createTestApp({ ...size, colors: "truecolor", view: kit })
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  const known = createTestApp({ ...size, colors: "truecolor", background: DARK, view: kit })
+  for (let y = 0; y < size.rows; y++) {
+    for (let x = 0; x < size.columns; x++) {
+      assert.deepEqual(answered.cell(x, y), known.cell(x, y), `${x},${y}`)
+    }
+  }
+})
+
+test("the answer paints a table's and a tree's resting rows too", () => {
+  const rows = [
+    { value: "alpha", cells: ["Alpha"] },
+    { value: "bravo", cells: ["Bravo"] },
+  ]
+  const nodes = [{ value: "src", label: "src", children: [{ value: "app", label: "app" }] }]
+  let drawn = 0
+  const view = (frame: Frame) => {
+    drawn++
+    Button.Root(frame, { id: "go", label: "Go" }, (root) =>
+      Button.Content(root, { x: 0, y: 0, columns: 6, rows: 1 }),
+    )
+    Table.Root(frame, { id: "table", columns: [{ label: "Name" }], rows }, (root) =>
+      Table.Content(root, { x: 0, y: 1, columns: 20, rows: 2 }),
+    )
+    Tree.Root(frame, { id: "tree", items: nodes, defaultExpanded: ["src"] }, (root) =>
+      Tree.Content(root, { x: 0, y: 4, columns: 20, rows: 3 }),
+    )
+  }
+  const area = { columns: 20, rows: 7 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  const before = drawn
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the view is drawn again for the surface")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let y = 0; y < area.rows; y++) {
+    for (let x = 0; x < area.columns; x++) {
+      assert.deepEqual(answered.cell(x, y), known.cell(x, y), `${x},${y}`)
+    }
+  }
+})
+
+test("components that draw no surface cost the answer nothing", () => {
+  const options = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ]
+  let drawn = 0
+  const view = (frame: Frame) => {
+    drawn++
+    Switch.Root(frame, { id: "on", label: "On", defaultChecked: true }, (root) =>
+      Switch.Content(root, { x: 0, y: 0, columns: 16, rows: 1 }),
+    )
+    RadioGroup.Root(frame, { id: "radio", items: options, value: "a" }, (root) =>
+      RadioGroup.Content(root, { x: 0, y: 1, columns: 16, rows: 2 }),
+    )
+    CheckboxGroup.Root(frame, { id: "checks", items: options, value: ["a"] }, (root) =>
+      CheckboxGroup.Content(root, { x: 0, y: 3, columns: 16, rows: 2 }),
+    )
+    Slider.Root(frame, { id: "vol", label: "Vol", defaultValue: 50 }, (root) =>
+      Slider.Content(root, { x: 0, y: 5, columns: 16, rows: 1 }),
+    )
+    Tabs.Root(frame, { id: "tabs", items: options, value: "a" }, (root) =>
+      Tabs.List(root, { x: 0, y: 6, columns: 16, rows: 1 }),
+    )
+  }
+  const area = { columns: 16, rows: 7 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  const before = drawn
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.equal(drawn, before, "nothing in the view rests on a surface")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let y = 0; y < area.rows; y++) {
+    for (let x = 0; x < area.columns; x++) {
+      assert.deepEqual(answered.cell(x, y), known.cell(x, y), `${x},${y}`)
+    }
+  }
+})
+
+function dialogView(frame: Frame) {
+  Dialog.Root(frame, { id: "edit", title: "Name", defaultOpen: true }, (root) =>
+    Dialog.Content(root, { x: 0, y: 0, columns: 16, rows: 5 }, (content) => {
+      Input.Root(content.frame, { id: "name", defaultValue: "Ada" }, (input) =>
+        Input.Field(input, inset(content.rect, [1, 1])),
+      )
+    }),
+  )
+}
+
+test("the answer paints a dialog as if the background were known", () => {
+  const view = dialogView
+  const area = { columns: 16, rows: 6 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let y = 0; y < area.rows; y++) {
+    for (let x = 0; x < area.columns; x++) {
+      assert.deepEqual(answered.cell(x, y), known.cell(x, y), `${x},${y}`)
+    }
+  }
+})
+
+test("a custom item body gets the resting row's surface", () => {
+  const people = [
+    { value: "ada", label: "Ada" },
+    { value: "lin", label: "Lin" },
+  ]
+  const view = (frame: Frame) => {
+    Button.Root(frame, { id: "go", label: "Go" }, (root) =>
+      Button.Content(root, { x: 0, y: 0, columns: 6, rows: 1 }),
+    )
+    Listbox.Root(frame, { id: "people", items: people, defaultValue: "lin" }, (root) =>
+      Listbox.Content(root, { x: 0, y: 1, columns: 12, rows: 2 }, (content) => {
+        people.forEach((person, index) => {
+          const rect = { x: 0, y: 1 + index, columns: 12, rows: 1 }
+          Listbox.Item(
+            content,
+            rect,
+            (item) => {
+              text(item.frame, 1, rect.y, item.label, item.style, rect)
+            },
+            person,
+          )
+        })
+      }),
+    )
+  }
+  const area = { columns: 12, rows: 3 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let y = 0; y < area.rows; y++) {
+    for (let x = 0; x < area.columns; x++) {
+      assert.deepEqual(answered.cell(x, y), known.cell(x, y), `${x},${y}`)
+    }
+  }
+  assert.equal(answered.cell(1, 2).bg, DARK_SURFACE, "the resting row")
+})
+
+function overlapView(frame: Frame) {
+  Input.Root(frame, { id: "name", defaultValue: "Ada" }, (root) =>
+    Input.Field(root, { x: 0, y: 0, columns: 10, rows: 1 }),
+  )
+  text(frame, 0, 0, "XX", { bg: 1 })
+}
+
+test("the answer keeps what was drawn over a surface part", () => {
+  const view = overlapView
+  const area = { columns: 10, rows: 1 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let x = 0; x < area.columns; x++) {
+    assert.deepEqual(answered.cell(x, 0), known.cell(x, 0), `${x}`)
+  }
+  assert.equal(answered.cell(0, 0).text, "X")
+  assert.equal(answered.cell(0, 0).bg, 1, "the layer drawn over the field")
+})
+
+function customButtonView(frame: Frame) {
+  Button.Root(frame, { id: "go", label: "Go" }, (root) =>
+    Button.Content(root, { x: 0, y: 0, columns: 10, rows: 1 }, (part) => {
+      text(part.frame, 0, 0, "custom", part.style, part.rect)
+    }),
+  )
+}
+
+test("a raised part's custom body survives the answer", () => {
+  const view = customButtonView
+  const area = { columns: 10, rows: 1 }
+  const answered = createTestApp({ ...area, colors: "truecolor", view })
+  answered.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  const known = createTestApp({ ...area, colors: "truecolor", background: DARK, view })
+  for (let x = 0; x < area.columns; x++) {
+    assert.deepEqual(answered.cell(x, 0), known.cell(x, 0), `${x}`)
+  }
+  assert.equal(answered.screen()[0], "custom")
+})
+
+test("a later background report repaints surfaces that appeared since", () => {
+  let open = false
+  const app = createTestApp({
+    columns: 20,
+    rows: 8,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      if (open) {
+        Dialog.Root(frame, { id: "dialog", title: "T", defaultOpen: true }, (root) =>
+          Dialog.Content(root, { x: 0, y: 0, columns: 12, rows: 4 }),
+        )
+      } else {
+        text(frame, 0, 0, "plain")
+      }
+    },
+    keys: (key: Key) => {
+      if (key.name === "char" && key.text === "o") {
+        open = true
+        return true
+      }
+      return false
+    },
+  })
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.equal(app.cell(0, 0).bg, "default", "nothing on a surface yet")
+  app.press("o")
+  app.input("\x1b]11;rgb:fd/f6/e3\x07")
+  assert.equal(app.cell(1, 1).bg, LIGHT_SURFACE, "the dialog takes the new background")
+})
+
+test("an answer changes nothing on a view with nothing on a surface", () => {
+  let drawn = 0
+  const app = createTestApp({
+    ...size,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      drawn++
+      text(frame, 0, 0, "plain")
+    },
+  })
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.equal(drawn, before, "the view isn't drawn again")
+  assert.equal(app.cell(0, 0).bg, "default")
+})
+
+test("a surface that appears before the answer is painted when it comes", () => {
+  let open = false
+  let drawn = 0
+  const app = createTestApp({
+    columns: 20,
+    rows: 8,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      drawn++
+      if (open) {
+        Dialog.Root(frame, { id: "dialog", title: "T", defaultOpen: true }, (root) =>
+          Dialog.Content(root, { x: 0, y: 0, columns: 12, rows: 4 }),
+        )
+      } else {
+        text(frame, 0, 0, "plain")
+      }
+    },
+    keys: (key: Key) => {
+      if (key.name === "char" && key.text === "o") {
+        open = true
+        return true
+      }
+      return false
+    },
+  })
+  app.press("o")
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the answer draws the view once for the surface it missed")
+  assert.equal(app.cell(1, 1).bg, DARK_SURFACE)
+})
+
+test("a custom view that asks for the surface is drawn when the answer comes", () => {
+  let drawn = 0
+  const view = (frame: Frame) => {
+    drawn++
+    const surface = surfaceOf(frame.theme, frame.tint)
+    text(frame, 0, 0, surface === null ? "plain" : "custom", surface ?? 0)
+  }
+  const app = createTestApp({ columns: 8, rows: 1, colors: "truecolor", view })
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the answer draws the view")
+  assert.equal(app.screen()[0], "custom")
+  assert.equal(app.cell(0, 0).bg, DARK_SURFACE)
 })
 
 test("an app turns surfaces off, or keeps its own", () => {
@@ -264,9 +564,11 @@ function fakeTerminal(isTTY: boolean) {
       return output
     },
   }
+  const listeners: ((chunk: Uint8Array) => void)[] = []
   const input: TerminalInput = {
     isTTY: false,
-    on() {
+    on(_event, listener) {
+      listeners.push(listener)
       return input
     },
     off() {
@@ -279,7 +581,17 @@ function fakeTerminal(isTTY: boolean) {
       return input
     },
   }
-  return { input, output, text: () => written.join("") }
+  return {
+    input,
+    output,
+    text: () => written.join(""),
+    emit(chunk: string) {
+      const bytes = new TextEncoder().encode(chunk)
+      for (const listener of listeners) {
+        listener(bytes)
+      }
+    },
+  }
 }
 
 const QUESTION = "\x1b]11;?\x1b\\"
@@ -288,9 +600,66 @@ test("an app asks the terminal for its background once, after its first frame", 
   const stream = fakeTerminal(true)
   const app = runApp({ ...stream, colors: "truecolor", view: kit })
   app.stop()
-  const text = stream.text()
-  assert.equal(text.split(QUESTION).length, 2)
-  assert.ok(text.indexOf("Ada") < text.indexOf(QUESTION), "the frame doesn't wait for the answer")
+  const output = stream.text()
+  assert.equal(output.split(QUESTION).length, 2)
+  assert.ok(output.indexOf("Ada") < output.indexOf(QUESTION), "the frame doesn't wait")
+})
+
+test("a view with nothing on a surface asks for nothing", () => {
+  const stream = fakeTerminal(true)
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      text(frame, 0, 0, "plain")
+    },
+  })
+  app.stop()
+  assert.ok(!stream.text().includes(QUESTION))
+})
+
+test("a view that asks for the surface asks for the background", () => {
+  const stream = fakeTerminal(true)
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      const surface = surfaceOf(frame.theme, frame.tint)
+      text(frame, 0, 0, "x", surface ?? 0)
+    },
+  })
+  app.stop()
+  assert.ok(stream.text().includes(QUESTION))
+})
+
+test("a surface that appears later asks then", async () => {
+  const stream = fakeTerminal(true)
+  let open = false
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      if (open) {
+        Dialog.Root(frame, { id: "dialog", title: "T", defaultOpen: true }, (root) =>
+          Dialog.Content(root, { x: 0, y: 0, columns: 12, rows: 4 }),
+        )
+      } else {
+        text(frame, 0, 0, "plain")
+      }
+    },
+    keys: (key) => {
+      if (key.name === "char" && key.text === "o") {
+        open = true
+        return true
+      }
+      return false
+    },
+  })
+  assert.ok(!stream.text().includes(QUESTION), "nothing on a surface yet")
+  stream.emit("o")
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(stream.text().includes(QUESTION), "the dialog's frame asks")
+  app.stop()
 })
 
 test("an app doesn't ask when it couldn't use the answer", () => {

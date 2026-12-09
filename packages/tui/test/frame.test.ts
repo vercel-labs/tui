@@ -128,6 +128,21 @@ test("a rect too small for its sizes gives zero-size parts, never negative ones"
   assert.ok(empty.every((part) => part.rows >= 0))
 })
 
+test("parts keep their minimum when their sizes exceed the rect", () => {
+  const [first, second] = split(rect(10), "columns", [
+    { cells: 8, min: 5 },
+    { cells: 8, min: 5 },
+  ])
+  assert.deepEqual([first.columns, second.columns], [5, 5], "both minimums fit")
+  const [wide, narrow] = split(rect(10), "columns", [
+    { cells: 8, min: 6 },
+    { cells: 8, min: 6 },
+  ])
+  assert.deepEqual([wide.columns, narrow.columns], [6, 4], "minimums that do not fit stay inside")
+  assert.equal(wide.x + wide.columns, narrow.x)
+  assert.equal(narrow.x + narrow.columns, 10)
+})
+
 test("the numeric forms keep their old results", () => {
   const cases: [number, number[], number[], number?][] = [
     [9, [-8, -1, -1], [7, 0, 2]],

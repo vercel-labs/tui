@@ -75,6 +75,7 @@ const NONE: StyleInput = {}
 const NO_COLUMNS: readonly TableColumn[] = []
 const NO_ROWS: readonly TableRow[] = []
 const NO_ROW: TableRow = { value: "", cells: [] }
+const NO_STYLE: StyleInput = {}
 const NO_VALUES: readonly string[] = []
 
 /** The columns' widths in `columns` cells, `gap` cells apart. */
@@ -372,20 +373,22 @@ function createTable() {
           )
           .join(" ".repeat(part.spacing.columnGap))
       }
+      /** A row's style: chosen, disabled, the one the highlight is on, or resting. */
+      function rowStyle(part: TablePart, value: string) {
+        const theme = part.theme
+        const selected = part.api.isSelected(value) ? theme.selected : NONE
+        if (part.props.disabled === true) {
+          return mergeStyles(selected, theme.disabled)
+        }
+        if (part.api.current() !== value) {
+          return selected
+        }
+        return part.focusWithin
+          ? mergeStyles(selected, theme.highlight)
+          : resting(part.frame, theme, selected, part.props.style)
+      }
       const Item = slot("item", {
-        style: (item) => {
-          const theme = item.theme
-          const selected = item.api.isSelected(item.value) ? theme.selected : NONE
-          if (item.props.disabled === true) {
-            return mergeStyles(selected, theme.disabled)
-          }
-          if (item.api.current() !== item.value) {
-            return selected
-          }
-          return item.focusWithin
-            ? mergeStyles(selected, theme.highlight)
-            : resting(theme, item.frame.tint, selected, item.props.style)
-        },
+        style: (item) => rowStyle(item, item.value),
         press: (item, key) => {
           if (item.props.disabled !== true) {
             item.api.pick(item.value, key)
@@ -406,6 +409,25 @@ function createTable() {
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
+        mouse: (key, content) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            content.props.disabled === true ||
+            content.drew.indexOf("item") >= 0 ||
+            mouse.y <= content.rect.y
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const row = content.api.rows()[content.state.offset + mouse.y - content.rect.y - 1]
+          if (!row) {
+            return false
+          }
+          content.api.pick(row.value, key)
+          return true
+        },
         wheel: (key, content) => {
           if (content.props.wheelAsArrows) {
             const arrow = wheelKey(key)
@@ -476,13 +498,17 @@ function createTable() {
             if (!item) {
               continue
             }
-            content.state.drawing = item
-            Item(content, { x, y: y + 1 + row, columns: room, rows: 1 }, null, {
-              value: item.value,
-              label: item.cells[0] ?? "",
-            })
+            // The default body draws a row as one line, without an Item part of its own: a row
+            // is text and the highlight, and Content's click fallback by position picks it. A
+            // custom body that wants parts of its own calls Item.
+            // Resolve the style once, to the id `text` draws with, as the Item part did.
+            const style = content.frame.styles.style(
+              instanceStyle(rowStyle(content, item.value), content.props.style ?? NO_STYLE),
+            )
+            const drawn = lineOf(content, item.cells, room)
+            const padding = " ".repeat(Math.max(0, room - widthOf(drawn)))
+            text(content.frame, x, y + 1 + row, drawn + padding, style, content.rect)
           }
-          content.state.drawing = NO_ROW
         },
       })
       return { Root, Content, Item }

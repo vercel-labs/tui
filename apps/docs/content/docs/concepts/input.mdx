@@ -133,7 +133,7 @@ console.log(app.focused())
 
 Tab visits parts in `tabIndex` order, lowest first, then the parts of components without one in draw order. A negative `tabIndex` keeps a part out of Tab order, though `app.focus` still reaches it. `focusable: false` goes further: the part never takes the focus, by Tab, `autoFocus` or `app.focus`, and it takes no keys, while the wheel under it still scrolls it. `disabled` also stops clicks and the wheel, so a disabled part does nothing. A part of your own can accept Tab by setting `acceptsTab` in its slot options, so a text area can insert a tab instead of moving the focus.
 
-An open `Dialog` takes the focus and keeps the keys inside it until it closes. Opening it saves the part that had the focus; closing it gives the focus back, or moves it to the first eligible part when the saved one is gone. With dialogs inside one another, each saves and restores in order. Focus callbacks run only when the focus actually moves, not on every frame.
+An open `Dialog` takes the focus and keeps the keys inside it until it closes. Opening it saves the part that had the focus; closing it gives the focus back, or moves it to the first eligible part when the saved one is gone. With dialogs inside one another, each saves and restores in order. Focus callbacks run only when the focus actually moves, not on every frame. The dialog's `keys(key)` prop sees each key while it is open, before its parts and before Tab, and returns true when it handled the key; Escape closes the dialog unless `keys` took it.
 
 ## Mouse
 

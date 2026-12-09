@@ -223,6 +223,25 @@ function createCheckboxGroup() {
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
+        mouse: (key, content) => {
+          const mouse = key.mouse
+          if (
+            mouse?.action !== "press" ||
+            mouse.button !== "left" ||
+            content.props.disabled === true ||
+            content.drew.indexOf("item") >= 0
+          ) {
+            return false
+          }
+          // A body that draws no Items keeps the old click on a row by its position.
+          const item = content.api.items()[content.state.offset + mouse.y - content.rect.y]
+          if (!item) {
+            return false
+          }
+          content.state.highlighted.set(item.value, "item-press", key)
+          content.api.toggle(item.value, key)
+          return true
+        },
         draw: (content) => {
           const items = content.api.items()
           const at = content.api.current()

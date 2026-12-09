@@ -1,0 +1,55 @@
+---
+title: List Navigation
+description: Move a highlight through a vertical, horizontal, or both-way list, skipping disabled items.
+type: reference
+---
+
+`createListNavigation` says where a key moves a list's highlight. It reads a key and an index, and returns the next index without drawing anything, so a list, a tab strip, or a toolbar can share the same key handling. Up and Down move a vertical list, Left and Right move a horizontal one, and `"both"` takes all four. Home and End go to the first and last enabled item, the page keys move by `page`, and Ctrl+P and Ctrl+N move a vertical list. Disabled items are skipped in the direction the key moves, and an all-disabled list reports no move.
+
+```ts
+import { createListNavigation, runApp, text } from "tui"
+
+const values = ["Chat", "Files", "Logs"]
+const disabled = new Set(["Files"])
+const navigation = createListNavigation({ orientation: "horizontal", loop: true })
+let current = "Chat"
+
+runApp({
+  view: (frame) => {
+    for (let index = 0; index < values.length; index++) {
+      const value = values[index]
+      const label = value === current ? `[${value}]` : ` ${value} `
+      text(frame, index * 8, 0, label, disabled.has(value) ? frame.theme.disabled : undefined)
+    }
+  },
+  keys: (key) => {
+    const next = navigation.move(values, current, key, (value) => disabled.has(value))
+    if (next === null) {
+      return false
+    }
+    current = next
+    return true
+  },
+})
+```
+
+## Options
+
+| Option        | What it does                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `loop`        | Whether moving past an end goes to the other one. False unless set. A function is read per key.    |
+| `page`        | How many items PageUp and PageDown move by. 10 unless set. A function is read per key.             |
+| `orientation` | `"vertical"` (Up and Down), `"horizontal"` (Left and Right), or `"both"`. `"vertical"` unless set. |
+
+## What it returns
+
+| Method                                    | What it does                                                                                  |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `moveIndex(count, at, key, isDisabled?)`  | The index a key moves to from `at` among `count` items, or null when the key doesn't move it. |
+| `move(values, current, key, isDisabled?)` | The value a key moves to from `current`, or null. The `isDisabled` argument is optional.      |
+
+`isDisabled` takes an index in `moveIndex` and a value in `move`. Every navigation key is handled when `isDisabled` is passed: an item that is disabled is passed over in the direction of travel, bounded to one pass so a list with every item disabled ends in null. Home and End take the first and last enabled items. A vertical list also reads Ctrl+P and Ctrl+N, and Home and End work in every orientation.
+
+## Built-in components
+
+`Listbox`, `Table`, `Tree`, `Select`, `CheckboxGroup`, and `RadioGroup` wire `move` into their keys handlers. Calling `move` with three arguments keeps the behavior a list had before `orientation` and `isDisabled` were added.

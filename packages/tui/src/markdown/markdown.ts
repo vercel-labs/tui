@@ -2,7 +2,14 @@ import { type Frame, text } from "../app/frame.ts"
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput, Styles } from "../cells/style.ts"
 import { defaultTheme, mergeStyles, type Theme } from "../app/theme.ts"
-import { clusterAt, clusterEnd, clusterWidth, isBreakingSpace, widthOf } from "../text/text.ts"
+import {
+  breaksBetween,
+  clusterAt,
+  clusterEnd,
+  clusterWidth,
+  isBreakingSpace,
+  widthOf,
+} from "../text/text.ts"
 
 /**
  * A run of text in one style, from `styles.style`.
@@ -277,7 +284,10 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
     return url ? styles.style(mergeStyles(style, { link: url })) : id
   }
 
-  /** Lays pieces out in rows `columns` wide, breaking at spaces, or in a word wider than a row. */
+  /**
+   * Lays pieces out in rows `columns` wide, breaking at spaces, beside Chinese and Japanese
+   * characters, or in a word wider than a row.
+   */
   function flow(pieces: readonly Piece[], columns: number) {
     const room = Math.max(1, columns)
     const lines: Line[] = []
@@ -301,6 +311,30 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
       line = []
       used = 0
     }
+    const place = (value: string, flags: number, url: string | undefined) => {
+      const width = widthOf(value)
+      if (used + width > room && used > 0) {
+        next()
+      }
+      if (width <= room) {
+        add(value, flags, url)
+        used += width
+        return
+      }
+      // Wider than a row: broken between its characters.
+      let at = 0
+      while (at < value.length) {
+        const packed = clusterAt(value, at)
+        const end = clusterEnd(packed)
+        const cluster = clusterWidth(packed)
+        if (used + cluster > room && used > 0) {
+          next()
+        }
+        add(value.slice(at, end), flags, url)
+        used += cluster
+        at = end
+      }
+    }
     for (const piece of pieces) {
       // Only a space, tab or line break breaks a line: a no-break space stays in its word.
       for (const word of piece.text.split(/([ \t\n]+)/)) {
@@ -315,27 +349,23 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
           }
           continue
         }
-        const width = widthOf(word)
-        if (used + width > room && used > 0) {
-          next()
-        }
-        if (width <= room) {
-          add(word, piece.flags, piece.url)
-          used += width
-          continue
-        }
-        // Wider than a row: broken between its characters.
+        // A Chinese or Japanese word may break beside its characters; any other stays whole.
+        let start = 0
         let at = 0
+        let previous = ""
         while (at < word.length) {
           const packed = clusterAt(word, at)
           const end = clusterEnd(packed)
-          const cluster = clusterWidth(packed)
-          if (used + cluster > room && used > 0) {
-            next()
+          const cluster = word.slice(at, end)
+          if (start < at && breaksBetween(previous, cluster)) {
+            place(word.slice(start, at), piece.flags, piece.url)
+            start = at
           }
-          add(word.slice(at, end), piece.flags, piece.url)
-          used += cluster
+          previous = cluster
           at = end
+        }
+        if (start < at) {
+          place(word.slice(start, at), piece.flags, piece.url)
         }
       }
     }
@@ -347,11 +377,23 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
 
   /** Puts `first` before the first row and `rest` before the others. */
   function prefixed(lines: Line[], first: Span, rest: Span) {
-    return lines.map((line, index) => [index === 0 ? first : rest, ...line])
+    const out: Line[] = []
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index]
+      const row: Line = [index === 0 ? first : rest]
+      for (let span = 0; span < line.length; span++) {
+        row.push(line[span])
+      }
+      out.push(row)
+    }
+    return out
   }
 
   function table(rows: string[][], columns: number) {
-    const count = Math.max(...rows.map((row) => row.length))
+    let count = 0
+    for (const row of rows) {
+      count = Math.max(count, row.length)
+    }
     const pieces = rows.map((row, at) =>
       Array.from({ length: count }, (_, column) => {
         const out: Piece[] = []
@@ -359,13 +401,26 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
         return out
       }),
     )
-    const widths = Array.from({ length: count }, (_, column) =>
-      Math.max(1, ...pieces.map((row) => widthOf(row[column].map((piece) => piece.text).join("")))),
-    )
+    const widths: number[] = []
+    for (let column = 0; column < count; column++) {
+      let widest = 1
+      for (const row of pieces) {
+        const width = widthOf(row[column].map((piece) => piece.text).join(""))
+        if (width > widest) {
+          widest = width
+        }
+      }
+      widths.push(widest)
+    }
     const room = columns - 3 * (count - 1)
     // Too wide: the widest column gives up a cell at a time, and its cells wrap.
     while (widths.reduce((sum, width) => sum + width, 0) > room) {
-      const widest = widths.indexOf(Math.max(...widths))
+      let widest = 0
+      for (let index = 1; index < widths.length; index++) {
+        if (widths[index] > widths[widest]) {
+          widest = index
+        }
+      }
       if (widths[widest] <= 3) {
         break
       }
@@ -375,7 +430,12 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
     const lines: Line[] = []
     pieces.forEach((row, at) => {
       const wrapped = row.map((cell, column) => flow(cell, widths[column]))
-      const height = Math.max(...wrapped.map((cell) => cell.length))
+      let height = 0
+      for (const cell of wrapped) {
+        if (cell.length > height) {
+          height = cell.length
+        }
+      }
       for (let y = 0; y < height; y++) {
         const line: Line = []
         wrapped.forEach((cell, column) => {
