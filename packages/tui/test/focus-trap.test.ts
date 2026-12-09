@@ -41,6 +41,15 @@ test("a focus trap reads its targets and rules each time", () => {
   })
 })
 
+test("a config object reads its options again on every access", () => {
+  let initial = "first"
+  const trap = createFocusTrap({ initialFocus: () => initial })
+  const config = trap.config()
+  assert.equal(config.initialFocus, "first")
+  initial = "second"
+  assert.equal(config.initialFocus, "second")
+})
+
 test("a trap moves focus to its target on open and back on close", () => {
   let open = true
   const trap = createFocusTrap({

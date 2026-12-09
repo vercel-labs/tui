@@ -77,7 +77,7 @@ runApp({
 | `initialFocus()` | The opening target, or `""` for the default.                                               |
 | `finalFocus()`   | The closing target, or `""` for the default.                                               |
 
-The loop reads the settings when the layer opens and closes, so a function can answer from the component's state. `createFocusTrap` only answers; `createDismiss` and the layer loop do the containment and the restore.
+The config object reads every option when its value is used, so passing it once to a slot still follows the component's state each time the layer opens and closes. `createFocusTrap` only answers; `createDismiss` and the layer loop do the containment and the restore.
 
 ## Built-in components
 

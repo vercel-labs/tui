@@ -29,10 +29,18 @@ interface FocusTrapConfig {
 function createFocusTrap(options: FocusTrapOptions = {}) {
   function config(): FocusTrapConfig {
     return {
-      modal: options.modal?.() !== false,
-      initialFocus: options.initialFocus?.() ?? "",
-      finalFocus: options.finalFocus?.() ?? "",
-      restoreFocus: options.restoreFocus?.() !== false,
+      get modal() {
+        return options.modal?.() !== false
+      },
+      get initialFocus() {
+        return options.initialFocus?.() ?? ""
+      },
+      get finalFocus() {
+        return options.finalFocus?.() ?? ""
+      },
+      get restoreFocus() {
+        return options.restoreFocus?.() !== false
+      },
     }
   }
   return {
