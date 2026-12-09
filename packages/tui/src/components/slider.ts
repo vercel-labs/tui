@@ -1,5 +1,6 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
+import { cellOfValue, snapToStep, valueAtCellValue } from "../behaviors/range.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -48,18 +49,6 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
 }
 
-/** `value` moved to the nearest step in the range. The ends stay reachable at any step. */
-function snap(value: number, min: number, max: number, step: number) {
-  if (value <= min) {
-    return min
-  }
-  if (value >= max) {
-    return max
-  }
-  const rounded = Math.round((value - min) / step) * step + min
-  return clamp(Math.round(rounded * 1e6) / 1e6, min, max)
-}
-
 function createSlider() {
   return definePrimitive({
     name: "slider",
@@ -78,7 +67,7 @@ function createSlider() {
           return false
         }
         const { min, max, step } = bounds(context.props())
-        return state.value.set(snap(value, min, max, step), reason, key)
+        return state.value.set(snapToStep(value, min, max, step), reason, key)
       }
       function navigate(key: Key) {
         if (context.props().disabled === true || key.ctrl || key.alt) {
@@ -103,7 +92,7 @@ function createSlider() {
         } else {
           return false
         }
-        const value = snap(next, min, max, step)
+        const value = snapToStep(next, min, max, step)
         if (value !== current) {
           setValue(value, "list-navigation", key)
         }
@@ -168,13 +157,16 @@ function createSlider() {
         mouse: (key, track) => {
           const mouse = key.mouse
           const drags = mouse?.action === "press" || mouse?.action === "drag"
-          const { x, columns } = track.rect
+          const { columns } = track.rect
           if (!drags || mouse.button !== "left" || track.props.disabled === true || columns <= 0) {
             return false
           }
           const { min, max, step } = bounds(track.props)
-          const fraction = columns === 1 ? 0 : clamp((mouse.x - x) / (columns - 1), 0, 1)
-          track.api.setValue(snap(min + fraction * (max - min), min, max, step), key)
+          track.state.value.set(
+            valueAtCellValue(mouse.x, mouse.y, track.rect, min, max, step),
+            "item-press",
+            key,
+          )
           return true
         },
         draw: (track) => {
@@ -183,13 +175,14 @@ function createSlider() {
             track.props.style ? instanceStyle(role, track.props.style) : role
           const disabled = track.props.disabled === true
           const { min, max } = bounds(track.props)
-          const value = clamp(track.state.value.get(), min, max)
           const { x, y, columns: width } = track.rect
           if (width <= 0) {
             return
           }
-          const fraction = max > min ? (value - min) / (max - min) : 0
-          const knob = Math.min(width - 1, Math.max(0, Math.round(fraction * (width - 1))))
+          const knob = Math.min(
+            width - 1,
+            Math.max(0, cellOfValue(track.state.value.get(), min, max, width)),
+          )
           const filledStyle = styleOf(disabled ? theme.disabled : theme.primary)
           let at = x
           if (knob > 0) {
@@ -227,13 +220,16 @@ function createSlider() {
           ) {
             return false
           }
-          const { x, columns } = part.rect
+          const { columns } = part.rect
           if (columns <= 0) {
             return false
           }
           const { min, max, step } = bounds(part.props)
-          const fraction = columns === 1 ? 0 : clamp((mouse.x - x) / (columns - 1), 0, 1)
-          part.api.setValue(snap(min + fraction * (max - min), min, max, step), key)
+          part.state.value.set(
+            valueAtCellValue(mouse.x, mouse.y, part.rect, min, max, step),
+            "item-press",
+            key,
+          )
           return true
         },
         draw: (part) => drawSlider(part),
