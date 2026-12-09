@@ -38,6 +38,55 @@ test("tabs open with Left, Right, Home and End, and the view draws the open one"
   assert.equal(cells.styles[8], styles.style({ dim: true }))
 })
 
+test("Page Up and Page Down are left to the app", () => {
+  const keys: string[] = []
+  let value = ""
+  const app = createTestApp({
+    columns: 30,
+    rows: 1,
+    view: (frame) =>
+      Tabs.Root(frame, { id: "tabs", items, onValueChange: (next) => (value = next) }, (root) =>
+        Tabs.List(root, frame.rect),
+      ),
+    keys: (key) => {
+      keys.push(key.name)
+      return false
+    },
+  })
+  app.press("pagedown")
+  app.press("pageup")
+  assert.deepEqual(keys, ["pagedown", "pageup"])
+  assert.equal(value, "")
+})
+
+test("in-place item changes reach keyboard navigation after a redraw", () => {
+  const live = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ]
+  let value = ""
+  const app = createTestApp({
+    columns: 30,
+    rows: 1,
+    view: (frame) =>
+      Tabs.Root(
+        frame,
+        { id: "tabs", items: live, onValueChange: (next) => (value = next) },
+        (root) => Tabs.List(root, frame.rect),
+      ),
+  })
+  live[1] = { value: "beta", label: "Beta" }
+  app.frame.redraw()
+  app.settle()
+  app.press("end")
+  assert.equal(value, "beta")
+  live.push({ value: "gamma", label: "Gamma" })
+  app.frame.redraw()
+  app.settle()
+  app.press("end")
+  assert.equal(value, "gamma")
+})
+
 test("tabs wrap by default", () => {
   const opened: string[] = []
   const app = createTestApp({

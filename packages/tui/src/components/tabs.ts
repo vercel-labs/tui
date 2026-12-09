@@ -44,7 +44,13 @@ function createTabs() {
       let valueList: readonly string[] = []
       function values() {
         const all = context.props().items ?? NO_ITEMS
-        if (all !== valueSource) {
+        let same = all.length === valueList.length && all !== null
+        for (let index = 0; same && index < all.length; index++) {
+          if (all[index]?.value !== valueList[index]) {
+            same = false
+          }
+        }
+        if (all !== valueSource || !same) {
           valueSource = all
           valueList = all.map((item) => item.value)
         }
@@ -68,7 +74,13 @@ function createTabs() {
         return next !== value() && state.value.set(next, reason, key)
       }
       function move(key: Key) {
-        if (!items().length || key.ctrl || key.alt) {
+        if (
+          !items().length ||
+          key.ctrl ||
+          key.alt ||
+          key.name === "pageup" ||
+          key.name === "pagedown"
+        ) {
           return false
         }
         const next = navigation.move(values(), value(), key)
