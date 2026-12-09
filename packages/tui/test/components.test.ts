@@ -124,6 +124,57 @@ test("a listbox reads items changed in place on the next frame", () => {
   assert.deepEqual(app.screen(), [" Alpha", " Bravo"])
 })
 
+test("a listbox reads a middle value changed in place on the next arrow", () => {
+  const items = Array.from({ length: 2000 }, (_, index) => ({
+    value: `item-${index}`,
+    label: `Item ${index}`,
+  }))
+  let highlighted = ""
+  const app = createTestApp({
+    columns: 20,
+    rows: 3,
+    view: (frame) =>
+      Listbox.Root(
+        frame,
+        {
+          items,
+          defaultHighlighted: "item-1000",
+          onHighlight: (value) => (highlighted = value),
+        },
+        (root) => Listbox.Content(root, frame.rect),
+      ),
+  })
+  app.press("down")
+  assert.equal(highlighted, "item-1001")
+  items[1002] = { value: "changed", label: "Changed" }
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(highlighted, "changed")
+})
+
+test("a listbox reads loop from the current props", () => {
+  let loop = true
+  let highlighted = ""
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      Listbox.Root(
+        frame,
+        { items: fruits, loop, onHighlight: (value) => (highlighted = value) },
+        (root) => Listbox.Content(root, frame.rect),
+      ),
+  })
+  app.press("up")
+  assert.equal(highlighted, "cherry")
+  loop = false
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(highlighted, "cherry", "the last item stays when looping is off")
+})
+
 test("a change can be canceled", () => {
   let value = ""
   const app = createTestApp({

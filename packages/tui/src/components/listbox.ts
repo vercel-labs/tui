@@ -112,43 +112,32 @@ function createListbox() {
       reveal: false,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
+      const navigation = createListNavigation({
+        loop: () => context.props().loop ?? true,
+      })
       const automatic = () => context.props().activation === "automatic"
       const typeahead = createTypeahead()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
-      // The values, filled once a frame: a drawn row asks for the current one, and a key or a
-      // selection can ask too, without building the list again.
-      const cachedValues: string[] = []
-      let cachedGeneration = -1
-      let cachedItems: readonly ListboxItem[] | null = null
       function valuesNow() {
         const given = context.props().items
-        if (!given) {
-          return context.items()
-        }
-        if (cachedGeneration !== context.generation() || cachedItems !== given) {
-          cachedGeneration = context.generation()
-          cachedItems = given
-          cachedValues.length = 0
-          for (let index = 0; index < given.length; index++) {
-            cachedValues.push(given[index].value)
-          }
-        }
-        return cachedValues
+        return given ? given.map((item) => item.value) : context.items()
       }
       function values() {
-        const live = valuesNow()
-        return live === cachedValues ? live.slice() : live
+        return valuesNow()
       }
+      // The first value is asked for once per row while drawing; keep the frame's answer.
+      let firstGeneration = -1
+      let firstCached = ""
       function firstValue() {
-        const given = context.props().items
-        return given ? (given[0]?.value ?? "") : (context.items()[0] ?? "")
-      }
-      function labelOf(value: string) {
-        const item = items().find((candidate) => candidate.value === value)
-        return item ? item.label || item.value : context.labelOf(value)
+        const generation = context.generation()
+        if (generation !== firstGeneration) {
+          firstGeneration = generation
+          const given = context.props().items
+          firstCached = given ? (given[0]?.value ?? "") : (context.items()[0] ?? "")
+        }
+        return firstCached
       }
       function selectionMode() {
         return context.props().selectionMode ?? "single"
@@ -240,9 +229,15 @@ function createListbox() {
         if (context.props().disabled === true) {
           return false
         }
-        const all = valuesNow()
+        // Navigation and typeahead read the items themselves, so an edit anywhere
+        // in an array changed in place is seen on the next key, without a value list.
+        const given = context.props().items
+        const drawn = given ? NO_VALUES : context.items()
+        const count = given ? given.length : drawn.length
         const at = current()
-        const moved = navigation.move(all, at, key)
+        const from = given ? given.findIndex((item) => item.value === at) : drawn.indexOf(at)
+        const index = navigation.moveIndex(count, from, key)
+        const moved = index === null ? null : ((given ? given[index]?.value : drawn[index]) ?? null)
         if (moved !== null) {
           if (key.shift && selectionMode() === "multiple") {
             selection.extendTo(moved, key)
@@ -251,10 +246,24 @@ function createListbox() {
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(all, labelOf, at, key)
+          const found = typeahead.findIndex(
+            count,
+            (position) => {
+              if (given) {
+                const item = given[position]
+                return item ? item.label || item.value : ""
+              }
+              return context.labelOf(drawn[position] ?? "")
+            },
+            from,
+            key,
+          )
           if (found !== null) {
-            moveTo(found, key)
-            return true
+            const next = given ? given[found]?.value : drawn[found]
+            if (next !== undefined) {
+              moveTo(next, key)
+              return true
+            }
           }
         }
         const space =
