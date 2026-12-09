@@ -40,9 +40,13 @@ function fakeFrame() {
   let handler: ((key: Key) => boolean) | null = null
   let onCancel: (() => void) | undefined
   const frame = {
+    rect: { x: 0, y: 0, columns: 40, rows: 20 },
     capturePointer(next: (key: Key) => boolean, options?: { onCancel?: () => void }) {
       handler = next
       onCancel = options?.onCancel
+    },
+    releasePointer() {
+      handler = null
     },
   } as unknown as Frame
   return {
@@ -146,6 +150,55 @@ test("a drag resizes, commits on release, and clamps to the min and max", () => 
     { rect: { x: 2, y: 2, columns: 20, rows: 5 }, reason: "pointer-release" },
   ])
   assert.equal(run.resize.isResizing(), false)
+})
+
+test("Home and End reach the limits on west and north edges", () => {
+  const west = harness("w", { x: 20, y: 2, columns: 10, rows: 5 })
+  west.resize.keys(key("home"))
+  assert.equal(west.rect.columns, 2)
+  west.resize.keys(key("end"))
+  assert.equal(west.rect.columns, 20)
+  const north = harness("n", { x: 2, y: 10, columns: 10, rows: 5 })
+  north.resize.keys(key("home"))
+  assert.equal(north.rect.rows, 2)
+  north.resize.keys(key("end"))
+  assert.equal(north.rect.rows, 10)
+})
+
+test("an omitted bounds uses the frame rectangle", () => {
+  const run = createResize({
+    rect: () => ({ x: 5, y: 5, columns: 10, rows: 5 }),
+    edge: "e",
+    onChange: () => {},
+  })
+  const frame = fakeFrame()
+  run.mouse(mouseKey("press", 15, 6), frame.frame)
+  frame.move(mouseKey("drag", 100, 6))
+  assert.equal(run.draft().columns, 35)
+})
+
+test("a change that onChange cancels is not kept as the draft", () => {
+  let current = { x: 2, y: 2, columns: 10, rows: 5 }
+  const commits: Rect[] = []
+  const resize = createResize({
+    rect: () => current,
+    edge: "e",
+    bounds: () => ({ x: 0, y: 0, columns: 40, rows: 20 }),
+    onChange: (next, details) => {
+      if (next.columns > 12) {
+        details.cancel()
+        return
+      }
+      current = next
+    },
+    onCommit: (next) => commits.push(next),
+  })
+  const frame = fakeFrame()
+  resize.mouse(mouseKey("press", 12, 3), frame.frame)
+  frame.move(mouseKey("drag", 18, 3))
+  assert.deepEqual(resize.draft(), { x: 2, y: 2, columns: 10, rows: 5 })
+  frame.move(mouseKey("release", 18, 3))
+  assert.equal(commits.length, 0)
 })
 
 test("a canceled drag restores the rect without a commit", () => {

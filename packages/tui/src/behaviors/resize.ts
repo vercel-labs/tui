@@ -1,8 +1,26 @@
 import type { Frame } from "../app/frame.ts"
 import type { Rect } from "../cells/cells.ts"
-import type { ChangeDetails, CommitDetails } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { createDrag } from "./drag.ts"
+
+/** How a resize change was caused. @experimental */
+type ResizeSource = "keyboard" | "mouse" | "paste" | "programmatic" | "agent"
+
+/** A cancelable resize change. @experimental */
+interface ResizeDetails {
+  reason: string
+  source: ResizeSource
+  key: Key | null
+  cancel: () => void
+  readonly canceled: boolean
+}
+
+/** A settled resize change. @experimental */
+interface ResizeCommitDetails {
+  reason: string
+  source: ResizeSource
+  key: Key | null
+}
 
 /** The edge or divider a resize moves. @experimental */
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw" | "divider-x" | "divider-y"
@@ -26,9 +44,9 @@ interface ResizeOptions {
   /** Whether Escape cancels a drag and restores the rect. False unless set. */
   cancelOnEscape?: boolean
   /** Runs on each change. */
-  onChange: (next: Rect, details: ChangeDetails) => void
+  onChange: (next: Rect, details: ResizeDetails) => void
   /** Runs when a drag or key step settles. */
-  onCommit?: (next: Rect, details: CommitDetails) => void
+  onCommit?: (next: Rect, details: ResizeCommitDetails) => void
 }
 
 function clamp(value: number, low: number, high: number) {
@@ -54,9 +72,10 @@ function createResize(options: ResizeOptions) {
   let start: Rect | null = null
   let draft: Rect | null = null
   let changed = false
+  let lastFrame: Frame | null = null
 
   function limits() {
-    const bounds = options.bounds?.()
+    const bounds = options.bounds?.() ?? lastFrame?.rect
     const min = options.min?.() ?? { columns: 1, rows: 1 }
     const max = options.max?.() ?? {
       columns: bounds?.columns ?? Number.MAX_SAFE_INTEGER,
@@ -117,14 +136,14 @@ function createResize(options: ResizeOptions) {
     return next
   }
 
-  function change(next: Rect, reason: string, key: Key | null, source: ChangeDetails["source"]) {
+  function change(next: Rect, reason: string, key: Key | null, source: ResizeSource) {
     if (draft && same(draft, next)) {
       return false
     }
+    const previous = draft
     draft = next
-    changed = true
     let canceled = false
-    const details: ChangeDetails = {
+    const details: ResizeDetails = {
       reason,
       source,
       key,
@@ -136,7 +155,12 @@ function createResize(options: ResizeOptions) {
       },
     }
     options.onChange(next, details)
-    return !canceled
+    if (canceled) {
+      draft = previous
+      return false
+    }
+    changed = true
+    return true
   }
 
   const drag = createDrag({
@@ -179,7 +203,10 @@ function createResize(options: ResizeOptions) {
     },
   })
 
-  function keys(key: Key) {
+  function keys(key: Key, frame?: Frame) {
+    if (frame) {
+      lastFrame = frame
+    }
     const { minColumns, minRows, maxColumns, maxRows } = limits()
     const current = options.rect()
     let dx = 0
@@ -197,6 +224,8 @@ function createResize(options: ResizeOptions) {
       dy = step
     } else if (key.name === "home" || key.name === "end") {
       const first = key.name === "home"
+      const west = options.edge === "w" || options.edge === "sw" || options.edge === "nw"
+      const north = options.edge === "n"
       if (
         options.edge === "e" ||
         options.edge === "w" ||
@@ -204,9 +233,11 @@ function createResize(options: ResizeOptions) {
         options.edge.endsWith("e") ||
         options.edge.endsWith("w")
       ) {
-        dx = first ? minColumns - current.columns : maxColumns - current.columns
+        const sign = west ? -1 : 1
+        dx = (first ? minColumns - current.columns : maxColumns - current.columns) * sign
       } else {
-        dy = first ? minRows - current.rows : maxRows - current.rows
+        const sign = north ? -1 : 1
+        dy = (first ? minRows - current.rows : maxRows - current.rows) * sign
       }
     } else {
       return false
@@ -244,7 +275,10 @@ function createResize(options: ResizeOptions) {
 
   return {
     /** Pass to a slot's mouse handler. */
-    mouse: (key: Key, frame: Frame) => drag.mouse(key, frame),
+    mouse: (key: Key, frame: Frame) => {
+      lastFrame = frame
+      return drag.mouse(key, frame)
+    },
     /** Arrows, Shift with them, Home and End. True when the edge takes the key. */
     keys,
     /** Whether a drag is active. */
@@ -254,4 +288,11 @@ function createResize(options: ResizeOptions) {
   }
 }
 
-export { createResize, type ResizeEdge, type ResizeOptions }
+export {
+  createResize,
+  type ResizeCommitDetails,
+  type ResizeDetails,
+  type ResizeEdge,
+  type ResizeOptions,
+  type ResizeSource,
+}
