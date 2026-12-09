@@ -140,6 +140,8 @@ Each `input` is one read from the terminal: a key that types or acts draws befor
 | `mouse`      | `boolean`                   | Whether the app wants mouse capture now; set it while drawing to switch.                   |
 | `focus`      | `(id: string) => boolean`   | Moves the focus to a component or part from inside a view.                                 |
 
+Inside a view, `capturePointer(handler, options?)` takes every drag, move and release report from a press until the release, wherever the pointer goes. `options.onCancel` runs when the terminal loses focus or Escape ends it; with `options.cancelOnEscape`, Escape ends the capture before a dialog or the app sees the key. An app that takes the mouse asks the terminal for focus reports, so losing the window's focus ends a capture.
+
 ## Theme
 
 A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, `match`, and the state roles `disabled`, `hover`, `active`, `warning`, `info`, `selection`, and `focusBorder`, and the optional `surface`, the fill behind fields, buttons and resting rows. `surface` is a style or `"auto"`, the tint of the terminal's background once the terminal reports it. `defaultTheme` uses the terminal's palette and an `"auto"` surface. `surfaceFor(background)` is that tint for a `#rrggbb` color, and `surfaceOf(theme, frame.tint)` is the surface a theme draws on, or `null`. A component's `theme` prop overrides roles for that instance. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s; `mergeThemes(theme, over)` does the same role by role.

@@ -112,7 +112,8 @@ interface TerminalOptions {
   onSignal?: (signal: SignalName) => void | Promise<void>
   /**
    * Asks for the mouse on the alternate screen: its buttons, moves and wheel, as `mouse` keys,
-   * instead of the wheel scrolling as the arrow keys do. With `{ motion: false }`, only clicks
+   * instead of the wheel scrolling as the arrow keys do. It also asks for focus reports, so a
+   * pointer capture ends when the window loses the focus. With `{ motion: false }`, only clicks
    * and the wheel are reported; the terminal still captures the mouse, so selecting text needs
    * its override key. False leaves alternate scroll on: a plain drag selects text, and the wheel
    * arrives as Up/Down (and Left/Right) arrow keys. Inline, it's never asked for.
@@ -160,10 +161,14 @@ const ALT_SCROLL_OFF = "\x1b[?1007l"
 // Inline, only bracketed paste and the keyboard protocol.
 const ENTER_INLINE = "\x1b[?2004h\x1b[>1u"
 const LEAVE_INLINE = "\x1b[0m\x1b[?25h\x1b[<u\x1b[?2004l"
+// Focus reports on their own, for an app that takes the mouse: a pointer capture ends when the
+// window loses the focus.
+const FOCUS_ON = "\x1b[?1004h"
+const FOCUS_OFF = "\x1b[?1004l"
 // With `keyEvents`, the protocol's levels 1, 2, 8 and 16 instead: every key as an escape
 // sequence, with its event and the text it types, and focus reports.
-const EVENTS_ON = "\x1b[<u\x1b[>27u\x1b[?1004h"
-const EVENTS_OFF = "\x1b[?1004l"
+const EVENTS_ON = "\x1b[<u\x1b[>27u" + FOCUS_ON
+const EVENTS_OFF = FOCUS_OFF
 // Every button, move and wheel turn, in the SGR form, which reaches any column.
 const MOUSE_ON = ALT_SCROLL_OFF + "\x1b[?1003h\x1b[?1006h"
 // Clicks and the wheel only, in the same form: pointer moves and drags stay with the terminal.
@@ -501,7 +506,7 @@ function bindTerminal(options: TerminalOptions) {
       write(
         // Ends a synchronized update a signal caught in the middle of.
         "\x1b[?2026l" +
-          (options.keyEvents ? EVENTS_OFF : "") +
+          (options.keyEvents ? EVENTS_OFF : mouse === "off" ? "" : FOCUS_OFF) +
           (mouse === "off" ? "" : MOUSE_OFF) +
           (inline ? LEAVE_INLINE : LEAVE),
       )
@@ -554,6 +559,9 @@ function bindTerminal(options: TerminalOptions) {
     if (!bound || plain) {
       return
     }
+    if (!options.keyEvents && (previous === "off") !== (next === "off")) {
+      write(next === "off" ? FOCUS_OFF : FOCUS_ON)
+    }
     if (previous !== "off") {
       write(MOUSE_OFF)
     }
@@ -575,7 +583,7 @@ function bindTerminal(options: TerminalOptions) {
     if (!plain) {
       write(
         (inline ? ENTER_INLINE : ENTER) +
-          (options.keyEvents ? EVENTS_ON : "") +
+          (options.keyEvents ? EVENTS_ON : mouse === "off" ? "" : FOCUS_ON) +
           (mouse === "motion"
             ? MOUSE_ON
             : mouse === "clicks"

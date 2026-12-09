@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mock, test } from "node:test"
 import {
   bindTerminal,
+  definePrimitive,
   runApp,
   text,
   type TerminalInput,
@@ -256,6 +257,87 @@ test("the mouse off keeps alternate scroll on, and gives it back", () => {
   const restored = stream.text().slice(mark)
   assert.match(restored, /\x1b\[\?1007l/, "alternate scroll is given back")
   assert.doesNotMatch(restored, /\x1b\[\?100[0-3]h/)
+})
+
+test("a mouse app asks for focus reports, so a blur ends a capture", () => {
+  const stream = fakeTerminal()
+  let canceled = 0
+  const Capture = definePrimitive({
+    name: "capture",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        mouse: (key, part) => {
+          if (key.mouse?.action !== "press") {
+            return false
+          }
+          part.frame.capturePointer(() => true, { onCancel: () => canceled++ })
+          return true
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = runApp({
+    output: stream.output,
+    input: stream.input,
+    mouse: true,
+    view: (frame) =>
+      Capture.Root(frame, {}, (root) => Capture.Content(root, { x: 0, y: 0, columns: 4, rows: 1 })),
+  })
+  assert.match(stream.text(), /\x1b\[\?1004h/, "focus reports are asked for")
+  stream.send("\x1b[<0;1;1M")
+  stream.send("\x1b[O")
+  assert.equal(canceled, 1, "the blur ends the capture")
+  const mark = stream.text().length
+  app.stop()
+  assert.match(stream.text().slice(mark), /\x1b\[\?1004l/, "focus reports are given back")
+})
+
+test("focus reports follow the mouse and key events", () => {
+  const idle = fakeTerminal()
+  const none = bindTerminal({ input: idle.input, output: idle.output, onKey: () => {} })
+  assert.doesNotMatch(idle.text(), /\x1b\[\?1004[hl]/, "focus reports are off by default")
+  none.restore()
+  assert.doesNotMatch(idle.text(), /\x1b\[\?1004[hl]/)
+
+  const mouse = fakeTerminal()
+  const captured = bindTerminal({
+    input: mouse.input,
+    output: mouse.output,
+    mouse: true,
+    onKey: () => {},
+  })
+  assert.match(mouse.text(), /\x1b\[\?1004h/, "a mouse app asks for them")
+  const mark = mouse.text().length
+  captured.restore()
+  assert.match(mouse.text().slice(mark), /\x1b\[\?1004l/, "and gives them back")
+
+  const keys = fakeTerminal()
+  const events = bindTerminal({
+    input: keys.input,
+    output: keys.output,
+    keyEvents: true,
+    onKey: () => {},
+  })
+  assert.match(keys.text(), /\x1b\[\?1004h/, "key events ask for them")
+  const keyMark = keys.text().length
+  events.restore()
+  assert.match(keys.text().slice(keyMark), /\x1b\[\?1004l/)
+})
+
+test("focus reports follow a mouse capture changed while the app runs", () => {
+  const stream = fakeTerminal()
+  const terminal = bindTerminal({ input: stream.input, output: stream.output, onKey: () => {} })
+  assert.doesNotMatch(stream.text(), /\x1b\[\?1004h/)
+  let mark = stream.text().length
+  terminal.setMouse(true)
+  assert.match(stream.text().slice(mark), /\x1b\[\?1004h/, "turning the mouse on asks for them")
+  mark = stream.text().length
+  terminal.setMouse(false)
+  assert.match(stream.text().slice(mark), /\x1b\[\?1004l/, "turning it off gives them back")
+  terminal.restore()
 })
 
 test("either capture mode turns alternate scroll off, and gives it back", () => {
