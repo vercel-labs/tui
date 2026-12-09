@@ -199,6 +199,8 @@ interface Frame {
    * open dialog or the app sees the key. `onCancel` runs for either.
    */
   capturePointer: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
+  /** Stops a pointer capture without running its `onCancel`, as a drag that refuses itself does. */
+  releasePointer: () => void
   /** @internal Whether this frame asked for another. */
   animating: boolean
   /** The cell the mouse was last at, in an app with `mouse`; -1 for both until it moves. */
@@ -299,6 +301,7 @@ function createFrame(
     copy: () => {},
     animate: () => {},
     capturePointer: () => {},
+    releasePointer: () => {},
     animating: false,
     pointer: { x: -1, y: -1 },
     graphics: false,
