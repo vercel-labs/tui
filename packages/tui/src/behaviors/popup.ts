@@ -76,20 +76,14 @@ function createPopup(options: PopupOptions) {
    * Pass `(part) => part.api.popup.trap()` so a changing `modal()` reaches the layer.
    */
   function trapOptions(): LayerOptions {
+    const keysFirst = options.keysFirst
     return {
-      get modal() {
-        return options.modal?.() !== false
-      },
-      get initialFocus() {
-        return options.initialFocus?.() ?? ""
-      },
-      get finalFocus() {
-        return options.finalFocus?.() ?? ""
-      },
-      get restoreFocus() {
-        return options.restoreFocus?.() !== false
-      },
-      escape: (key) => (options.keysFirst?.(key) === true ? true : dismiss.escape(key)),
+      modal: options.modal?.() !== false,
+      initialFocus: options.initialFocus?.() ?? "",
+      finalFocus: options.finalFocus?.() ?? "",
+      restoreFocus: options.restoreFocus?.() !== false,
+      keysFirst: keysFirst ? (key) => keysFirst(key) === true : undefined,
+      escape: (key) => dismiss.escape(key),
       outsidePress: (key) => dismiss.outside(key),
     }
   }

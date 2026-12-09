@@ -290,6 +290,8 @@ interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
   escape?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** Handles a press outside it. */
   outsidePress?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /** Its own keys, before the focused part and before Escape. True when it took the key. */
+  keysFirst?: (key: Key, part: Part<State, Api, Props>) => boolean
 }
 
 /** @experimental */
@@ -668,7 +670,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         })
       }
       if (overlay) {
-        const first = options.keysFirst
+        const first = options.keysFirst ?? settings?.keysFirst
         const escape = settings?.escape
         const outsidePress = settings?.outsidePress
         frame.layers.push({

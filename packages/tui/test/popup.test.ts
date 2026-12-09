@@ -128,8 +128,10 @@ test("a non-modal popup leaves the background keys and clicks working", () => {
         present: () => open,
         trap: popup.trap(),
         draw: (part) => {
-          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
-            Button.Content(root, part.rect),
+          Button.Root(
+            part.frame,
+            { id: "inside", label: "Inside", onPress: () => presses++ },
+            (root) => Button.Content(root, part.rect),
           )
         },
       })
@@ -160,9 +162,10 @@ test("a non-modal popup leaves the background keys and clicks working", () => {
   assert.equal(presses, 3, "the next press reaches the background")
 })
 
-test("keysFirst sees Escape before the popup dismisses it", () => {
+test("keysFirst sees every key before the popup's parts and Escape", () => {
   let open = true
   let consumes = true
+  let presses = 0
   const popup = createPopup({
     open: {
       get: () => open,
@@ -171,7 +174,7 @@ test("keysFirst sees Escape before the popup dismisses it", () => {
         return true
       },
     },
-    keysFirst: (pressed) => consumes && pressed.name === "escape",
+    keysFirst: (pressed) => consumes && (pressed.name === "escape" || pressed.name === "enter"),
   })
   const Custom = definePrimitive({
     name: "custom-popup",
@@ -182,8 +185,10 @@ test("keysFirst sees Escape before the popup dismisses it", () => {
         present: () => open,
         trap: popup.trap(),
         draw: (part) => {
-          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
-            Button.Content(root, part.rect),
+          Button.Root(
+            part.frame,
+            { id: "inside", label: "Inside", onPress: () => presses++ },
+            (root) => Button.Content(root, part.rect),
           )
         },
       })
@@ -196,9 +201,13 @@ test("keysFirst sees Escape before the popup dismisses it", () => {
     view: (frame) =>
       Custom.Root(frame, { id: "popup" }, (root) => Custom.Content(root, frame.rect)),
   })
+  app.press("enter")
+  assert.equal(presses, 0, "keysFirst consumed Enter before the button")
   app.press("escape")
   assert.equal(open, true, "the popup's own key handled Escape")
   consumes = false
+  app.press("enter")
+  assert.equal(presses, 1, "the button takes Enter once keysFirst leaves it")
   app.press("escape")
   assert.equal(open, false)
 })
