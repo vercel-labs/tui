@@ -180,6 +180,12 @@ export {
 } from "./behaviors/text-editing.ts"
 export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
 export {
+  createFocusTrap,
+  type FocusTrapConfig,
+  type FocusTrapLayerOptions,
+  type FocusTrapOptions,
+} from "./behaviors/focus-trap.ts"
+export {
   positionRect,
   type PositionOptions,
   type PositionedRect,
@@ -199,6 +205,11 @@ export {
   type RangeOptions,
   type RangeOrientation,
 } from "./behaviors/range.ts"
+export {
+  createGridNavigation,
+  type GridCell,
+  type GridNavigationOptions,
+} from "./behaviors/grid-navigation.ts"
 export { createInputHistory, type InputHistoryOptions } from "./behaviors/input-history.ts"
 export { createPress, type PressOptions } from "./behaviors/press.ts"
 export { createDrag, type DragOptions, type DragSample } from "./behaviors/drag.ts"
