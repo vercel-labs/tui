@@ -89,6 +89,31 @@ test("flip false keeps the preferred side", () => {
   assert.equal(placed.rect.y, 10)
 })
 
+test("an anchor inside the padding does not let a large popup cross the far padding", () => {
+  const placed = positionRect(
+    { x: 5, y: 0, columns: 4, rows: 1 },
+    { columns: 10, rows: 6 },
+    { x: 0, y: 0, columns: 20, rows: 10 },
+    { padding: 2 },
+  )
+  assert.equal(placed.rect.y, 2)
+  assert.equal(placed.rect.rows, 6)
+  assert.equal(placed.rect.y + placed.rect.rows, 8)
+})
+
+test("shrink and shift off keep the requested side and gap when the popup is oversized", () => {
+  const placed = positionRect(
+    { x: 5, y: 5, columns: 4, rows: 1 },
+    { columns: 10, rows: 10 },
+    { x: 0, y: 0, columns: 20, rows: 20 },
+    { side: "top", sideOffset: 1, flip: false, shrink: false, shift: false },
+  )
+  assert.equal(placed.side, "top")
+  assert.equal(placed.rect.y, -6)
+  assert.equal(placed.rect.rows, 10)
+  assert.equal(placed.rect.y + placed.rect.rows, 4, "one row of gap above the anchor")
+})
+
 test("a point anchor has no size of its own", () => {
   const placed = positionRect({ x: 5, y: 2 }, { columns: 4, rows: 1 }, bounds)
   assert.deepEqual(placed.rect, { x: 5, y: 2, columns: 4, rows: 1 })

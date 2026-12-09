@@ -152,16 +152,18 @@ function positionRect(
     const low = bounds.y + padding
     const high = Math.max(low, bounds.y + bounds.rows - padding)
     const start = side === "bottom" ? anchorRect.y + anchorRect.rows + gap : anchorRect.y - gap
-    const room = side === "bottom" ? high - start : start - low
+    const room = side === "bottom" ? high - Math.max(start, low) : Math.min(start, high) - low
     crossRoom = Math.max(0, room)
-    crossStart = side === "bottom" ? start : start - Math.min(crossSize, crossRoom)
+    const placed = options.shrink === false ? crossSize : Math.min(crossSize, crossRoom)
+    crossStart = side === "bottom" ? start : start - placed
   } else {
     const low = bounds.x + padding
     const high = Math.max(low, bounds.x + bounds.columns - padding)
     const start = side === "right" ? anchorRect.x + anchorRect.columns + gap : anchorRect.x - gap
-    const room = side === "right" ? high - start : start - low
+    const room = side === "right" ? high - Math.max(start, low) : Math.min(start, high) - low
     crossRoom = Math.max(0, room)
-    crossStart = side === "right" ? start : start - Math.min(crossSize, crossRoom)
+    const placed = options.shrink === false ? crossSize : Math.min(crossSize, crossRoom)
+    crossStart = side === "right" ? start : start - placed
   }
   const crossSizePlaced = options.shrink === false ? crossSize : Math.min(crossSize, crossRoom)
   const crossPlaced =
