@@ -211,9 +211,12 @@ export { createPress, type PressOptions } from "./behaviors/press.ts"
 
 // range
 export {
+  cellOfValue,
   createRange,
+  fractionOfValue,
   snapToStep,
   stepValue,
+  valueAtCellValue,
   type RangeOptions,
   type RangeOrientation,
 } from "./behaviors/range.ts"

@@ -64,8 +64,8 @@ runApp({
 | `keys(key, thumb?)`                   | Arrows, Shift, Alt, PageUp/PageDown, Home and End.                       |
 | `commit(reason, key, thumb?)`         | Fires `onCommit` if a change since the interaction began is still there. |
 
-`snapToStep(value, min, max, step)` and `stepValue(value, delta, min, max, step)` are the pure helpers; both keep the step's decimal precision and leave the ends reachable.
+The pure helpers need no range: `snapToStep(value, min, max, step)` and `stepValue(value, delta, min, max, step)` keep the step's decimal precision and leave the ends reachable; `fractionOfValue(value, min, max)`, `cellOfValue(value, min, max, length, vertical?)` and `valueAtCellValue(x, y, track, min, max, step, vertical?)` are the same cell math that `fractionOf`, `cellOf` and `valueAtCell` use. A component that owns its value can call them without creating a range.
 
 ## Built-in components
 
-`Slider` migrates onto `createRange` and `createDrag` in Wave 7. Until then it owns its snapping and key map.
+`Slider` uses the pure helpers (`snapToStep`, `valueAtCellValue`, `cellOfValue`) for its single value: it snaps keys and clicks through the range unit without holding a range instance.

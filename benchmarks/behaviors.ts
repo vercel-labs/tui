@@ -273,6 +273,7 @@ function cases(): Case[] {
   )
 
   const slider = sliderApp()
+  const sliderStep = sliderApp()
   slider.input(mouse(0, 1, 0, "M"))
   out.push(
     {
@@ -282,6 +283,13 @@ function cases(): Case[] {
       ops: 1000,
       alloc: true,
       allocOps: 100000,
+    },
+    {
+      label: "slider step",
+      app: sliderStep,
+      run: (index) => sliderStep.press(index % 2 ? "right" : "left"),
+      ops: 1000,
+      alloc: true,
     },
     { label: "slider frame", app: sliderApp(), ops: 500, alloc: true },
   )
