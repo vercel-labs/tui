@@ -1,12 +1,4 @@
 import type { PartFunction } from "../primitive/primitive.ts"
-import type { Key } from "../terminal/keys.ts"
-
-/** Whether a key presses a button or toggles a switch: Enter or Space, typed on its own. */
-function pressesKey(key: Key) {
-  const space = key.name === "char" && key.text === " " && !key.ctrl && !key.alt
-  const enter = key.name === "enter" && !key.ctrl && !key.alt && !key.shift
-  return key.alone && (space || enter)
-}
 
 /**
  * Draws `enabled` when the control isn't disabled and `disabled` when it is. Both draw the same
@@ -23,4 +15,4 @@ function skippable<State, Api, Props extends { disabled?: boolean }>(
   }) as PartFunction<State, Api, Props>
 }
 
-export { pressesKey, skippable }
+export { skippable }

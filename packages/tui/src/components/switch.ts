@@ -1,5 +1,6 @@
 import { text } from "../app/frame.ts"
 import { focusStyle, instanceStyle } from "../app/theme.ts"
+import { createPress } from "../behaviors/press.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -7,9 +8,8 @@ import {
   type PrimitiveContext,
   type RootProps,
 } from "../primitive/primitive.ts"
-import type { Key } from "../terminal/keys.ts"
 import { truncate } from "../text/text.ts"
-import { pressesKey, skippable } from "./control.ts"
+import { skippable } from "./control.ts"
 
 /** @experimental */
 interface SwitchProps extends RootProps {
@@ -25,15 +25,22 @@ interface SwitchProps extends RootProps {
 function createSwitch() {
   return definePrimitive({
     name: "switch",
-    state: (context: PrimitiveContext<SwitchProps>) => ({
-      checked: controllable(
+    state: (context: PrimitiveContext<SwitchProps>) => {
+      const checked = controllable(
         context,
         "checked",
         (props) => props.checked,
         context.props().defaultChecked ?? false,
-        (props, checked, details) => props.onCheckedChange?.(checked, details),
-      ),
-    }),
+        (props, value, details) => props.onCheckedChange?.(value, details),
+      )
+      return {
+        checked,
+        activation: createPress({
+          disabled: () => context.props().disabled === true,
+          onPress: (key) => checked.set(!checked.get(), key ? "item-press" : "imperative", key),
+        }),
+      }
+    },
     api: (context, state) => {
       const set = (checked: boolean) =>
         context.props().disabled === true ? false : state.checked.set(checked, "imperative", null)
@@ -73,26 +80,12 @@ function createSwitch() {
     slots: (slot, Root) => {
       const live = slot("content", {
         focusable: true,
-        keys: (key, part) => (pressesKey(key) ? toggle(part, key) : false),
-        mouse: (key, part) => {
-          const mouse = key.mouse
-          if (mouse?.action !== "press" || mouse.button !== "left") {
-            return false
-          }
-          toggle(part, key)
-          return true
-        },
+        keys: (key, part) => part.state.activation.keys(key),
+        mouse: (key, part) => part.state.activation.mouse(key),
         draw: (part) => drawSwitch(part),
       })
       const off = slot("content", { draw: (part) => drawSwitch(part) })
       type SwitchPart = Parameters<typeof live>[0]
-      function toggle(part: SwitchPart, key: Key | null) {
-        if (part.props.disabled === true) {
-          return false
-        }
-        const reason = key ? "item-press" : "imperative"
-        return part.state.checked.set(!part.state.checked.get(), reason, key)
-      }
       function drawSwitch(part: SwitchPart) {
         const theme = part.theme
         const on = part.state.checked.get()

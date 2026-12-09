@@ -46,6 +46,24 @@ test("a button presses with Enter, Space and a click, and only while it has the 
   assert.deepEqual(pressed, ["ok", "ok", "cancel", "ok"])
 })
 
+test("a button's api presses its activation", () => {
+  let presses = 0
+  let api: { press: () => boolean } | undefined
+  createTestApp({
+    columns: 40,
+    rows: 1,
+    view: (frame) =>
+      Button.Root(frame, { id: "ok", label: "OK", onPress: () => presses++ }, (root) => {
+        api = root.api
+        return Button.Content(root, line("", 0))
+      }),
+  })
+  assert.ok(api)
+  assert.equal(api.press(), true)
+  assert.equal(api.press(), true)
+  assert.equal(presses, 2)
+})
+
 test("a disabled button is skipped by Tab, draws muted, and takes no keys or clicks", () => {
   let presses = 0
   const app = createTestApp({
