@@ -413,14 +413,18 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       !held.startsWith(REPLY_OSC) &&
       !held.startsWith(REPLY_APC)
     ) {
-      // The next read starts a sequence, so the held prefix was abandoned: a lone Esc is a key,
-      // and anything longer is discarded.
+      // The next read starts another sequence. A lone Esc before it is the Alt prefix of the
+      // doubled Esc that starts it, so keep both; a held Alt+Esc is a key of its own.
       if (held === ESC) {
-        const escape = key("escape")
-        escape.alone = heldAlone
+        chunk = held + input
+      } else if (held === ESC + ESC) {
+        const escape = key("escape", "", 3)
+        escape.alone = true
         keys.push(escape)
+        chunk = input
+      } else {
+        chunk = input
       }
-      chunk = input
     } else {
       chunk = held + input
     }
@@ -492,8 +496,25 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       const char = chunk[index]
       if (char === ESC) {
         const next = chunk[index + 1]
-        if (next === "[" || next === "O") {
-          let end = index + 2
+        // Without the kitty keyboard protocol, a terminal sends Alt as an ESC prefix
+        // (metaSendsEscape), so a doubled Esc prefixes the key after it and keeps its Alt.
+        const alt = next === ESC
+        const at = alt ? index + 1 : index
+        if (alt) {
+          if (
+            chunk.startsWith(PASTE_START, at) ||
+            chunk.startsWith(REPLY_OSC, at) ||
+            chunk.startsWith(REPLY_APC, at)
+          ) {
+            // A paste or a reply is not a key: the stray Esc before it is a plain Escape.
+            keys.push(key("escape"))
+            index = at
+            continue
+          }
+        }
+        const symbol = chunk[at + 1]
+        if (symbol === "[" || symbol === "O") {
+          let end = at + 2
           while (
             end < chunk.length &&
             chunk.charCodeAt(end) >= 0x30 &&
@@ -516,8 +537,11 @@ function createKeyReader(options: KeyReaderOptions = {}) {
             index = end
             continue
           }
-          const parsed = csiKey(chunk.slice(index + 2, end), chunk[end] ?? "")
+          const parsed = csiKey(chunk.slice(at + 2, end), chunk[end] ?? "")
           if (parsed) {
+            if (alt) {
+              parsed.alt = true
+            }
             keys.push(parsed)
             index = end + 1
             continue
@@ -527,7 +551,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
           // surrogate is never read as a key of its own.
           const point = chunk.codePointAt(end)
           const width = point !== undefined && point > 0xffff ? 2 : 1
-          if (point !== undefined && end === index + 2 && point >= 0x20 && point !== 0x7f) {
+          if (!alt && point !== undefined && end === at + 2 && point >= 0x20 && point !== 0x7f) {
             // A bare introducer and an unknown final byte: the prefix was abandoned, so the
             // character is typed text rather than the sequence's swallowed end.
             keys.push(key("char", String.fromCodePoint(point)))
@@ -535,21 +559,25 @@ function createKeyReader(options: KeyReaderOptions = {}) {
           index = end + width
           continue
         }
-        if (next === undefined) {
-          holdFor(ESC, escapeDelay)
+        if (symbol === undefined) {
+          holdFor(chunk.slice(index), escapeDelay)
           break
         }
-        const code = next.charCodeAt(0)
+        if (alt && symbol === ESC) {
+          // A third Esc is a key of its own: the pair before it is Alt+Escape.
+          keys.push(key("escape", "", 3))
+          index = at + 1
+          continue
+        }
+        const code = symbol.charCodeAt(0)
         if (code < 0x20 || code === 0x7f) {
           keys.push(controlKey(code, true))
-        } else if (next === ESC) {
-          keys.push(key("escape", "", 3))
-        } else {
-          const point = chunk.codePointAt(index + 1) ?? code
-          keys.push(key("char", String.fromCodePoint(point), 3))
-          index += point > 0xffff ? 1 : 0
+          index = at + 2
+          continue
         }
-        index += 2
+        const point = chunk.codePointAt(at + 1) ?? code
+        keys.push(key("char", String.fromCodePoint(point), 3))
+        index = at + 2 + (point > 0xffff ? 1 : 0)
         continue
       }
       const code = chunk.charCodeAt(index)
@@ -602,12 +630,18 @@ function createKeyReader(options: KeyReaderOptions = {}) {
     held = ""
     heldDelay = 0
     heldAlone = false
-    if (prefix !== ESC) {
-      return []
+    if (prefix === ESC) {
+      const escape = key("escape")
+      escape.alone = alone
+      return [escape]
     }
-    const escape = key("escape")
-    escape.alone = alone
-    return [escape]
+    if (prefix === ESC + ESC) {
+      // A doubled Esc held for its deadline is Alt+Escape, the only key in its read.
+      const escape = key("escape", "", 3)
+      escape.alone = true
+      return [escape]
+    }
+    return []
   }
 
   return { read, flush, flushDelay }
