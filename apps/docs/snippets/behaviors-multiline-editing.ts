@@ -15,8 +15,8 @@ runApp({
       text(frame, 0, row, value.slice(start, end), frame.theme.primary)
     }
   },
-  keys: (key) => {
-    const next = editing.edit({ value, cursor, goal }, 80, key)
+  keys: (key, frame) => {
+    const next = editing.edit({ value, cursor, goal }, frame.rect.columns, key)
     if (next === null) {
       return false
     }
