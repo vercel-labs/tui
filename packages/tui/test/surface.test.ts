@@ -564,9 +564,11 @@ function fakeTerminal(isTTY: boolean) {
       return output
     },
   }
+  const listeners: ((chunk: Uint8Array) => void)[] = []
   const input: TerminalInput = {
     isTTY: false,
-    on() {
+    on(_event, listener) {
+      listeners.push(listener)
       return input
     },
     off() {
@@ -579,7 +581,17 @@ function fakeTerminal(isTTY: boolean) {
       return input
     },
   }
-  return { input, output, text: () => written.join("") }
+  return {
+    input,
+    output,
+    text: () => written.join(""),
+    emit(chunk: string) {
+      const bytes = new TextEncoder().encode(chunk)
+      for (const listener of listeners) {
+        listener(bytes)
+      }
+    },
+  }
 }
 
 const QUESTION = "\x1b]11;?\x1b\\"
@@ -591,6 +603,63 @@ test("an app asks the terminal for its background once, after its first frame", 
   const output = stream.text()
   assert.equal(output.split(QUESTION).length, 2)
   assert.ok(output.indexOf("Ada") < output.indexOf(QUESTION), "the frame doesn't wait")
+})
+
+test("a view with nothing on a surface asks for nothing", () => {
+  const stream = fakeTerminal(true)
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      text(frame, 0, 0, "plain")
+    },
+  })
+  app.stop()
+  assert.ok(!stream.text().includes(QUESTION))
+})
+
+test("a view that asks for the surface asks for the background", () => {
+  const stream = fakeTerminal(true)
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      const surface = surfaceOf(frame.theme, frame.tint)
+      text(frame, 0, 0, "x", surface ?? 0)
+    },
+  })
+  app.stop()
+  assert.ok(stream.text().includes(QUESTION))
+})
+
+test("a surface that appears later asks then", async () => {
+  const stream = fakeTerminal(true)
+  let open = false
+  const app = runApp({
+    ...stream,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      if (open) {
+        Dialog.Root(frame, { id: "dialog", title: "T", defaultOpen: true }, (root) =>
+          Dialog.Content(root, { x: 0, y: 0, columns: 12, rows: 4 }),
+        )
+      } else {
+        text(frame, 0, 0, "plain")
+      }
+    },
+    keys: (key) => {
+      if (key.name === "char" && key.text === "o") {
+        open = true
+        return true
+      }
+      return false
+    },
+  })
+  assert.ok(!stream.text().includes(QUESTION), "nothing on a surface yet")
+  stream.emit("o")
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(stream.text().includes(QUESTION), "the dialog's frame asks")
+  app.stop()
 })
 
 test("an app doesn't ask when it couldn't use the answer", () => {
