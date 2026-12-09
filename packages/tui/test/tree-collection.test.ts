@@ -80,6 +80,15 @@ test("branch values cover the whole tree, a parent's children, and a subtree", (
   assert.deepEqual(tree.subtreeBranches("readme"), [])
 })
 
+test("a cycle does not repeat a branch or loop", () => {
+  const a: TreeItem = { value: "a", label: "a" }
+  const b: TreeItem = { value: "b", label: "b", children: [a] }
+  a.children = [b]
+  const tree = createTreeCollection({ items: () => [a], expanded: () => [] })
+  assert.deepEqual(tree.subtreeBranches("a"), ["a", "b"])
+  assert.deepEqual(tree.branchValues(), ["a", "b"])
+})
+
 test("flattenTree keeps the old shape and adds disabled", () => {
   assert.deepEqual(
     flattenTree(items, ["src"]).map((row) => row.value),

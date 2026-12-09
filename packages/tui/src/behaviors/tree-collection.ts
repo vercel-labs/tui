@@ -341,11 +341,13 @@ function createTreeCollection(options: TreeCollectionOptions) {
       return found
     }
     const pending: TreeItem[] = [root]
+    const seen = new Set<TreeItem>()
     while (pending.length) {
       const item = pending.pop()
-      if (!item) {
+      if (!item || seen.has(item)) {
         continue
       }
+      seen.add(item)
       if ((item.children?.length ?? 0) > 0) {
         found.push(item.value)
         pending.push(...(item.children ?? NO_ITEMS))
