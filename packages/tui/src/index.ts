@@ -181,6 +181,7 @@ export {
 } from "./behaviors/dismiss.ts"
 export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
 export { createPress, type PressOptions } from "./behaviors/press.ts"
+export { createResize, type ResizeEdge, type ResizeOptions } from "./behaviors/resize.ts"
 export { createDrag, type DragOptions, type DragSample } from "./behaviors/drag.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Form, type FormField, type FormProps } from "./components/form.ts"

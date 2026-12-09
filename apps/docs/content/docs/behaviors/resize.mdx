@@ -1,0 +1,60 @@
+---
+title: Resize
+description: Resize a box edge or split divider with the pointer and the arrows, clamped to bounds and limits.
+type: reference
+---
+
+`createResize` resizes a rect from one edge or divider. It composes `createDrag` for the pointer, so the edge keeps following after the pointer leaves it, and adds the arrows, Shift with them, and Home and End. It clamps to the bounds and the smallest and largest sizes and reports each change and one commit.
+
+```ts
+import { createResize, drawBox, runApp, text } from "tui"
+
+let rect = { x: 2, y: 1, columns: 14, rows: 5 }
+const resize = createResize({
+  rect: () => rect,
+  edge: "e",
+  bounds: () => ({ x: 0, y: 0, columns: 40, rows: 10 }),
+  min: () => ({ columns: 6, rows: 3 }),
+  onChange: (next) => {
+    rect = next
+  },
+})
+
+runApp({
+  mouse: true,
+  view: (frame) => {
+    drawBox(frame.cells, rect, { title: "resize" })
+    text(frame, rect.x + 1, rect.y + 1, `${rect.columns}x${rect.rows}`, undefined, rect)
+  },
+  keys: (key, frame) => (key.mouse ? resize.mouse(key, frame) : resize.keys(key)),
+})
+```
+
+## Options
+
+| Option             | What it does                                                                 |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `rect()`           | The rect it resizes now.                                                     |
+| `edge`             | `"n"`, `"s"`, `"e"`, `"w"`, a corner, `"divider-x"`, or `"divider-y"`.       |
+| `bounds()`         | What it stays inside. The whole frame unless set.                            |
+| `min()` / `max()`  | The smallest and largest `{ columns, rows }`. 1×1 and the bounds unless set. |
+| `step()`           | Cells a key moves. 1 unless set.                                             |
+| `largeStep()`      | Cells Shift with a key moves. `step * 5` unless set.                         |
+| `cancelOnEscape()` | Whether Escape cancels a drag and restores the rect. False unless set.       |
+| `onChange()`       | Runs on each change with cancelable `ChangeDetails`.                         |
+| `onCommit()`       | Runs when a drag or key step settles, with `CommitDetails`.                  |
+
+## What it returns
+
+| Method              | What it does                                                             |
+| ------------------- | ------------------------------------------------------------------------ |
+| `mouse(key, frame)` | Pass to a slot's mouse handler or an app's `keys` for a mouse report.    |
+| `keys(key)`         | Arrows, Shift with them, Home and End. True when the edge takes the key. |
+| `isResizing()`      | Whether a drag is active.                                                |
+| `draft()`           | The rect while dragging, or the current rect when idle.                  |
+
+An east or south edge grows outward; a west or north edge moves its origin so the opposite edge stays. A drag that Escape cancels restores the rect that was there when it began, without a commit.
+
+## Built-in components
+
+`ScrollArea` uses `createResize` for its scrollbar thumb and pane edges in Wave 7.
