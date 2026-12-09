@@ -168,9 +168,15 @@ export {
   wheelOffset,
 } from "./behaviors/scroll.ts"
 export {
+  createMultilineEditing,
   createTextEditing,
-  type TextEditingState,
+  type MultilineEditingState,
+  textIndexAt,
+  textRowOf,
   type TextEditReason,
+  type TextEditingState,
+  type TextRow,
+  wrapTextRows,
 } from "./behaviors/text-editing.ts"
 export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
 export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
