@@ -40,16 +40,16 @@ function createPopup(options: PopupOptions) {
   const dismiss = createDismiss({
     open: () => options.open.get(),
     close: (reason, key) => options.open.set(false, reason, key),
-    dismissible: options.dismissible,
-    closeOnOutsidePress: options.closeOnOutsidePress,
-    onDismissAttempt: options.onDismissAttempt,
-    keysFirst: options.keysFirst,
+    dismissible: () => options.dismissible?.() ?? true,
+    closeOnOutsidePress: () => options.closeOnOutsidePress?.() === true,
+    onDismissAttempt: (details) => options.onDismissAttempt?.(details),
+    keysFirst: (key) => options.keysFirst?.(key) === true,
   })
   const trap = createFocusTrap({
-    initialFocus: options.initialFocus,
-    finalFocus: options.finalFocus,
-    restoreFocus: options.restoreFocus,
-    modal: options.modal,
+    initialFocus: () => options.initialFocus?.() ?? "",
+    finalFocus: () => options.finalFocus?.() ?? "",
+    restoreFocus: () => options.restoreFocus?.() !== false,
+    modal: () => options.modal?.() !== false,
   })
   function isOpen() {
     return options.open.get()
@@ -76,17 +76,12 @@ function createPopup(options: PopupOptions) {
    * Pass `(part) => part.api.popup.trap()` so a changing `modal()` reaches the layer.
    */
   function trapOptions(): LayerOptions {
-    const keysFirst = options.keysFirst
     return {
-      modal: options.modal?.() !== false,
-      modalRule: options.modal,
-      initialFocus: options.initialFocus?.() ?? "",
-      initialFocusRule: options.initialFocus,
-      finalFocus: options.finalFocus?.() ?? "",
-      finalFocusRule: options.finalFocus,
-      restoreFocus: options.restoreFocus?.() !== false,
-      restoreFocusRule: options.restoreFocus,
-      keysFirst: keysFirst ? (key) => keysFirst(key) === true : undefined,
+      modalRule: () => options.modal?.() !== false,
+      initialFocusRule: () => options.initialFocus?.() ?? "",
+      finalFocusRule: () => options.finalFocus?.() ?? "",
+      restoreFocusRule: () => options.restoreFocus?.() !== false,
+      keysFirst: (key) => options.keysFirst?.(key) === true,
       escape: (key) => dismiss.escape(key),
       outsidePress: (key) => dismiss.outside(key),
     }

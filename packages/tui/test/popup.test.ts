@@ -318,6 +318,207 @@ test("changing initialFocus() before opening uses the new target", () => {
   assert.equal(app.focused(), "second/content")
 })
 
+test("changing finalFocus() before closing uses the new target", () => {
+  let open = true
+  let target = "first"
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    finalFocus: () => target,
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Button.Root(frame, { id: "first", label: "First", onPress: () => {} }, (root) =>
+        Button.Content(root, { x: 0, y: 4, columns: 8, rows: 1 }),
+      )
+      Button.Root(frame, { id: "second", label: "Second", onPress: () => {} }, (root) =>
+        Button.Content(root, { x: 0, y: 5, columns: 8, rows: 1 }),
+      )
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      )
+    },
+  })
+  target = "second"
+  app.frame.redraw()
+  app.settle()
+  app.press("escape")
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "second/content")
+})
+
+test("changing restoreFocus() before closing follows it", () => {
+  let open = false
+  let restore = true
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    restoreFocus: () => restore,
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Button.Root(frame, { id: "a", label: "A", onPress: () => {} }, (root) =>
+        Button.Content(root, { x: 0, y: 4, columns: 8, rows: 1 }),
+      )
+      Button.Root(frame, { id: "b", label: "B", onPress: () => {} }, (root) =>
+        Button.Content(root, { x: 0, y: 5, columns: 8, rows: 1 }),
+      )
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      )
+    },
+  })
+  app.focus("b")
+  open = true
+  app.frame.redraw()
+  app.settle()
+  restore = false
+  app.frame.redraw()
+  app.settle()
+  app.press("escape")
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "a/content", "focus does not return to B")
+})
+
+test("changing dismissible() before Escape follows it", () => {
+  let open = true
+  let dismissible = false
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    dismissible: () => dismissible,
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      Custom.Root(frame, { id: "popup" }, (root) => Custom.Content(root, frame.rect)),
+  })
+  app.press("escape")
+  assert.equal(open, true)
+  dismissible = true
+  app.press("escape")
+  assert.equal(open, false)
+})
+
+test("changing closeOnOutsidePress() follows it", () => {
+  let open = true
+  let closes = false
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    closeOnOutsidePress: () => closes,
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 5,
+    view: (frame) =>
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      ),
+  })
+  app.click(15, 4)
+  assert.equal(open, true)
+  closes = true
+  app.click(15, 4)
+  assert.equal(open, false)
+})
+
 test("Escape and an outside press close an app's popup and restore focus", () => {
   let open = true
   const popup = createPopup({
