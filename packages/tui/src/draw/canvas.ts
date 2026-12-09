@@ -18,7 +18,9 @@ const BRAILLE = 0x2800
 const DOTS = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80]
 
 // The part of a line inside the canvas, from 0 to 1 along it, as `cut` narrows it.
-const range = new Float64Array(2)
+// The two ends `cut` writes, made on the first line drawn: a module-load allocation would keep
+// this module in every binary.
+let scratch: Float64Array | null = null
 
 /** Narrows `into` to where a line stays on one side of an edge; false when it never does. */
 function cut(direction: number, distance: number, into: Float64Array) {
@@ -100,6 +102,7 @@ function createCanvas(mode: CanvasMode = "blocks") {
       if (!Number.isFinite(spanX) || !Number.isFinite(spanY)) {
         return
       }
+      const range = (scratch ??= new Float64Array(2))
       range[0] = 0
       range[1] = 1
       if (
