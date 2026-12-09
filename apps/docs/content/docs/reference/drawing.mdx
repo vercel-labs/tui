@@ -141,9 +141,31 @@ console.log(app.screen().join("\n"))
 
 ## Markdown
 
-`createMarkdown(styles, theme?)` lays out Markdown as rows of styled text that fit a width. It reads paragraphs, headings, lists and task lists, quotes, code blocks, tables, rules, and inline code, strong, emphasis, strikethrough, and links. Each source is laid out once for each width it is drawn at. Rows break at spaces and tabs and beside Chinese and Japanese characters; a no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) keep their word together.
+`createMarkdown(styles, theme?, options?)` lays out Markdown as rows of styled text that fit a width. It reads paragraphs, headings, lists and task lists, quotes, code blocks, tables, rules, and inline code, strong, emphasis, strikethrough, and links. Each source is laid out once for each width it is drawn at. Rows break at spaces and tabs and beside Chinese and Japanese characters; a no-break space (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) keep their word together. Raw HTML shows its text: tags are dropped, a `<br>` starts a new row, and an HTML block is laid out literally, not parsed as Markdown, following CommonMark's HTML block and inline HTML rules. A quoted `>` stays inside a tag, and a literal comparison like `a < b > c` stays visible.
 
 `markdown.lines(source, columns)` returns the rows for a source at a width. `drawLines(frame, rect, lines, offset?)` draws them, from row `offset`.
+
+Tables are boxed by default: a border around the table, a rule under the header, and a rule between body rows, so a wrapped cell stays inside its row. The border is included in the width, and a table fits the columns it is drawn in. Pass `{ tables: { border: "open" } }` to keep the earlier open style, with the header rule and `│` separators only.
+
+```ts
+import assert from "node:assert/strict"
+import { createMarkdown, createStyles, type Line } from "tui"
+
+const source = `| Fix | Status |
+|---|---|
+| Closure adapter and record keys | waiting on a re-check |
+| Typed input | done |`
+const text = (lines: Line[]) => lines.map((line) => line.map((span) => span.text).join(""))
+const styles = createStyles()
+
+const boxed = text(createMarkdown(styles).lines(source, 40))
+assert.equal(boxed[0], "┌──────────────────┬───────────────────┐")
+assert.equal(boxed[4], "│ and record keys  │ re-check          │")
+
+const open = createMarkdown(styles, undefined, { tables: { border: "open" } })
+assert.equal(text(open.lines(source, 40))[0], "Fix                │ Status")
+console.log(boxed.join("\n"))
+```
 
 ```ts
 import { createMarkdown, createTestApp, drawLines } from "tui"

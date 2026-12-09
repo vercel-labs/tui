@@ -1,0 +1,58 @@
+---
+title: Text Editing
+description: Edit one line or wrapped multiline text with the shell shortcuts, a cursor, and a sticky goal column.
+type: reference
+---
+
+`createTextEditing` edits one line the way a shell does: the arrows and Home and End, Alt or Ctrl with the arrows by word, Ctrl+A, Ctrl+E, Ctrl+U, Ctrl+K, Ctrl+W, Alt+Backspace, Alt+D and Ctrl+D. A paste lands whole, with its line breaks as spaces.
+
+`createMultilineEditing` adds the multiline half: Up and Down move between visual rows and keep a goal column across line breaks, Left and Right and Backspace and Delete cross line breaks, Enter starts a line, and a paste keeps its breaks. `wrapTextRows` and the row helpers are exported so a field can draw the same rows it edits.
+
+```ts
+import { createMultilineEditing, runApp, text, wrapTextRows } from "tui"
+
+let value = "hello world"
+let cursor = value.length
+let goal = -1
+let redraw = () => {}
+const editing = createMultilineEditing()
+
+runApp({
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    const rows = wrapTextRows(value, frame.rect.columns)
+    for (let row = 0; row < rows.length && row < frame.rect.rows; row++) {
+      const { start, end } = rows[row]
+      text(frame, 0, row, value.slice(start, end), frame.theme.primary)
+    }
+  },
+  keys: (key, frame) => {
+    const next = editing.edit({ value, cursor, goal }, frame.rect.columns, key)
+    if (next === null) {
+      return false
+    }
+    value = next.value
+    cursor = next.cursor
+    goal = next.goal
+    redraw()
+    return true
+  },
+})
+```
+
+## What it returns
+
+| Method                                                               | What it does                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `createTextEditing().edit(state, key)`                               | The next `{ value, cursor, reason }` for one line, or null when the key is not an edit. |
+| `createMultilineEditing().edit(state, columns, key)`                 | The next `{ value, cursor, goal, reason }`, or null.                                    |
+| `createMultilineEditing().atEdge(value, cursor, columns, direction)` | Whether the cursor is on the first or last visual row.                                  |
+| `wrapTextRows(value, columns, out?)`                                 | The rows `value` takes at that width, filling `out` when given.                         |
+| `textRowOf(rows, cursor)`                                            | The row a cursor is on; at a wrap, the next row.                                        |
+| `textIndexAt(value, row, column)`                                    | The index in a row nearest to a column, without passing it.                             |
+
+`TextEditReason` is `"input-change"` or `"cursor"`. A multiline edit keeps `goal` at the column Up and Down should return to, or `-1` after any other edit.
+
+## Built-in components
+
+`Input` uses `createTextEditing`; `Textarea` uses `createMultilineEditing` and `wrapTextRows`. `Input` and `Textarea` add `createInputHistory` and `createScroll` in Wave 7.

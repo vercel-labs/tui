@@ -278,18 +278,28 @@ interface Part<State, Api, Props> {
 interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
   /** Whether it blocks keys, clicks, and the focus behind it. True unless set. */
   modal?: boolean
+  /** Whether it blocks keys, clicks, and the focus behind it now, read when the layer is drawn. */
+  modalRule?: () => boolean
   /** The part or component id to focus when it opens, over `autoFocus` and the first part. */
   initialFocus?: string
+  /** The part or component id to focus when it opens now, read when the layer is drawn. */
+  initialFocusRule?: () => string | undefined
   /** The part or component id to focus when it closes, over the part that had it before. */
   finalFocus?: string
+  /** The part or component id to focus when it closes now, read when the layer is drawn. */
+  finalFocusRule?: () => string | undefined
   /** Whether the focus goes back to where it was when it closes. True unless set. */
   restoreFocus?: boolean
+  /** Whether the focus goes back now, read when the layer is drawn. */
+  restoreFocusRule?: () => boolean
   /** Whether a point is on it: its rect, plus an anchor's, for a menu and its trigger. */
   contains?: (x: number, y: number) => boolean
   /** Closes it on Escape, after the focused part left the key alone. */
   escape?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** Handles a press outside it. */
   outsidePress?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /** Its own keys, before the focused part and before Escape. True when it took the key. */
+  keysFirst?: (key: Key, part: Part<State, Api, Props>) => boolean
 }
 
 /** @experimental */
@@ -584,7 +594,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const focusId = `${core.id}/${name}`
       const overlay = options.trap !== undefined && options.trap !== false
       const settings = typeof options.trap === "object" ? options.trap : null
-      const modal = overlay && (settings === null || settings.modal !== false)
+      const modal =
+        overlay &&
+        (settings === null ||
+          (settings.modalRule ? settings.modalRule() : settings.modal !== false))
       const trapped = parent.trapped || modal
       const current: Part<State, Api, Props> = {
         frame,
@@ -668,7 +681,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         })
       }
       if (overlay) {
-        const first = options.keysFirst
+        const first = options.keysFirst ?? settings?.keysFirst
         const escape = settings?.escape
         const outsidePress = settings?.outsidePress
         frame.layers.push({
@@ -685,9 +698,15 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           onEscapeOwner: escape ? core.id : "",
           onOutsidePress: outsidePress ? (key: Key) => outsidePress(key, current) : null,
           onOutsidePressOwner: outsidePress ? core.id : "",
-          initialFocus: settings?.initialFocus ?? "",
-          finalFocus: settings?.finalFocus ?? "",
-          restoreFocus: settings?.restoreFocus !== false,
+          initialFocus: settings?.initialFocusRule
+            ? (settings.initialFocusRule() ?? "")
+            : (settings?.initialFocus ?? ""),
+          finalFocus: settings?.finalFocusRule
+            ? (settings.finalFocusRule() ?? "")
+            : (settings?.finalFocus ?? ""),
+          restoreFocus: settings?.restoreFocusRule
+            ? settings.restoreFocusRule()
+            : settings?.restoreFocus !== false,
         })
         if (modal) {
           frame.trapDepth++

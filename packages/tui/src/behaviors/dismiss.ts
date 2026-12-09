@@ -38,6 +38,14 @@ function createDismiss(options: DismissOptions) {
     options.onDismissAttempt?.({ reason, key })
     return false
   }
+  /** Handles a press outside the layer. False when it leaves the press alone. */
+  function outside(key: Key) {
+    const closes = options.closeOnOutsidePress?.()
+    if (closes !== true) {
+      return closes === false ? refuse("outside-press", key) : false
+    }
+    return options.close("outside-press", key)
+  }
   function escape(key: Key) {
     if (!options.open() || key.name !== "escape") {
       return false
@@ -79,13 +87,7 @@ function createDismiss(options: DismissOptions) {
       keysOwner: "",
       onEscape: escape,
       onEscapeOwner: config.owner,
-      onOutsidePress: (key) => {
-        const closes = options.closeOnOutsidePress?.()
-        if (closes !== true) {
-          return closes === false ? refuse("outside-press", key) : false
-        }
-        return options.close("outside-press", key)
-      },
+      onOutsidePress: outside,
       onOutsidePressOwner: config.owner,
       initialFocus: config.initialFocus ?? "",
       finalFocus: config.finalFocus ?? "",
@@ -94,7 +96,7 @@ function createDismiss(options: DismissOptions) {
     frame.layers.push(layer)
     return layer
   }
-  return { register, escape }
+  return { register, escape, outside }
 }
 
 export { createDismiss, type DismissAttempt, type DismissOptions, type DismissReason }
