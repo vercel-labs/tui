@@ -1,0 +1,53 @@
+---
+title: Press
+description: Share Enter, Space, and left-click activation between buttons, switches, and custom controls.
+type: reference
+---
+
+`createPress` is the activation shared by buttons, switches and triggers. It takes Enter or Space typed on its own, a left click, or a program call, and runs one callback. Space can be turned off for a control that leaves it to its app.
+
+```ts
+import { createPress, runApp, text } from "tui"
+
+let presses = 0
+let redraw = () => {}
+const press = createPress({
+  onPress: () => {
+    presses++
+    redraw()
+  },
+})
+
+runApp({
+  mouse: true,
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    text(frame, 1, 1, `Pressed ${presses} times`, frame.theme.primary)
+    text(frame, 1, 2, "Enter, Space, or a click")
+  },
+  keys: (key) => press.keys(key) || press.mouse(key),
+})
+```
+
+## Options
+
+| Option       | What it does                                                |
+| ------------ | ----------------------------------------------------------- |
+| `onPress()`  | Runs with the key, `null` for a program or agent press.     |
+| `disabled()` | Whether it can be pressed now. False unless set.            |
+| `space()`    | Whether Space presses it along with Enter. True unless set. |
+
+## What it returns
+
+| Method        | What it does                                             |
+| ------------- | -------------------------------------------------------- |
+| `keys(key)`   | Enter or Space, on its own. True when it pressed.        |
+| `mouse(key)`  | A left-button press. True when it pressed.               |
+| `press(key?)` | Presses from a program or an agent. False when disabled. |
+| `disabled()`  | Whether it is disabled now.                              |
+
+Modified presses do not press: Shift with Enter, Ctrl or Alt with Space, a release or drag, and any button other than the left do nothing.
+
+## Built-in components
+
+`Button` and `Switch` migrate onto `createPress` in Wave 5. Until then they share the internal `pressesKey` helper.
