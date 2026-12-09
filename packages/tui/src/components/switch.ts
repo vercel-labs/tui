@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { instanceStyle, mergeStyles } from "../app/theme.ts"
+import { focusStyle, instanceStyle } from "../app/theme.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -101,7 +101,7 @@ function createSwitch() {
           part.props.disabled === true
             ? theme.disabled
             : part.focused
-              ? mergeStyles(role, theme.highlight)
+              ? focusStyle(role, theme.highlight)
               : role
         const style = part.props.style ? instanceStyle(base, part.props.style) : base
         const mark = on ? part.glyphs.switchOn : part.glyphs.switchOff

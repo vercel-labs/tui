@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { instanceStyle, mergeStyles } from "../app/theme.ts"
+import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
@@ -250,7 +250,7 @@ function createSelect() {
             return mergeStyles(chosen, theme.disabled)
           }
           return item.api.current() === item.value && item.focusWithin
-            ? mergeStyles(chosen, theme.highlight)
+            ? focusStyle(chosen, theme.highlight)
             : chosen
         },
         press: (item, key) => {
@@ -317,7 +317,7 @@ function createSelect() {
         const base = disabled
           ? theme.disabled
           : part.focused
-            ? mergeStyles(chosen ? theme.selected : theme.muted, theme.highlight)
+            ? focusStyle(chosen ? theme.selected : theme.muted, theme.highlight)
             : chosen
               ? theme.selected
               : theme.muted

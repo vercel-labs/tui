@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { instanceStyle, mergeStyles } from "../app/theme.ts"
+import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
@@ -186,7 +186,7 @@ function createCheckboxGroup() {
             return mergeStyles(chosen, theme.disabled)
           }
           return item.api.current() === item.value && item.focusWithin
-            ? mergeStyles(chosen, theme.highlight)
+            ? focusStyle(chosen, theme.highlight)
             : chosen
         },
         press: (item, key) => {
@@ -202,12 +202,17 @@ function createCheckboxGroup() {
           const on = item.api.checked(item.value)
           const role =
             item.props.disabled === true ? theme.disabled : on ? theme.primary : theme.muted
+          // The mark takes the focus highlight too, so off or muted text is never drawn dim on it.
+          const markRole =
+            item.api.current() === item.value && item.focusWithin
+              ? focusStyle(role, theme.highlight)
+              : role
           const mark = text(
             item.frame,
             x,
             y,
             (on ? item.glyphs.checked : item.glyphs.unchecked) + " ".repeat(item.spacing.gap),
-            item.props.style ? instanceStyle(role, item.props.style) : role,
+            item.props.style ? instanceStyle(markRole, item.props.style) : markRole,
             item.rect,
           )
           text(

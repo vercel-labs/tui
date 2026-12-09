@@ -131,6 +131,26 @@ function mergeStyles(under: StyleInput, over: StyleInput) {
  * except a background the part sets itself, such as a highlight's or a selection's: that stays,
  * so a list on a colored surface still shows where it is.
  */
+/**
+ * A role under the focus highlight: the highlight's settings win, and the result is never dim
+ * unless the highlight itself is, so a dim role such as `muted` cannot dim the highlight's own
+ * background and text.
+ * @internal
+ */
+function focusStyle(role: StyleInput, highlight: StyleInput): StyleInput {
+  return {
+    fg: highlight.fg ?? role.fg,
+    bg: highlight.bg ?? role.bg,
+    bold: highlight.bold ?? role.bold,
+    dim: highlight.dim ?? false,
+    italic: highlight.italic ?? role.italic,
+    underline: highlight.underline ?? role.underline,
+    inverse: highlight.inverse ?? role.inverse,
+    strikethrough: highlight.strikethrough ?? role.strikethrough,
+    link: highlight.link ?? role.link,
+  }
+}
+
 function instanceStyle(part: StyleInput, instance: StyleInput) {
   // One literal in one key order: the background is the part's when it sets one, and every
   // other setting is the instance's. Never create the style and then change a field.
@@ -346,6 +366,7 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
 
 export {
   backgroundFrom,
+  focusStyle,
   beginDraw,
   classicTheme,
   defaultTheme,
