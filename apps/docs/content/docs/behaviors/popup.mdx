@@ -4,32 +4,31 @@ description: Compose open state, dismissal, focus, and placement into one anchor
 type: reference
 ---
 
-`createPopup` puts the overlay pieces together: a controllable open state, `createDismiss` for Escape and outside presses, `createFocusTrap` for the focus targets, and `positionRect` for the cell placement. It registers one layer that carries all of them. Draw the popup in a slot with `trap: (part) => part.api.popup.trap()` so its modal, focus, and dismissal rules follow the popup. `register` remains for a custom drawing that adds its own trap.
+`createPopup` puts the overlay pieces together: a controllable open state, `createDismiss` for Escape and outside presses, `createFocusTrap` for the focus targets, and `positionRect` for the cell placement. It registers one layer that carries all of them. Draw the popup in a slot with `trap: popup.trap()` so its modal, focus, and dismissal rules follow the popup. `register` remains for a custom drawing that adds its own trap.
 
 ```ts
 import { Button, createPopup, definePrimitive, runApp, text } from "tui"
 
 let open = true
+const popup = createPopup({
+  open: {
+    get: () => open,
+    set: (value) => {
+      open = value
+      return true
+    },
+  },
+  initialFocus: () => "inside",
+  finalFocus: () => "outside",
+})
 const Popup = definePrimitive({
   name: "popup",
   state: () => ({}),
-  api: () => ({
-    popup: createPopup({
-      open: {
-        get: () => open,
-        set: (value) => {
-          open = value
-          return true
-        },
-      },
-      initialFocus: () => "inside",
-      finalFocus: () => "outside",
-    }),
-  }),
+  api: () => ({ popup }),
   slots: (slot, Root) => {
     const Content = slot("content", {
       present: () => open,
-      trap: (part) => part.api.popup.trap(),
+      trap: popup.trap(),
       draw: (part) => {
         const rect = { x: 2, y: 1, columns: 16, rows: 3 }
         text(part.frame, rect.x + 1, rect.y + 1, "A popup", part.style, rect)
@@ -87,7 +86,7 @@ runApp({
 | `trap()`                      | Live settings for a slot's `trap`: modal, focus targets, Escape and outside press.                 |
 | `register(frame, config)`     | Adds an open layer for a custom drawing with `id`, `owner`, `rect`, and optional `contains(x, y)`. |
 
-A component draws the content and gives `register` its rect; the layer's owner is the component, so an agent step is judged by it. `trap: (part) => part.api.popup.trap()` marks the parts inside as trapped and carries the dismissal and focus settings, including a live `modal()` rule. `register` is for a custom drawing that manages its own trap.
+A component draws the content and gives `register` its rect; the layer's owner is the component, so an agent step is judged by it. `trap: popup.trap()` marks the parts inside as trapped and carries the dismissal and focus settings, including a live `modal()` rule. `register` is for a custom drawing that manages its own trap.
 
 ## Built-in components
 

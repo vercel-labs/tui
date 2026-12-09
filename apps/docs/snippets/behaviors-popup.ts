@@ -1,26 +1,25 @@
 import { Button, createPopup, definePrimitive, runApp, text } from "tui"
 
 let open = true
+const popup = createPopup({
+  open: {
+    get: () => open,
+    set: (value) => {
+      open = value
+      return true
+    },
+  },
+  initialFocus: () => "inside",
+  finalFocus: () => "outside",
+})
 const Popup = definePrimitive({
   name: "popup",
   state: () => ({}),
-  api: () => ({
-    popup: createPopup({
-      open: {
-        get: () => open,
-        set: (value) => {
-          open = value
-          return true
-        },
-      },
-      initialFocus: () => "inside",
-      finalFocus: () => "outside",
-    }),
-  }),
+  api: () => ({ popup }),
   slots: (slot, Root) => {
     const Content = slot("content", {
       present: () => open,
-      trap: (part) => part.api.popup.trap(),
+      trap: popup.trap(),
       draw: (part) => {
         const rect = { x: 2, y: 1, columns: 16, rows: 3 }
         text(part.frame, rect.x + 1, rect.y + 1, "A popup", part.style, rect)

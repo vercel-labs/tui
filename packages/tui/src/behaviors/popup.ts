@@ -89,7 +89,7 @@ function createPopup(options: PopupOptions) {
       get restoreFocus() {
         return options.restoreFocus?.() !== false
       },
-      escape: (key) => dismiss.escape(key),
+      escape: (key) => (options.keysFirst?.(key) === true ? true : dismiss.escape(key)),
       outsidePress: (key) => dismiss.outside(key),
     }
   }

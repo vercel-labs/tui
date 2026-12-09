@@ -108,26 +108,25 @@ test("a registered popup carries dismissal and focus settings", () => {
 test("a non-modal popup leaves the background keys and clicks working", () => {
   let open = true
   let presses = 1
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    modal: () => false,
+    closeOnOutsidePress: () => true,
+  })
   const Custom = definePrimitive({
     name: "custom-popup",
     state: () => ({}),
-    api: () => ({
-      popup: createPopup({
-        open: {
-          get: () => open,
-          set: (value) => {
-            open = value
-            return true
-          },
-        },
-        modal: () => false,
-        closeOnOutsidePress: () => true,
-      }),
-    }),
+    api: () => ({ popup }),
     slots: (slot, Root) => {
       const Content = slot("content", {
         present: () => open,
-        trap: (part) => part.api.popup.trap(),
+        trap: popup.trap(),
         draw: (part) => {
           Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
             Button.Content(root, part.rect),
@@ -161,30 +160,71 @@ test("a non-modal popup leaves the background keys and clicks working", () => {
   assert.equal(presses, 3, "the next press reaches the background")
 })
 
-test("Escape and an outside press close an app's popup and restore focus", () => {
+test("keysFirst sees Escape before the popup dismisses it", () => {
   let open = true
+  let consumes = true
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    keysFirst: (pressed) => consumes && pressed.name === "escape",
+  })
   const Custom = definePrimitive({
     name: "custom-popup",
     state: () => ({}),
-    api: () => {
-      const popup = createPopup({
-        open: {
-          get: () => open,
-          set: (value) => {
-            open = value
-            return true
-          },
-        },
-        closeOnOutsidePress: () => true,
-        initialFocus: () => "inside",
-        finalFocus: () => "outside",
-      })
-      return { popup }
-    },
+    api: () => ({ popup }),
     slots: (slot, Root) => {
       const Content = slot("content", {
         present: () => open,
-        trap: (part) => part.api.popup.trap(),
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      Custom.Root(frame, { id: "popup" }, (root) => Custom.Content(root, frame.rect)),
+  })
+  app.press("escape")
+  assert.equal(open, true, "the popup's own key handled Escape")
+  consumes = false
+  app.press("escape")
+  assert.equal(open, false)
+})
+
+test("Escape and an outside press close an app's popup and restore focus", () => {
+  let open = true
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    closeOnOutsidePress: () => true,
+    initialFocus: () => "inside",
+    finalFocus: () => "outside",
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
         draw: (part) => {
           Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
             Button.Content(root, part.rect),
