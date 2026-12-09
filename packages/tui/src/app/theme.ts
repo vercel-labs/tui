@@ -132,9 +132,19 @@ function mergeStyles(under: StyleInput, over: StyleInput) {
  * so a list on a colored surface still shows where it is.
  */
 function instanceStyle(part: StyleInput, instance: StyleInput) {
-  const merged = mergeStyles(part, instance)
-  merged.bg = part.bg ?? instance.bg
-  return merged
+  // One literal in one key order: the background is the part's when it sets one, and every
+  // other setting is the instance's. Never create the style and then change a field.
+  return {
+    fg: instance.fg ?? part.fg,
+    bg: part.bg ?? instance.bg,
+    bold: instance.bold ?? part.bold,
+    dim: instance.dim ?? part.dim,
+    italic: instance.italic ?? part.italic,
+    underline: instance.underline ?? part.underline,
+    inverse: instance.inverse ?? part.inverse,
+    strikethrough: instance.strikethrough ?? part.strikethrough,
+    link: instance.link ?? part.link,
+  }
 }
 
 // The most a channel's hex digits can hold, by how many there are: 15, 255, 4095 or 65535.
@@ -249,7 +259,7 @@ function surfaceFor(background: string): StyleInput {
  */
 function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
   const surface = surfaceOfTint(theme, frame.tint)
-  if (instance?.bg === undefined && (surface !== null || theme.surface === "auto")) {
+  if (instance?.bg === undefined && (surface !== null || typeof theme.surface === "string")) {
     // The row's look changes when the terminal says what its background is.
     frame.surfaceUsed = true
   }
@@ -283,7 +293,7 @@ function surfaceOf(theme: Theme, tint: StyleInput | null) {
 
 function surfaceOfTint(theme: Theme, tint: StyleInput | null) {
   const surface = theme.surface
-  if (surface === "auto") {
+  if (typeof surface === "string") {
     return tint
   }
   return surface !== undefined && surface.bg !== undefined ? surface : null
@@ -328,7 +338,7 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
     surface:
       surface === undefined
         ? under
-        : surface === "auto" || under === undefined || under === "auto"
+        : typeof surface === "string" || under === undefined || typeof under === "string"
           ? surface
           : mergeStyles(under, surface),
   }

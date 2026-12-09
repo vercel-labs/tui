@@ -78,6 +78,15 @@ test("code blocks keep their spaces and break anywhere; tables fit their width",
     "  }",
   ])
   assert.deepEqual(render("| A | B |\n|---|:-:|\n| x | a long cell |", 14), [
+    "┌───┬────────┐",
+    "│ A │ B      │",
+    "├───┼────────┤",
+    "│ x │ a long │",
+    "│   │ cell   │",
+    "└───┴────────┘",
+  ])
+  const open = createMarkdown(styles, undefined, { tables: { border: "open" } })
+  assert.deepEqual(rows(open.lines("| A | B |\n|---|:-:|\n| x | a long cell |", 14)), [
     "A │ B",
     "──┼───────────",
     "x │ a long",

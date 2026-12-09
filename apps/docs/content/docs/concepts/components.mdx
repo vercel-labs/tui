@@ -28,13 +28,14 @@ A component is a `Root` plus one or more parts. Draw the root with the frame, it
 | `Select`        | `Root`, `Content`, `Item`  | One item from a list, opened below the field when focused.                                                     |
 | `Tabs`          | `Root`, `List`, `Item`     | Opens one tab at a time. Left and Right move.                                                                  |
 | `Table`         | `Root`, `Content`, `Item`  | Shows rows and columns and picks one row or several. Header row is drawn by `Content`.                         |
+| `Form`          | `Root`, `Content`          | Labeled fields that validate on submit and draw each error under its field.                                    |
 | `Tree`          | `Root`, `Content`, `Item`  | Picks one node from nested nodes. Right and Left expand and collapse; the keys follow visible rows.            |
 | `Input`         | `Root`, `Field`            | One line of text, edited like a shell.                                                                         |
 | `Textarea`      | `Root`, `Field`            | Wrapped text with a cursor. Enter starts a new line unless `onSubmit` is given.                                |
 | `Dialog`        | `Root`, `Content`          | A box over everything else. While open, keys and focus stay inside it.                                         |
 | `ScrollArea`    | `Root`, `Viewport`         | Content taller than its view, with a scroll bar.                                                               |
 
-`Listbox.Content` scrolls to the highlight and draws `items` when it is given no body. A body draws the items itself, anywhere in the rect: each `Item` it draws keeps its click, and gets the style the component would have drawn it in as `item.style`. The same holds for the `Item` of a `CheckboxGroup`, `RadioGroup`, `Select`, `Tabs`, `Table`, and `Tree`, and for a `Slider`'s `Track`; see [Customizing components](/docs/guides/customizing). `ScrollArea.Viewport` draws `lines`, or tells a body how many rows are in view with `total`. `Dialog.Content` draws a border and traps the keys. Every component also takes `theme` and `style` for that instance; see [Per-instance styles](#per-instance-styles).
+`Listbox.Content` scrolls to the highlight and draws `items` when it is given no body. A body draws the items itself, anywhere in the rect: each `Item` it draws keeps its click, and gets the style the component would have drawn it in as `item.style`. The same holds for the `Item` of a `CheckboxGroup`, `RadioGroup`, `Select`, `Tabs`, `Table`, and `Tree`, and for a `Slider`'s `Track`; see [Customizing components](/docs/guides/customizing). `ScrollArea.Viewport` draws `lines`, or tells a body how many rows are in view with `total`. `Dialog.Content` draws a border and traps the keys. `Input.Field` and `Textarea.Field` draw their text and cursor, and `Input.Message` and `Textarea.Message` draw an error or a description in a row under the field. Every component also takes `theme` and `style` for that instance; see [Per-instance styles](#per-instance-styles).
 
 Roots also take the focus props: `autoFocus` asks for the focus when nothing else does, `tabIndex` sets the place in Tab order, `focusable: false` leaves the component out of Tab order, `autoFocus` and `app.focus` and takes no keys while the wheel under it still scrolls it, `disabled` additionally stops clicks and the wheel, and `onFocus(details)` and `onBlur(details)` hear each change once. The app moves the focus with `app.focus(id)`, where `id` is a component's `id` or one of its part ids, and reads it with `app.focused()`. Tab visits parts with a `tabIndex` first, lowest first, then the rest in draw order. A part built with `definePrimitive` can accept Tab itself with the `acceptsTab` slot option.
 
@@ -423,6 +424,48 @@ console.log(state.picked)
 ```
 
 Tab moved the focus from the input to the list. Enter then picked the highlighted item, and the `onValueChange` callback recorded it.
+
+## Forms
+
+`Form` draws a set of labeled fields and submits them once. A field has `required`, or a `validate(value, values)` that returns an error message or null. An invalid submit draws each message under its field, marks the field invalid, focuses the first invalid field, and does not call `onSubmit`. A field's error clears on the next change that makes it valid. Enter submits from a text field, Ctrl+Enter from a textarea, and Escape calls `onCancel` while it is given. A field's focus id is `<form id>:<field name>/field`, so a test app can read which field has the focus. A form marked `agent: "secret"` redacts every field's value in agent snapshots and change events, `agent: "hidden"` leaves the fields and their changes out, and a field's own stricter setting wins. A form marked `disabled` disables every field: Tab skips them, they take no edits, and the form won't submit.
+
+```ts
+import assert from "node:assert/strict"
+import { createTestApp, Form, type Frame } from "tui"
+
+const submitted: Record<string, string>[] = []
+
+function view(frame: Frame) {
+  Form.Root(
+    frame,
+    {
+      id: "profile",
+      fields: [
+        { name: "name", label: "Name", required: true },
+        { name: "slug", label: "Slug", defaultValue: "ada", readOnly: true },
+        { name: "bio", label: "Bio", type: "textarea", rows: 2, description: "A short bio." },
+      ],
+      onSubmit: (values) => submitted.push(values),
+    },
+    (root) => Form.Content(root, frame.rect),
+  )
+}
+
+const app = createTestApp({ columns: 30, rows: 10, view })
+app.press("enter")
+assert.equal(submitted.length, 0)
+assert.equal(app.focused(), "profile:name/field")
+app.type("Ada")
+app.press("enter")
+assert.equal(submitted.length, 1)
+const values = submitted[0] ?? {}
+assert.equal(values.name, "Ada")
+assert.equal(values.slug, "ada")
+assert.equal(values.bio, "")
+console.log(app.screen().join("\n"))
+```
+
+The first Enter found the name empty, so the form focused `profile:name/field` and drew `Required` under it. Typing `Ada` cleared the error, and the second Enter called `onSubmit` with every value in field order. The read-only slug and any disabled field keep their values but are skipped by Tab.
 
 ## Trees
 

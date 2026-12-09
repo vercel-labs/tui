@@ -4,6 +4,7 @@ import {
   type AgentChange,
   type AgentEntry,
   type AgentValue,
+  REDACTED,
   runAsAgent,
 } from "../primitive/primitive.ts"
 
@@ -90,7 +91,6 @@ interface AgentResult {
   snapshot: AgentSnapshot
 }
 
-const REDACTED = "[redacted]"
 const MASK = "#"
 const BUILT_IN = ["focus", "press", "type"]
 
@@ -340,6 +340,10 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
         return ""
       }
       for (const shortcut of step.args) {
+        const name = shortcut.split("+").pop() ?? ""
+        if (name === "focus" || name === "blur") {
+          return `not a key an agent can press: "${shortcut}"`
+        }
         if (!mayTake(focusedRoot())) {
           return "refused"
         }

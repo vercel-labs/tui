@@ -513,6 +513,11 @@ test("the default theme has a style for each state, and a theme merges by role",
   assert.equal(merged.selection.fg, 7)
   assert.equal(merged.selection.bg, 8)
   assert.equal(merged.primary, defaultTheme.primary)
+  // A theme's surface survives an override of any ordinary role, and a surface override merges.
+  const kept = mergeThemes({ ...defaultTheme, surface: { bg: 5 } }, { primary: { fg: 5 } })
+  assert.deepEqual(kept.surface, { bg: 5 })
+  const changed = mergeThemes(defaultTheme, { surface: { bg: 5 } })
+  assert.deepEqual(changed.surface, { bg: 5 })
 })
 
 /** A row or more of a 30-column screen. */
