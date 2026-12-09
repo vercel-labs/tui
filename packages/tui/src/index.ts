@@ -174,6 +174,11 @@ export {
 } from "./behaviors/text-editing.ts"
 export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
 export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
+export {
+  createGridNavigation,
+  type GridCell,
+  type GridNavigationOptions,
+} from "./behaviors/grid-navigation.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Form, type FormField, type FormProps } from "./components/form.ts"
 export { Input, type InputProps } from "./components/input.ts"

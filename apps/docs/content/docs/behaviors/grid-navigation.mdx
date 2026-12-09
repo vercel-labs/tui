@@ -1,0 +1,68 @@
+---
+title: Grid Navigation
+description: Move a highlight through a grid of rows and columns, wrapping only where asked.
+type: reference
+---
+
+`createGridNavigation` says where a key moves in a 2D grid of cells. It reads a cell and a key and returns the next cell, skipping disabled cells in the direction of travel. It draws nothing, so a calendar, a table, or a board can share it.
+
+```ts
+import { createGridNavigation, runApp, text } from "tui"
+
+let at = { row: 0, column: 0 }
+let redraw = () => {}
+const rows = 3
+const columns = 4
+const grid = createGridNavigation({ rows: () => rows, columns: () => columns, wrapRow: () => true })
+
+runApp({
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const current = at.row === row && at.column === column
+        text(
+          frame,
+          column * 4,
+          row,
+          current ? "[##]" : "[  ]",
+          current ? frame.theme.primary : undefined,
+        )
+      }
+    }
+  },
+  keys: (key) => {
+    const next = grid.move(at, key)
+    if (!next || (next.row === at.row && next.column === at.column)) {
+      return false
+    }
+    at = next
+    redraw()
+    return true
+  },
+})
+```
+
+## Options
+
+| Option          | What it does                                                                         |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `rows()`        | How many rows the grid has.                                                          |
+| `columns()`     | How many columns it has.                                                             |
+| `loopRows()`    | Whether moving past the first or last row wraps. False unless set.                   |
+| `loopColumns()` | Whether moving past a row's ends wraps within that row. False unless set.            |
+| `wrapRow()`     | Whether Left at a row's start and Right at its end move to the previous or next row. |
+| `page()`        | Rows PageUp and PageDown move. 10 unless set.                                        |
+| `isDisabled()`  | Whether a cell is skipped.                                                           |
+
+## What it returns
+
+| Method          | What it does                                                                      |
+| --------------- | --------------------------------------------------------------------------------- |
+| `move(at, key)` | The next cell, or null when the key does not move or nothing enabled is in reach. |
+
+The arrows move one cell. Home and End go to the row's first and last enabled cell; Ctrl+Home and Ctrl+End go to the grid's first and last enabled cell. PageUp and PageDown move by `page` rows and clamp at the ends. Disabled cells are passed over in the direction of travel, including across a wrap.
+
+## Built-in components
+
+No built-in component uses it yet. It is for calendars, boards, and tables with a cell highlight.
