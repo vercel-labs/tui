@@ -32,7 +32,7 @@ interface RangeOptions {
 }
 
 function precisionOf(step: number) {
-  if (!(step > 0)) {
+  if (!Number.isFinite(step) || step === 0) {
     return 0
   }
   const text = String(step)
@@ -176,7 +176,13 @@ function createRange(options: RangeOptions) {
     if (first > last) {
       return false
     }
-    const next = clamp(snapToStep(value, min(), max(), size), first, last)
+    let next = clamp(snapToStep(value, min(), max(), size), first, last)
+    // The bounds are reachable even when the step grid stops short of them.
+    if (upper >= max() && value >= max()) {
+      next = max()
+    } else if (lower <= min() && value <= min()) {
+      next = min()
+    }
     if (next === before) {
       return false
     }

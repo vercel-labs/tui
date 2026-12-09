@@ -100,6 +100,19 @@ test("a fractional step and a fractional origin stay on the same grid", () => {
   assert.equal(snapToStep(0.83, 0.05, 1, 0.25), 0.8)
 })
 
+test("a negative fractional origin keeps its precision", () => {
+  assert.equal(snapToStep(-0.35, -0.55, 0, 0.1), -0.35)
+  assert.equal(snapToStep(-0.34, -0.55, 0, 0.1), -0.35)
+})
+
+test("the maximum is reachable when it is off the step grid", () => {
+  const run = harness([90], { step: 30 })
+  assert.equal(run.range.keys(key("end")), true)
+  assert.deepEqual(run.values, [100])
+  run.range.setThumb(0, 100, "item-press", null)
+  assert.deepEqual(run.values, [100])
+})
+
 test("a neighbor limit that falls between grid points still keeps the gap", () => {
   const run = harness([0.35, 0.5, 1], { gap: 1, step: 0.25 })
   run.range.setThumb(1, 0.62, "item-press", null)
