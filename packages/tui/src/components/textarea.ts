@@ -1,7 +1,14 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle } from "../app/theme.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
-import { createTextEditing, type TextEditReason } from "../behaviors/text-editing.ts"
+import {
+  createMultilineEditing,
+  textIndexAt,
+  textRowOf,
+  type TextEditReason,
+  type TextRow,
+  wrapTextRows,
+} from "../behaviors/text-editing.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -9,15 +16,8 @@ import {
   type PrimitiveContext,
   type RootProps,
 } from "../primitive/primitive.ts"
-import { type Key, matchesShortcut } from "../terminal/keys.ts"
-import {
-  breaksBetweenCodes,
-  clusterAt,
-  clusterEnd,
-  clusterWidth,
-  isBreakingSpaceCode,
-  widthOf,
-} from "../text/text.ts"
+import type { Key } from "../terminal/keys.ts"
+import { widthOf } from "../text/text.ts"
 
 /** @experimental */
 interface TextareaProps extends RootProps {
@@ -54,99 +54,11 @@ interface TextareaProps extends RootProps {
   onKey?: (key: Key) => boolean
 }
 
-/** One row as it's drawn: `value` from `start` to `end`, without its line break. */
-interface Row {
-  start: number
-  end: number
-}
-
-/**
- * The rows `value` takes `columns` wide: a row for each line, and lines longer than that wrapped
- * after their last space that fits or beside a Chinese or Japanese character, or anywhere in a
- * word longer than a row. A space where a row ends stays on it, past the edge, so every index of
- * the text is on a row.
- */
-function layout(value: string, columns: number) {
-  const room = Math.max(1, columns)
-  const rows: Row[] = []
-  let start = 0
-  while (true) {
-    const newline = value.indexOf("\n", start)
-    const stop = newline < 0 ? value.length : newline
-    // A line of ASCII only breaks at spaces: no CJK letter, glue or joiner is ASCII.
-    let plain = true
-    for (let index = start; index < stop; index++) {
-      if (value.charCodeAt(index) >= 0x80) {
-        plain = false
-        break
-      }
-    }
-    let rowStart = start
-    let used = 0
-    let breakAt = -1
-    let previousFirst = 0
-    let previousLast = 0
-    let previousWide = false
-    let at = start
-    while (at < stop) {
-      const packed = clusterAt(value, at)
-      const end = clusterEnd(packed)
-      const width = clusterWidth(packed)
-      const unit = value.charCodeAt(at)
-      const space = end === at + 1 && isBreakingSpaceCode(unit)
-      let wide = false
-      let first = unit
-      if (!plain) {
-        wide = end > at + 1 || unit >= 0x80
-        first = wide ? (value.codePointAt(at) ?? 0) : unit
-        if (!space && at > rowStart && used > 0 && (wide || previousWide)) {
-          if (breaksBetweenCodes(previousFirst, previousLast, first)) {
-            breakAt = at
-          }
-        }
-      }
-      if (used + width > room && !space && at > rowStart) {
-        const cut = breakAt > rowStart ? breakAt : at
-        rows.push({ start: rowStart, end: cut })
-        used = widthOf(value.slice(cut, at))
-        rowStart = cut
-        breakAt = -1
-      }
-      used += width
-      at = end
-      if (space) {
-        breakAt = at
-        previousWide = false
-      } else if (!plain) {
-        previousWide = wide
-        previousFirst = first
-        previousLast = wide ? value.charCodeAt(end - 1) : unit
-      }
-    }
-    rows.push({ start: rowStart, end: stop })
-    if (newline < 0) {
-      return rows
-    }
-    start = newline + 1
-  }
-}
-
-/** The row the cursor is on: at a wrap, the start of the next. */
-function rowOf(rows: Row[], cursor: number) {
-  let found = 0
-  for (let index = 0; index < rows.length; index++) {
-    if (rows[index].start <= cursor) {
-      found = index
-    }
-  }
-  return found
-}
-
 /** The rows a value last laid out to, for a width, so one frame shares one layout. */
 interface LayoutCache {
   value: string
   columns: number
-  rows: Row[]
+  rows: TextRow[]
   /** Whether a value has been laid out: until then no pair of value and width matches. */
   valid: boolean
 }
@@ -156,28 +68,12 @@ function cachedLayout(cache: LayoutCache, value: string, columns: number) {
   if (cache.valid && cache.columns === columns && cache.value === value) {
     return cache.rows
   }
-  const rows = layout(value, columns)
+  const rows = wrapTextRows(value, columns, cache.rows)
   cache.value = value
   cache.columns = columns
   cache.rows = rows
   cache.valid = true
   return rows
-}
-
-/** The index in `row` nearest to `column`, without passing it. */
-function indexAt(value: string, row: Row, column: number) {
-  let used = 0
-  let at = row.start
-  while (at < row.end) {
-    const packed = clusterAt(value, at)
-    const width = clusterWidth(packed)
-    if (used + width > column) {
-      break
-    }
-    used += width
-    at = clusterEnd(packed)
-  }
-  return at
 }
 
 function createTextarea() {
@@ -203,11 +99,11 @@ function createTextarea() {
         /** The column Up and Down keep to, or -1 until one of them is pressed. */
         goal: -1,
         /** The rows the value wrapped to last, for the width it wrapped at. */
-        layout: { value: "", columns: 0, rows: [] as Row[], valid: false },
+        layout: { value: "", columns: 0, rows: [] as TextRow[], valid: false },
       }
     },
     api: (context, state) => {
-      const editing = createTextEditing()
+      const editing = createMultilineEditing()
 
       function locked() {
         const props = context.props()
@@ -239,21 +135,6 @@ function createTextarea() {
         return true
       }
 
-      function vertical(key: Key, value: string, cursor: number) {
-        const rows = cachedLayout(state.layout, value, state.columns)
-        const at = rowOf(rows, cursor)
-        const target = key.name === "up" ? at - 1 : at + 1
-        if (target < 0 || target >= rows.length) {
-          return false
-        }
-        if (state.goal < 0) {
-          state.goal = widthOf(value.slice(rows[at].start, cursor))
-        }
-        state.cursor = indexAt(value, rows[target], state.goal)
-        context.redraw()
-        return true
-      }
-
       function edit(key: Key) {
         if (locked()) {
           return false
@@ -261,10 +142,6 @@ function createTextarea() {
         const value = state.value.get()
         const cursor = Math.max(0, Math.min(value.length, state.cursor))
         const plain = !key.ctrl && !key.alt && !key.shift
-        if ((key.name === "up" || key.name === "down") && plain) {
-          return vertical(key, value, cursor)
-        }
-        state.goal = -1
         const submit = context.props().onSubmit
         const shortcut = context.props().submitShortcut ?? "enter"
         const submits =
@@ -276,65 +153,12 @@ function createTextarea() {
           submit(value, key)
           return true
         }
-        const insert = (inserted: string, reason: TextEditReason) =>
-          change(
-            value.slice(0, cursor) + inserted + value.slice(cursor),
-            cursor + inserted.length,
-            reason,
-            key,
-          )
-        // Ctrl+J is a newline character, or a key of its own with the kitty keyboard protocol.
-        if (key.name === "enter" || key.name === "newline" || matchesShortcut(key, "ctrl+j")) {
-          return insert("\n", "input-change")
-        }
-        if (key.name === "paste") {
-          return insert(key.text.replace(/\r\n|\r/g, "\n").replace(/\t/g, "  "), "input-change")
-        }
-        const lineStart = cursor === 0 ? 0 : value.lastIndexOf("\n", cursor - 1) + 1
-        const found = value.indexOf("\n", cursor)
-        const lineEnd = found < 0 ? value.length : found
-        const ctrlLetter = (letter: string) =>
-          key.ctrl && !key.alt && key.name === "char" && key.text === letter
-        // Across a line break: what the line's own edits stop at.
-        if (cursor === lineStart && cursor > 0) {
-          if (key.name === "left") {
-            return change(value, cursor - 1, "cursor", key)
-          }
-          if (key.name === "backspace" || ctrlLetter("w")) {
-            return change(
-              value.slice(0, cursor - 1) + value.slice(cursor),
-              cursor - 1,
-              "input-change",
-              key,
-            )
-          }
-        }
-        if (cursor === lineEnd && cursor < value.length) {
-          if (key.name === "right") {
-            return change(value, cursor + 1, "cursor", key)
-          }
-          if (key.name === "delete" || ctrlLetter("d")) {
-            return change(
-              value.slice(0, cursor) + value.slice(cursor + 1),
-              cursor,
-              "input-change",
-              key,
-            )
-          }
-        }
-        const next = editing.edit(
-          { value: value.slice(lineStart, lineEnd), cursor: cursor - lineStart },
-          key,
-        )
+        const next = editing.edit({ value, cursor, goal: state.goal }, state.columns, key)
         if (next === null) {
           return false
         }
-        return change(
-          value.slice(0, lineStart) + next.value + value.slice(lineEnd),
-          lineStart + next.cursor,
-          next.reason,
-          key,
-        )
+        state.goal = next.goal
+        return change(next.value, next.cursor, next.reason, key)
       }
 
       return {
@@ -407,7 +231,7 @@ function createTextarea() {
           if (!row) {
             return false
           }
-          field.state.cursor = indexAt(value, row, mouse.x - field.rect.x)
+          field.state.cursor = textIndexAt(value, row, mouse.x - field.rect.x)
           field.state.goal = -1
           return true
         },
@@ -430,7 +254,7 @@ function createTextarea() {
             )
           }
           const rows = cachedLayout(field.state.layout, value, columns)
-          const at = rowOf(rows, cursor)
+          const at = textRowOf(rows, cursor)
           const offset = scrollIntoView(field.state.offset, at, field.rect.rows, rows.length)
           field.state.offset = offset
           const theme = field.theme
