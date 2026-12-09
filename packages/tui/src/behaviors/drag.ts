@@ -57,6 +57,7 @@ function createDrag(options: DragOptions) {
   }
   let active = false
   let started = false
+  let activeFrame: Frame | null = null
   let lastX = 0
   let lastY = 0
 
@@ -69,6 +70,8 @@ function createDrag(options: DragOptions) {
       started = false
       options.onEnd?.(sample, canceled)
     }
+    activeFrame?.releasePointer()
+    activeFrame = null
   }
 
   function update(key: Key, x: number, y: number) {
@@ -115,6 +118,7 @@ function createDrag(options: DragOptions) {
         return false
       }
       active = true
+      activeFrame = frame
       started = threshold === 0
       lastX = report.x
       lastY = report.y
