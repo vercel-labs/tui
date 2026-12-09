@@ -3,6 +3,7 @@ import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
+import { createSelection } from "../behaviors/selection.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -66,6 +67,9 @@ function createCheckboxGroup() {
       function items() {
         return context.props().items ?? NO_ITEMS
       }
+      function values() {
+        return items().map((item) => item.value)
+      }
       function labelOf(value: string) {
         const item = items().find((candidate) => candidate.value === value)
         return item ? item.label || item.value : value
@@ -76,17 +80,20 @@ function createCheckboxGroup() {
       function checked(value: string) {
         return state.value.get().includes(value)
       }
+      const selection = createSelection({
+        mode: () => "multiple",
+        values,
+        selected: () => state.value.get(),
+        has: checked,
+        set: (next, reason, key) => state.value.set(next, reason, key),
+        current,
+      })
       /** Checks an unchecked item and unchecks a checked one, keeping the items' order. */
       function toggle(value: string, key: Key | null) {
         if (context.props().disabled === true) {
           return false
         }
-        const was = state.value.get()
-        const on = !was.includes(value)
-        const next = items()
-          .map((item) => item.value)
-          .filter((candidate) => (candidate === value ? on : was.includes(candidate)))
-        return state.value.set(next, key ? "item-press" : "imperative", key)
+        return selection.toggle(value, key)
       }
       function submit(key: Key | null) {
         if (context.props().disabled === true) {
@@ -103,12 +110,21 @@ function createCheckboxGroup() {
         if (context.props().disabled === true) {
           return false
         }
-        const all = items().map((item) => item.value)
+        const all = items()
         const at = current()
-        const moved = navigation.move(all, at, key)
-        if (moved !== null) {
-          state.highlighted.set(moved, "list-navigation", key)
-          return true
+        // Navigation reads the items themselves, so an edit anywhere in an array
+        // changed in place is seen on the next key, however long the group is.
+        const index = navigation.moveIndex(
+          all.length,
+          all.findIndex((item) => item.value === at),
+          key,
+        )
+        if (index !== null) {
+          const moved = all[index]?.value
+          if (moved !== undefined) {
+            state.highlighted.set(moved, "list-navigation", key)
+            return true
+          }
         }
         const space =
           context.props().spaceSelects !== false &&
@@ -127,7 +143,7 @@ function createCheckboxGroup() {
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(all, labelOf, at, key)
+          const found = typeahead.find(values(), labelOf, at, key)
           if (found !== null) {
             state.highlighted.set(found, "list-navigation", key)
             return true

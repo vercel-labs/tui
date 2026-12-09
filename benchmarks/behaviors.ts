@@ -4,6 +4,7 @@
 
 import {
   Button,
+  CheckboxGroup,
   createTestApp,
   Dialog,
   type Frame,
@@ -216,6 +217,22 @@ function switchApp() {
   })
 }
 
+const checkboxItems: ListboxItem[] = Array.from({ length: 2000 }, (_, index) => ({
+  value: `check-${index}`,
+  label: `Check ${String(index).padStart(4, "0")}`,
+}))
+
+function checkboxApp() {
+  return createTestApp({
+    columns,
+    rows,
+    view: (frame: Frame) =>
+      CheckboxGroup.Root(frame, { id: "checks", items: checkboxItems }, (root) =>
+        CheckboxGroup.Content(root, frame.rect),
+      ),
+  })
+}
+
 function frameOf(app: ReturnType<typeof createTestApp>) {
   return () => {
     app.frame.redraw()
@@ -320,6 +337,19 @@ function cases(): Case[] {
       alloc: true,
     },
     { label: "switch frame", app: switchFrame, ops: 500, alloc: true },
+  )
+
+  const checkboxArrow = checkboxApp()
+  const checkboxFrame = checkboxApp()
+  out.push(
+    {
+      label: "checkbox 2k arrow",
+      app: checkboxArrow,
+      run: () => checkboxArrow.press("down"),
+      ops: 500,
+      alloc: true,
+    },
+    { label: "checkbox 2k frame", app: checkboxFrame, ops: 300, alloc: true },
   )
 
   const slider = sliderApp()
