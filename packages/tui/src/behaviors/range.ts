@@ -171,18 +171,25 @@ function createRange(options: RangeOptions) {
     const upper = index < all.length - 1 ? (all[index + 1] ?? max()) - gapSize : max()
     const size = step()
     const precision = Math.max(precisionOf(min()), precisionOf(size))
-    const first = round(min() + Math.ceil((lower - min()) / size - 1e-9) * size, precision)
-    const last = round(min() + Math.floor((upper - min()) / size + 1e-9) * size, precision)
+    let first = round(min() + Math.ceil((lower - min()) / size - 1e-9) * size, precision)
+    let last = round(min() + Math.floor((upper - min()) / size + 1e-9) * size, precision)
+    // The bounds are allowed even when the step grid stops short of them.
+    if (lower <= min()) {
+      first = min()
+    }
+    if (upper >= max()) {
+      last = max()
+    }
     if (first > last) {
-      return false
+      if (upper >= max() && lower <= max()) {
+        first = last = max()
+      } else if (lower <= min() && upper >= min()) {
+        first = last = min()
+      } else {
+        return false
+      }
     }
-    let next = clamp(snapToStep(value, min(), max(), size), first, last)
-    // The bounds are reachable even when the step grid stops short of them.
-    if (upper >= max() && value >= max()) {
-      next = max()
-    } else if (lower <= min() && value <= min()) {
-      next = min()
-    }
+    const next = clamp(snapToStep(value, min(), max(), size), first, last)
     if (next === before) {
       return false
     }

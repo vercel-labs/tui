@@ -113,6 +113,22 @@ test("the maximum is reachable when it is off the step grid", () => {
   assert.deepEqual(run.values, [100])
 })
 
+test("an endpoint-only interval still offers the off-grid maximum", () => {
+  let current: readonly number[] = [0.92, 0.95]
+  const range = createRange({
+    min: () => 0,
+    max: () => 1,
+    step: () => 0.3,
+    values: () => current,
+    set: (next) => {
+      current = next
+      return true
+    },
+  })
+  assert.equal(range.setThumb(1, 0.95, "item-press", null), true)
+  assert.deepEqual(current, [0.92, 1])
+})
+
 test("a neighbor limit that falls between grid points still keeps the gap", () => {
   const run = harness([0.35, 0.5, 1], { gap: 1, step: 0.25 })
   run.range.setThumb(1, 0.62, "item-press", null)
