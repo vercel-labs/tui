@@ -1,39 +1,41 @@
-import { createInputHistory, Input, runApp, text } from "tui"
+import { createInputHistory, createTextEditing, runApp, text } from "tui"
 
 const entries = ["git status", "pnpm test"]
 let value = ""
-let redraw = () => {}
+let cursor = 0
+const editing = createTextEditing()
 const history = createInputHistory({
   entries: () => entries,
   read: () => value,
   write: (next) => {
     value = next
-    redraw()
+    cursor = next.length
     return true
   },
 })
 
 runApp({
   view: (frame) => {
-    redraw = () => frame.redraw()
-    Input.Root(
-      frame,
-      {
-        id: "prompt",
-        value,
-        placeholder: "Up for history",
-        onValueChange: (next) => {
-          value = next
-        },
-        onSubmit: (next) => {
-          entries.push(next)
-          value = ""
-          history.reset()
-        },
-      },
-      (root) => Input.Field(root, { x: 0, y: 0, columns: frame.rect.columns, rows: 1 }),
-    )
-    text(frame, 0, 1, `${entries.length} entries`, frame.theme.muted)
+    text(frame, 0, 0, `> ${value}`, frame.theme.primary)
+    text(frame, 0, 1, `${entries.length} entries, Up for history`, frame.theme.muted)
   },
-  keys: (key) => history.keys(key),
+  keys: (key) => {
+    if (history.keys(key)) {
+      return true
+    }
+    if (key.name === "enter" && key.alone) {
+      entries.push(value)
+      value = ""
+      cursor = 0
+      history.reset()
+      return true
+    }
+    const next = editing.edit({ value, cursor }, key)
+    if (next === null) {
+      return false
+    }
+    value = next.value
+    cursor = next.cursor
+    return true
+  },
 })
