@@ -259,7 +259,7 @@ function surfaceFor(background: string): StyleInput {
  */
 function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
   const surface = surfaceOfTint(theme, frame.tint)
-  if (instance?.bg === undefined && (surface !== null || theme.surface === "auto")) {
+  if (instance?.bg === undefined && (surface !== null || typeof theme.surface === "string")) {
     // The row's look changes when the terminal says what its background is.
     frame.surfaceUsed = true
   }
@@ -306,16 +306,6 @@ function surfaceOfTint(theme: Theme, tint: StyleInput | null) {
  */
 function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
   if (!over) {
-    return theme
-  }
-  let changed = over.surface !== undefined
-  for (const role of ROLES) {
-    if (over[role] !== undefined) {
-      changed = true
-      break
-    }
-  }
-  if (!changed) {
     return theme
   }
   // Written out, so the result has one shape: spreading and indexing by role at run time builds
