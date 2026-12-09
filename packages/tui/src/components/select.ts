@@ -111,13 +111,12 @@ function createSelect() {
       offset: 0,
     }),
     api: (context, state) => {
-      const navigation = createListNavigation({ loop: context.props().loop ?? true })
+      const navigation = createListNavigation({
+        loop: () => context.props().loop ?? true,
+      })
       const typeahead = createTypeahead()
       function items() {
         return itemsOf(context.props())
-      }
-      function values() {
-        return items().map((item) => item.value)
       }
       function current() {
         return currentOf(state, context.props())
@@ -158,18 +157,33 @@ function createSelect() {
           const opens = key.alone && plain && (key.name === "enter" || key.name === "down" || space)
           return opens ? openList(key) : false
         }
-        const all = values()
+        // Navigation and typeahead read the items themselves, so an edit anywhere
+        // in an array changed in place is seen on the next key.
+        const all = items()
         const at = current()
-        const moved = navigation.move(all, at, key)
+        const from = all.findIndex((item) => item.value === at)
+        const index = navigation.moveIndex(all.length, from, key)
+        const moved = index === null ? null : (all[index]?.value ?? null)
         if (moved !== null) {
           state.highlighted.set(moved, "list-navigation", key)
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeahead.find(all, (item) => labelOf(items(), item), at, key)
+          const found = typeahead.findIndex(
+            all.length,
+            (position) => {
+              const item = all[position]
+              return item ? item.label || item.value : ""
+            },
+            from,
+            key,
+          )
           if (found !== null) {
-            state.highlighted.set(found, "list-navigation", key)
-            return true
+            const next = all[found]?.value
+            if (next !== undefined) {
+              state.highlighted.set(next, "list-navigation", key)
+              return true
+            }
           }
         }
         if (key.name === "escape") {

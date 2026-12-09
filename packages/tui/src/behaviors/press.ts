@@ -4,8 +4,11 @@ import type { Key } from "../terminal/keys.ts"
 interface PressOptions {
   /** Whether it can be pressed now. */
   disabled?: () => boolean
-  /** Runs when Enter, Space, a left click, or a program presses it. */
-  onPress: (key: Key | null) => void
+  /**
+   * Runs when Enter, Space, a left click, or a program presses it. Returning false says the
+   * control did not take the press, so a key bubbles to the app.
+   */
+  onPress: (key: Key | null) => unknown
   /** Whether Space presses it along with Enter. True unless set. */
   space?: () => boolean
 }
@@ -23,8 +26,7 @@ function createPress(options: PressOptions) {
     if (disabled()) {
       return false
     }
-    options.onPress(key)
-    return true
+    return options.onPress(key) !== false
   }
   function keys(key: Key) {
     if (disabled() || !key.alone) {
@@ -47,7 +49,8 @@ function createPress(options: PressOptions) {
     if (disabled() || mouse?.action !== "press" || mouse.button !== "left") {
       return false
     }
-    return press(key)
+    press(key)
+    return true
   }
   return {
     /** Whether it can be pressed now. */

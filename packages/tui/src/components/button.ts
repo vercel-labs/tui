@@ -1,12 +1,10 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
+import { createPress } from "../behaviors/press.ts"
 import { definePrimitive, type PrimitiveContext, type RootProps } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { truncate, widthOf } from "../text/text.ts"
-import { pressesKey, skippable } from "./control.ts"
-
-type ButtonState = Record<string, never>
-const EMPTY_STATE: ButtonState = {}
+import { skippable } from "./control.ts"
 
 /** @experimental */
 interface ButtonProps extends RootProps {
@@ -20,17 +18,17 @@ function createButton() {
   return definePrimitive({
     name: "button",
     raised: true,
-    state: (_context: PrimitiveContext<ButtonProps>) => EMPTY_STATE,
-    api: (context) => ({
+    state: (context: PrimitiveContext<ButtonProps>) => ({
+      activation: createPress({
+        disabled: () => context.props().disabled === true,
+        onPress: (key) => {
+          context.props().onPress?.(key)
+        },
+      }),
+    }),
+    api: (context, state) => ({
       /** Presses it, as Enter does. False when it's disabled or has no `onPress`. */
-      press: () => {
-        const press = context.props().onPress
-        if (context.props().disabled === true || !press) {
-          return false
-        }
-        press(null)
-        return true
-      },
+      press: () => (context.props().onPress ? state.activation.press(null) : false),
     }),
     agent: (root) => ({
       state: { disabled: root.props.disabled === true, label: root.props.label ?? "" },
@@ -47,21 +45,8 @@ function createButton() {
     slots: (slot, Root) => {
       const live = slot("content", {
         focusable: true,
-        keys: (key, part) => {
-          if (!pressesKey(key)) {
-            return false
-          }
-          part.props.onPress?.(key)
-          return true
-        },
-        mouse: (key, part) => {
-          const mouse = key.mouse
-          if (mouse?.action !== "press" || mouse.button !== "left") {
-            return false
-          }
-          part.props.onPress?.(key)
-          return true
-        },
+        keys: (key, part) => part.state.activation.keys(key),
+        mouse: (key, part) => part.state.activation.mouse(key),
         draw: (part) => drawButton(part),
       })
       const off = slot("content", { draw: (part) => drawButton(part) })

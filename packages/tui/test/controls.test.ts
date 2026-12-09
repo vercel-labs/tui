@@ -46,6 +46,24 @@ test("a button presses with Enter, Space and a click, and only while it has the 
   assert.deepEqual(pressed, ["ok", "ok", "cancel", "ok"])
 })
 
+test("a button's api presses its activation", () => {
+  let presses = 0
+  let api: { press: () => boolean } | undefined
+  createTestApp({
+    columns: 40,
+    rows: 1,
+    view: (frame) =>
+      Button.Root(frame, { id: "ok", label: "OK", onPress: () => presses++ }, (root) => {
+        api = root.api
+        return Button.Content(root, line("", 0))
+      }),
+  })
+  assert.ok(api)
+  assert.equal(api.press(), true)
+  assert.equal(api.press(), true)
+  assert.equal(presses, 2)
+})
+
 test("a disabled button is skipped by Tab, draws muted, and takes no keys or clicks", () => {
   let presses = 0
   const app = createTestApp({
@@ -278,6 +296,32 @@ test("a switch toggles with Space, Enter and a click, and stays controlled when 
   app.click(1, 0)
   assert.deepEqual(changes, [true, false, true])
   assert.deepEqual(app.screen(), ["━━● Dark", "○── Mute"])
+})
+
+test("a canceled switch key bubbles to the app", () => {
+  const seen: string[] = []
+  const app = createTestApp({
+    columns: 40,
+    rows: 1,
+    view: (frame) =>
+      Switch.Root(
+        frame,
+        {
+          id: "dark",
+          label: "Dark",
+          onCheckedChange: (_value, details) => details.cancel(),
+        },
+        (root) => Switch.Content(root, frame.rect),
+      ),
+    keys: (key) => {
+      seen.push(key.name)
+      return false
+    },
+  })
+  app.press("space")
+  app.press("enter")
+  assert.deepEqual(seen, ["char", "enter"])
+  assert.deepEqual(app.screen(), ["○── Dark"])
 })
 
 test("a disabled switch draws muted and ignores keys", () => {
@@ -522,6 +566,65 @@ test("Escape closes a select without choosing, and a click chooses a row", () =>
   app.click(2, 3)
   assert.deepEqual(changes, ["cherry"])
   assert.equal(app.screen()[0], "Cherry ▾")
+})
+
+test("an open select reads a middle value changed in place on the next arrow", () => {
+  const live = Array.from({ length: 2000 }, (_, index) => ({
+    value: `item-${index}`,
+    label: `Item ${index}`,
+  }))
+  let highlighted = ""
+  const app = createTestApp({
+    columns: 40,
+    rows: 4,
+    view: (frame) =>
+      Select.Root(
+        frame,
+        {
+          id: "pick",
+          items: live,
+          defaultOpen: true,
+          defaultHighlighted: "item-1000",
+          onHighlight: (value) => (highlighted = value),
+        },
+        (root) => Select.Content(root, frame.rect),
+      ),
+  })
+  app.press("down")
+  assert.equal(highlighted, "item-1001")
+  live[1002] = { value: "changed", label: "Changed" }
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(highlighted, "changed")
+})
+
+test("an open select reads loop from the current props", () => {
+  let loop = true
+  let highlighted = ""
+  const app = createTestApp({
+    columns: 40,
+    rows: 4,
+    view: (frame) =>
+      Select.Root(
+        frame,
+        {
+          id: "pick",
+          items: fruits,
+          defaultOpen: true,
+          loop,
+          onHighlight: (value) => (highlighted = value),
+        },
+        (root) => Select.Content(root, frame.rect),
+      ),
+  })
+  app.press("up")
+  assert.equal(highlighted, "cherry")
+  loop = false
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(highlighted, "cherry", "the last item stays when looping is off")
 })
 
 test("a controlled select reports opening and choosing while the owner decides", () => {
