@@ -103,6 +103,64 @@ test("a radio group moves with the arrows and chooses as it moves", () => {
   assert.deepEqual(app.screen(), ["◉ Apple", "○ Banana", "○ Cherry"])
 })
 
+test("in-place radio item changes reach navigation after a redraw", () => {
+  const live = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ]
+  let value = ""
+  const app = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame) =>
+      RadioGroup.Root(
+        frame,
+        { id: "radio", items: live, onValueChange: (next) => (value = next) },
+        (root) => RadioGroup.Content(root, frame.rect),
+      ),
+  })
+  live[1] = { value: "beta", label: "Beta" }
+  app.frame.redraw()
+  app.settle()
+  app.press("end")
+  assert.equal(value, "beta")
+  live.push({ value: "gamma", label: "Gamma" })
+  app.frame.redraw()
+  app.settle()
+  app.press("end")
+  assert.equal(value, "gamma")
+})
+
+test("an in-place edit in the middle of a long radio group reaches the next arrow", () => {
+  const live = Array.from({ length: 2000 }, (_, index) => ({
+    value: `radio-${index}`,
+    label: `Radio ${index}`,
+  }))
+  let value = ""
+  const app = createTestApp({
+    columns: 24,
+    rows: 3,
+    view: (frame) =>
+      RadioGroup.Root(
+        frame,
+        {
+          id: "radio",
+          items: live,
+          defaultHighlighted: "radio-1000",
+          onValueChange: (next) => (value = next),
+        },
+        (root) => RadioGroup.Content(root, frame.rect),
+      ),
+  })
+  app.press("down")
+  assert.equal(value, "radio-1001")
+  live[1002] = { value: "changed", label: "Changed" }
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(value, "changed")
+})
+
 test("a controlled radio group reports a change but keeps the owner's value", () => {
   const changes: string[] = []
   const app = createTestApp({
