@@ -86,11 +86,24 @@ interface Focusable {
   onBlur: ((details: FocusDetails) => void) | undefined
 }
 
+/**
+ * How a pointer capture ends without a release.
+ * @experimental
+ */
+interface PointerCaptureOptions {
+  /** Runs when the terminal loses focus, or Escape cancels the capture. */
+  onCancel?: () => void
+  /** Whether Escape ends the capture first: a dialog behind it and the app never see the key. */
+  cancelOnEscape?: boolean
+}
+
 /** @internal Where a part was drawn, for the mouse: the last one drawn at a cell is on top. */
 interface Region {
   rect: Rect
   /** The part that takes the focus when it's clicked: this one, or the part it's drawn in. */
   owner: string
+  /** The component that drew it: an agent step's policy is judged by this one. */
+  root: string
   trapped: boolean
   /** Whether the part is disabled: it takes no clicks, and no wheel report. */
   disabled: boolean
@@ -177,6 +190,15 @@ interface Frame {
    * drawing, and it stops once none does. `createSpring` and `createTransition` call it for you.
    */
   animate: () => void
+  /**
+   * Takes every drag, move and release report from a press until the button is released,
+   * wherever the pointer goes: a one-row track or one-column divider keeps dragging outside
+   * it. Call it from a part's `mouse` handler while it takes the press. `handler` gets each
+   * report and returns whether it took it; the capture ends after the release reaches it.
+   * Losing the terminal's focus ends it, and with `cancelOnEscape` Escape ends it before an
+   * open dialog or the app sees the key. `onCancel` runs for either.
+   */
+  capturePointer: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
   /** @internal Whether this frame asked for another. */
   animating: boolean
   /** The cell the mouse was last at, in an app with `mouse`; -1 for both until it moves. */
@@ -276,6 +298,7 @@ function createFrame(
     held: () => false,
     copy: () => {},
     animate: () => {},
+    capturePointer: () => {},
     animating: false,
     pointer: { x: -1, y: -1 },
     graphics: false,
@@ -644,6 +667,7 @@ export {
   inset,
   type Layer,
   paint,
+  type PointerCaptureOptions,
   type Region,
   split,
   type SplitSize,

@@ -168,11 +168,23 @@ export {
   wheelOffset,
 } from "./behaviors/scroll.ts"
 export {
+  createMultilineEditing,
   createTextEditing,
-  type TextEditingState,
+  type MultilineEditingState,
+  textIndexAt,
+  textRowOf,
   type TextEditReason,
+  type TextEditingState,
+  type TextRow,
+  wrapTextRows,
 } from "./behaviors/text-editing.ts"
 export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
+export {
+  createDismiss,
+  type DismissAttempt,
+  type DismissOptions,
+  type DismissReason,
+} from "./behaviors/dismiss.ts"
 export { createList, type ListBehaviorOptions } from "./behaviors/list.ts"
 export {
   createRange,
@@ -181,13 +193,21 @@ export {
   type RangeOptions,
   type RangeOrientation,
 } from "./behaviors/range.ts"
+export { createPress, type PressOptions } from "./behaviors/press.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Form, type FormField, type FormProps } from "./components/form.ts"
 export { Input, type InputProps } from "./components/input.ts"
 export { Listbox, type ListboxItem, type ListboxProps } from "./components/listbox.ts"
 export { ScrollArea, type ScrollAreaProps } from "./components/scroll-area.ts"
 export { Textarea, type TextareaProps } from "./components/textarea.ts"
-export { createMarkdown, drawLines, type Line, type Span } from "./markdown/markdown.ts"
+export {
+  createMarkdown,
+  drawLines,
+  type Line,
+  type MarkdownOptions,
+  type MarkdownTableOptions,
+  type Span,
+} from "./markdown/markdown.ts"
 export { CheckboxGroup, type CheckboxGroupProps } from "./components/checkbox-group.ts"
 export { Tabs, type TabsProps } from "./components/tabs.ts"
 export { Table, type TableColumn, type TableProps, type TableRow } from "./components/table.ts"

@@ -281,6 +281,16 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   frame.beginFocusTransaction = beginFocusTransaction
   frame.endFocusTransaction = endFocusTransaction
 
+  // The part that has the pointer, until its button is released or the terminal loses focus.
+  frame.capturePointer = (handler, settings) => {
+    captured = {
+      handler,
+      onCancel: settings?.onCancel,
+      cancelOnEscape: settings?.cancelOnEscape === true,
+      root: captureRoot,
+    }
+  }
+
   function draw() {
     const now = clock()
     frame.delta = frame.generation ? Math.max(0, now - frame.time) : 0
@@ -304,6 +314,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   let focusHeard: Focusable | null = null
   // The focus saved for each open layer, by its id: where it goes back when it closes.
   const savedFocus = new Map<string, string>()
+  // The handler a press gave the pointer to, with how that capture ends and what took it.
+  let captured: {
+    handler: (key: Key) => boolean
+    onCancel: (() => void) | undefined
+    cancelOnEscape: boolean
+    root: string
+  } | null = null
+  // The component whose mouse handler is running, so a new capture knows which one took it.
+  let captureRoot = ""
   // The layers drawn in the frame before.
   const openLayers: Layer[] = []
 
@@ -826,6 +845,18 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     }
   }
 
+  /** A mouse report no part took: to the app's keys, unless an open dialog keeps them out. */
+  function unhandledMouse(item: Key) {
+    if (modalOpen()) {
+      return UNHANDLED
+    }
+    if (options.keys?.(item, frame)) {
+      frame.redraw()
+      return APP
+    }
+    return UNHANDLED
+  }
+
   /** A mouse key: to the part under it, from the top, then the app's keys. */
   function point(item: Key, mouse: Mouse) {
     frame.pointer.x = mouse.x
@@ -853,16 +884,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         if (region.disabled) {
           continue
         }
-        if (region.wheel?.(item) || region.mouse?.(item)) {
+        captureRoot = region.root
+        const took = region.wheel?.(item) === true || region.mouse?.(item) === true
+        captureRoot = ""
+        if (took) {
           frame.redraw()
           return COMPONENT
         }
       }
-      if (!trapping && options.keys?.(item, frame)) {
-        frame.redraw()
-        return APP
-      }
-      return UNHANDLED
+      return trapping ? UNHANDLED : unhandledMouse(item)
     }
     for (let index = regions.length - 1; index >= 0; index--) {
       const region = regions[index]
@@ -873,12 +903,20 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       if (click && region.owner && !region.disabled) {
         focus(region.owner, "click")
       }
-      if (!region.disabled && region.mouse?.(item)) {
+      let tookMouse = false
+      if (!region.disabled) {
+        captureRoot = region.root
+        tookMouse = region.mouse?.(item) === true
+        captureRoot = ""
+      }
+      if (tookMouse) {
         frame.redraw()
         return COMPONENT
       }
       if (click && !region.disabled && (region.owner || region.press)) {
+        captureRoot = region.root
         region.press?.(item)
+        captureRoot = ""
         frame.redraw()
         return COMPONENT
       }
@@ -900,17 +938,55 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (trapping) {
       return UNHANDLED
     }
-    if (options.keys?.(item, frame)) {
-      frame.redraw()
-      return APP
+    return unhandledMouse(item)
+  }
+
+  /** Whether the agent's step allows the component that owns the capture to be changed. */
+  function mayCancelCapture(root: string) {
+    const allowed = frame.keysFirstAllowed
+    if (!allowed) {
+      return true
     }
-    return UNHANDLED
+    return root !== "" && allowed(root)
   }
 
   function route(item: Key) {
     if (item.name === "reply") {
       // The terminal's background: kept, and passed on for an app that asked for its own use.
       setBackground(backgroundFrom(item.text))
+    }
+    const mouse = item.mouse
+    if (mouse && captured !== null) {
+      const action = mouse.action
+      if (action === "drag" || action === "move" || action === "release") {
+        frame.pointer.x = mouse.x
+        frame.pointer.y = mouse.y
+        const active = captured
+        const handled = active.handler(item)
+        if (action === "release") {
+          captured = null
+        }
+        if (handled) {
+          frame.redraw()
+          return COMPONENT
+        }
+        return unhandledMouse(item)
+      }
+    } else if (!mouse && captured !== null) {
+      if (item.name === "blur" && mayCancelCapture(captured.root)) {
+        const cancel = captured.onCancel
+        captured = null
+        cancel?.()
+      } else if (
+        item.name === "escape" &&
+        captured.cancelOnEscape &&
+        mayCancelCapture(captured.root)
+      ) {
+        const cancel = captured.onCancel
+        captured = null
+        cancel?.()
+        return APP
+      }
     }
     if (track(item)) {
       return UNHANDLED
