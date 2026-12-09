@@ -191,16 +191,24 @@ interface Frame {
    */
   animate: () => void
   /**
-   * Takes every drag, move and release report from a press until the button is released,
-   * wherever the pointer goes: a one-row track or one-column divider keeps dragging outside
-   * it. Call it from a part's `mouse` handler while it takes the press. `handler` gets each
-   * report and returns whether it took it; the capture ends after the release reaches it.
-   * Losing the terminal's focus ends it, and with `cancelOnEscape` Escape ends it before an
-   * open dialog or the app sees the key. `onCancel` runs for either.
+   * Starts a pointer capture. `capturePointer(frame, ...)` and `installPointerCapture(frame)`
+   * set it, so an app that never captures the pointer does not link the behavior.
    */
-  capturePointer: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
-  /** Stops a pointer capture without running its `onCancel`, as a drag that refuses itself does. */
-  releasePointer: () => void
+  capturePointer?: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
+  /** Stops a capture without running its `onCancel`. Installed with `capturePointer`. */
+  releasePointer?: () => void
+  /**
+   * @internal Runs a key through the active pointer capture: 0 when it leaves the key alone,
+   * 1 when a component took it, 2 when the app did, 3 when the capture took the report but
+   * left it unhandled (the app then treats it as an unhandled mouse report). `capturePointer`
+   * sets it, and it clears on release.
+   */
+  captureKey: ((key: Key) => 0 | 1 | 2 | 3) | null
+  /**
+   * @internal The component whose mouse handler is running, so a capture remembers which one
+   * took the press.
+   */
+  pointerRoot: string
   /** @internal Whether this frame asked for another. */
   animating: boolean
   /** The cell the mouse was last at, in an app with `mouse`; -1 for both until it moves. */
@@ -300,8 +308,8 @@ function createFrame(
     held: () => false,
     copy: () => {},
     animate: () => {},
-    capturePointer: () => {},
-    releasePointer: () => {},
+    captureKey: null,
+    pointerRoot: "",
     animating: false,
     pointer: { x: -1, y: -1 },
     graphics: false,
@@ -669,8 +677,8 @@ export {
   type Frame,
   inset,
   type Layer,
-  paint,
   type PointerCaptureOptions,
+  paint,
   type Region,
   split,
   type SplitSize,

@@ -7,6 +7,7 @@ import {
   text,
   type TerminalInput,
   type TerminalOutput,
+  capturePointer,
 } from "../src/index.ts"
 
 function fakeTerminal(columns = 40, rows = 6) {
@@ -272,7 +273,7 @@ test("a mouse app asks for focus reports, so a blur ends a capture", () => {
           if (key.mouse?.action !== "press") {
             return false
           }
-          part.frame.capturePointer(() => true, { onCancel: () => canceled++ })
+          capturePointer(part.frame, () => true, { onCancel: () => canceled++ })
           return true
         },
       })

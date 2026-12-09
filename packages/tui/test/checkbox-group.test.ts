@@ -46,6 +46,36 @@ test("Space checks and unchecks; the values keep the items' order; Enter submits
   assert.deepEqual(app.screen()[1], "◼ Test")
 })
 
+test("an in-place edit in the middle of a long checkbox group reaches the next arrow", () => {
+  const live = Array.from({ length: 2000 }, (_, index) => ({
+    value: `check-${index}`,
+    label: `Check ${index}`,
+  }))
+  let highlighted = ""
+  const app = createTestApp({
+    columns: 24,
+    rows: 3,
+    view: (frame) =>
+      CheckboxGroup.Root(
+        frame,
+        {
+          id: "checks",
+          items: live,
+          defaultHighlighted: "check-1000",
+          onHighlight: (next) => (highlighted = next),
+        },
+        (root) => CheckboxGroup.Content(root, frame.rect),
+      ),
+  })
+  app.press("down")
+  assert.equal(highlighted, "check-1001")
+  live[1002] = { value: "changed", label: "Changed" }
+  app.frame.redraw()
+  app.settle()
+  app.press("down")
+  assert.equal(highlighted, "changed")
+})
+
 test("a multiselect prompt waits for one when it's required, and leaves the labels", () => {
   const given: (readonly string[] | null)[] = []
   const app = createTestApp({

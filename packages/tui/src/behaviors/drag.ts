@@ -1,4 +1,5 @@
 import type { Frame } from "../app/frame.ts"
+import { installPointerCapture } from "./capture.ts"
 import type { Key, MouseButton } from "../terminal/keys.ts"
 
 /** One pointer sample during a drag. Reused between moves. @experimental */
@@ -70,7 +71,7 @@ function createDrag(options: DragOptions) {
       started = false
       options.onEnd?.(sample, canceled)
     }
-    activeFrame?.releasePointer()
+    activeFrame?.releasePointer?.()
     activeFrame = null
   }
 
@@ -131,7 +132,8 @@ function createDrag(options: DragOptions) {
       sample.stepX = 0
       sample.stepY = 0
       sample.key = key
-      frame.capturePointer(
+      installPointerCapture(frame)
+      frame.capturePointer?.(
         (next) => {
           const now = next.mouse
           if (!now) {

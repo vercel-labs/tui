@@ -1,6 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createRange, type Key, type KeyName, snapToStep, stepValue } from "../src/index.ts"
+import {
+  cellOfValue,
+  createRange,
+  fractionOfValue,
+  type Key,
+  type KeyName,
+  snapToStep,
+  stepValue,
+  valueAtCellValue,
+} from "../src/index.ts"
 
 function key(name: KeyName, extra: { shift?: boolean; alt?: boolean; ctrl?: boolean } = {}): Key {
   return {
@@ -201,4 +210,32 @@ test("a disabled range takes no keys or thumb changes", () => {
   assert.equal(run.range.keys(key("right")), false)
   assert.equal(run.range.setThumb(0, 60, "item-press", null), false)
   assert.deepEqual(run.values, [50])
+})
+
+test("the pure cell helpers agree with the range's methods", () => {
+  const run = harness([50], { step: 5 })
+  assert.equal(fractionOfValue(25, 0, 100), 0.25)
+  assert.equal(fractionOfValue(-5, 0, 100), 0)
+  assert.equal(fractionOfValue(150, 0, 100), 1)
+  for (const length of [1, 2, 7, 40]) {
+    for (const value of [0, 1, 31, 50, 73, 100]) {
+      assert.equal(cellOfValue(value, 0, 100, length), run.range.cellOf(value, length))
+    }
+  }
+  const track = { x: 3, y: 2, columns: 9, rows: 4 }
+  for (let x = 0; x < 14; x++) {
+    assert.equal(
+      valueAtCellValue(x, 2, track, 0, 100, 5),
+      run.range.valueAtCell(x, 2, track),
+      `column ${x}`,
+    )
+  }
+})
+
+test("a vertical pure cell reads the maximum at the top", () => {
+  const track = { x: 0, y: 0, columns: 4, rows: 5 }
+  assert.equal(valueAtCellValue(0, 0, track, 0, 100, 5, true), 100)
+  assert.equal(valueAtCellValue(0, 4, track, 0, 100, 5, true), 0)
+  assert.equal(cellOfValue(100, 0, 100, 5, true), 0)
+  assert.equal(cellOfValue(0, 0, 100, 5, true), 4)
 })

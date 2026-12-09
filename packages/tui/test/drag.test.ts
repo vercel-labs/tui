@@ -29,33 +29,29 @@ function mouseKey(
   }
 }
 
+function escapeKey(): Key {
+  return {
+    name: "escape",
+    text: "",
+    base: "escape",
+    event: "press",
+    ctrl: false,
+    alt: false,
+    shift: false,
+    alone: true,
+  }
+}
+
 function fakeFrame() {
-  let handler: ((key: Key) => boolean) | null = null
-  let options: { cancelOnEscape?: boolean; onCancel?: () => void } | undefined
-  let releases = 0
-  const frame = {
-    capturePointer(
-      next: (key: Key) => boolean,
-      settings?: { cancelOnEscape?: boolean; onCancel?: () => void },
-    ) {
-      handler = next
-      options = settings
-    },
-    releasePointer() {
-      releases += 1
-      handler = null
-    },
-  } as unknown as Frame
+  const frame = { captureKey: null, pointerRoot: "", pointer: { x: -1, y: -1 } } as unknown as Frame
   return {
     frame,
     move(key: Key) {
-      return handler?.(key) ?? false
+      return (frame.captureKey?.(key) ?? 0) !== 0
     },
-    cancel() {
-      options?.onCancel?.()
+    capturing() {
+      return frame.captureKey !== null
     },
-    options: () => options,
-    releases: () => releases,
   }
 }
 
@@ -80,7 +76,7 @@ test("a press starts a drag and a release ends it", () => {
   run.move(mouseKey("release", 6, 4))
   assert.deepEqual(ends, ["false"])
   assert.equal(drag.isDragging(), false)
-  assert.equal(run.releases(), 1, "a release releases the pointer")
+  assert.equal(run.capturing(), false, "a release releases the pointer")
 })
 
 test("a threshold delays the start and the moves until it is passed", () => {
@@ -116,7 +112,7 @@ test("a refused start ends the drag canceled", () => {
   drag.mouse(mouseKey("press", 1, 1), run.frame)
   assert.deepEqual(ended, [true])
   assert.equal(drag.isDragging(), false)
-  assert.equal(run.releases(), 1, "a refused start releases the pointer")
+  assert.equal(run.capturing(), false, "a refused start releases the pointer")
 })
 
 test("Escape cancels through pointer capture, and cancel ends an active drag", () => {
@@ -128,16 +124,16 @@ test("Escape cancels through pointer capture, and cancel ends an active drag", (
     onEnd: (_sample, canceled) => ended.push(canceled),
   })
   drag.mouse(mouseKey("press", 0, 0), run.frame)
-  assert.equal(run.options()?.cancelOnEscape, true)
-  run.cancel()
+  assert.equal(run.capturing(), true)
+  run.move(escapeKey())
   assert.deepEqual(ended, [true])
-  assert.equal(run.releases(), 1, "cancel releases the pointer")
+  assert.equal(run.capturing(), false, "Escape releases the pointer")
   const second = fakeFrame()
   const other = createDrag({ onMove: () => {}, onEnd: (_sample, canceled) => ended.push(canceled) })
   other.mouse(mouseKey("press", 0, 0), second.frame)
   other.cancel()
   assert.deepEqual(ended, [true, true])
-  assert.equal(second.releases(), 1)
+  assert.equal(second.capturing(), false)
 })
 
 test("a non-left press, a wheel, or a second press is not a drag", () => {

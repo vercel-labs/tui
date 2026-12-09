@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createAgent } from "../src/agent/agent.ts"
 import {
+  capturePointer,
   CheckboxGroup,
   createKeyReader,
   createTestApp,
@@ -43,7 +44,8 @@ function createScrub(
           if (mouse?.action !== "press" || mouse.button !== "left") {
             return false
           }
-          part.frame.capturePointer(
+          capturePointer(
+            part.frame,
             (dragged) => {
               const at = dragged.mouse
               events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
@@ -410,7 +412,8 @@ test("an agent's Escape can't cancel a denied part nested in an allowed componen
           if (mouse?.action !== "press" || mouse.button !== "left") {
             return false
           }
-          part.frame.capturePointer(
+          capturePointer(
+            part.frame,
             (dragged) => {
               const at = dragged.mouse
               events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
@@ -506,4 +509,46 @@ test("without cancelOnEscape, Escape reaches the app and the drag continues", ()
   assert.equal(escapes, 1)
   app.input(drag(1, 5))
   assert.deepEqual(events, ["drag 1,5"])
+})
+
+test("a capture leaves wheel reports and other presses on their parts", () => {
+  const drags: string[] = []
+  const Scrub = createScrub(drags)
+  const seen: string[] = []
+  const Other = definePrimitive({
+    name: "other",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        mouse: (key) => {
+          if (key.mouse) {
+            seen.push(key.mouse.action)
+          }
+          return true
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 3,
+    view: (frame) => {
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 0, y: 0, columns: 5, rows: 2 }))
+      Other.Root(frame, {}, (root) => Other.Content(root, { x: 10, y: 0, columns: 8, rows: 2 }))
+    },
+  })
+  assert.equal(app.focused(), "scrub/content")
+  app.input(press(1, 1))
+  assert.deepEqual(drags, [], "the press starts a capture, and no drag has arrived")
+  app.input(wheel(12, 1))
+  assert.deepEqual(seen, ["scroll-down"], "the wheel still reaches the part under the pointer")
+  app.input(press(12, 1))
+  assert.equal(app.focused(), "other/content", "a press still focuses the part under it")
+  assert.deepEqual(seen, ["scroll-down", "press"])
+  app.input(drag(13, 1))
+  assert.deepEqual(drags, ["drag 13,1"], "the capture still takes the drags that follow")
 })

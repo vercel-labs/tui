@@ -97,6 +97,7 @@ export {
   center,
   type FocusDetails,
   type Frame,
+  type PointerCaptureOptions,
   inset,
   paint,
   split,
@@ -141,6 +142,9 @@ export {
 } from "./primitive/primitive.ts"
 // Behaviors
 // Each behavior keeps its export region here, in file order, so new units stay apart.
+
+// capture
+export { capturePointer, installPointerCapture, releasePointer } from "./behaviors/capture.ts"
 
 // collection
 export {
@@ -207,9 +211,12 @@ export { createPress, type PressOptions } from "./behaviors/press.ts"
 
 // range
 export {
+  cellOfValue,
   createRange,
+  fractionOfValue,
   snapToStep,
   stepValue,
+  valueAtCellValue,
   type RangeOptions,
   type RangeOrientation,
 } from "./behaviors/range.ts"

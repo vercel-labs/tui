@@ -3,6 +3,7 @@
 // `node --expose-gc benchmarks/behaviors.ts --alloc` for the allocation pass alone.
 
 import {
+  CheckboxGroup,
   createTestApp,
   Dialog,
   type Frame,
@@ -207,6 +208,22 @@ function tabsApp() {
   })
 }
 
+const checkboxItems: ListboxItem[] = Array.from({ length: 2000 }, (_, index) => ({
+  value: `check-${index}`,
+  label: `Check ${String(index).padStart(4, "0")}`,
+}))
+
+function checkboxApp() {
+  return createTestApp({
+    columns,
+    rows,
+    view: (frame: Frame) =>
+      CheckboxGroup.Root(frame, { id: "checks", items: checkboxItems }, (root) =>
+        CheckboxGroup.Content(root, frame.rect),
+      ),
+  })
+}
+
 function frameOf(app: ReturnType<typeof createTestApp>) {
   return () => {
     app.frame.redraw()
@@ -300,7 +317,21 @@ function cases(): Case[] {
     { label: "tabs 2k frame", app: tabsFrame, ops: 300, alloc: true },
   )
 
+  const checkboxArrow = checkboxApp()
+  const checkboxFrame = checkboxApp()
+  out.push(
+    {
+      label: "checkbox 2k arrow",
+      app: checkboxArrow,
+      run: () => checkboxArrow.press("down"),
+      ops: 500,
+      alloc: true,
+    },
+    { label: "checkbox 2k frame", app: checkboxFrame, ops: 300, alloc: true },
+  )
+
   const slider = sliderApp()
+  const sliderStep = sliderApp()
   slider.input(mouse(0, 1, 0, "M"))
   out.push(
     {
@@ -310,6 +341,13 @@ function cases(): Case[] {
       ops: 1000,
       alloc: true,
       allocOps: 100000,
+    },
+    {
+      label: "slider step",
+      app: sliderStep,
+      run: (index) => sliderStep.press(index % 2 ? "right" : "left"),
+      ops: 1000,
+      alloc: true,
     },
     { label: "slider frame", app: sliderApp(), ops: 500, alloc: true },
   )

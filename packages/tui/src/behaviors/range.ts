@@ -53,6 +53,20 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
 }
 
+// The last grid's precision, so a hot call with the same step does not re-read its text.
+let gridMin = Number.NaN
+let gridStep = Number.NaN
+let gridPrecision = 0
+
+function gridPrecisionOf(min: number, step: number) {
+  if (min !== gridMin || step !== gridStep) {
+    gridMin = min
+    gridStep = step
+    gridPrecision = Math.max(precisionOf(min), precisionOf(step))
+  }
+  return gridPrecision
+}
+
 /**
  * `value` snapped to the step grid that starts at `min`, with the ends reachable; the decimal
  * precision of `step` is kept, so small steps do not drift.
@@ -69,14 +83,43 @@ function snapToStep(value: number, min: number, max: number, step: number) {
     return max
   }
   const size = step > 0 ? step : 1
-  const precision = Math.max(precisionOf(min), precisionOf(size))
   const snapped = min + Math.round((value - min) / size) * size
-  return clamp(round(snapped, precision), min, max)
+  return clamp(round(snapped, gridPrecisionOf(min, size)), min, max)
 }
 
 /** `value` moved by `delta` on the step grid, clamped to the bounds. @experimental */
 function stepValue(value: number, delta: number, min: number, max: number, step: number) {
   return snapToStep(value + delta, min, max, step)
+}
+
+/** The fraction of a value between the bounds, 0 to 1. @experimental */
+function fractionOfValue(value: number, min: number, max: number) {
+  return max > min ? clamp((value - min) / (max - min), 0, 1) : 0
+}
+
+/** The cell a value sits on along a track of `length` cells, snapped to the cell grid. @experimental */
+function cellOfValue(value: number, min: number, max: number, length: number, vertical = false) {
+  if (length <= 1) {
+    return 0
+  }
+  const fraction = fractionOfValue(value, min, max)
+  return Math.round((vertical ? 1 - fraction : fraction) * (length - 1))
+}
+
+/** The snapped value at a cell on a track. @experimental */
+function valueAtCellValue(
+  x: number,
+  y: number,
+  track: Rect,
+  min: number,
+  max: number,
+  step: number,
+  vertical = false,
+) {
+  const length = vertical ? track.rows : track.columns
+  const at = vertical ? y - track.y : x - track.x
+  const fraction = length <= 1 ? 0 : clamp(at / (length - 1), 0, 1)
+  return snapToStep(min + (vertical ? 1 - fraction : fraction) * (max - min), min, max, step)
 }
 
 /**
@@ -86,6 +129,34 @@ function stepValue(value: number, delta: number, min: number, max: number, step:
  */
 function createRange(options: RangeOptions) {
   let pending: { start: readonly number[]; thumb: number } | null = null
+  let cachedMin = Number.NaN
+  let cachedStep = Number.NaN
+  let cachedPrecision = 0
+
+  /** The snap precision of `min` and `step`, read again only when either changes. */
+  function snapPrecision(low: number, size: number) {
+    if (low !== cachedMin || size !== cachedStep) {
+      cachedMin = low
+      cachedStep = size
+      cachedPrecision = Math.max(precisionOf(low), precisionOf(size))
+    }
+    return cachedPrecision
+  }
+
+  /** `value` snapped to the grid, with the precision cached instead of read from its text. */
+  function snap(value: number, low: number, high: number, size: number) {
+    if (!(high > low)) {
+      return low
+    }
+    if (value <= low) {
+      return low
+    }
+    if (value >= high) {
+      return high
+    }
+    const snapped = low + Math.round((value - low) / size) * size
+    return clamp(round(snapped, snapPrecision(low, size)), low, high)
+  }
 
   function min() {
     return options.min()
@@ -123,31 +194,22 @@ function createRange(options: RangeOptions) {
     return sorted
   }
   function fractionOf(value: number) {
-    const low = min()
-    const high = max()
-    return high > low ? clamp((value - low) / (high - low), 0, 1) : 0
+    return fractionOfValue(value, min(), max())
   }
   function cellOf(value: number, length: number) {
-    if (length <= 1) {
-      return 0
-    }
-    const fraction =
-      (options.orientation?.() ?? "horizontal") === "vertical"
-        ? 1 - fractionOf(value)
-        : fractionOf(value)
-    return Math.round(fraction * (length - 1))
+    return cellOfValue(
+      value,
+      min(),
+      max(),
+      length,
+      (options.orientation?.() ?? "horizontal") === "vertical",
+    )
   }
   function valueAtCell(x: number, y: number, track: Rect) {
     const vertical = (options.orientation?.() ?? "horizontal") === "vertical"
-    const length = vertical ? track.rows : track.columns
-    const at = vertical ? y - track.y : x - track.x
-    const fraction = length <= 1 ? 0 : clamp(at / (length - 1), 0, 1)
-    return snapToStep(
-      min() + (vertical ? 1 - fraction : fraction) * (max() - min()),
-      min(),
-      max(),
-      step(),
-    )
+    const low = min()
+    const high = max()
+    return valueAtCellValue(x, y, track, low, high, step(), vertical)
   }
   function nearestThumb(value: number) {
     const all = values()
@@ -163,6 +225,21 @@ function createRange(options: RangeOptions) {
     if (disabled()) {
       return false
     }
+    const given = options.values()
+    if (given.length === 1) {
+      const low = min()
+      const high = max()
+      const current = clamp(given[0] ?? low, low, high)
+      const next = snap(value, low, high, step())
+      if (next === current) {
+        return false
+      }
+      const changed = options.set([next], reason, key, 0)
+      if (changed && !pending) {
+        pending = { start: [current], thumb: 0 }
+      }
+      return changed
+    }
     const all = values()
     const index = Math.max(0, Math.min(all.length - 1, thumb))
     const before = all[index] ?? min()
@@ -170,7 +247,7 @@ function createRange(options: RangeOptions) {
     const lower = index > 0 ? (all[index - 1] ?? min()) + gapSize : min()
     const upper = index < all.length - 1 ? (all[index + 1] ?? max()) - gapSize : max()
     const size = step()
-    const precision = Math.max(precisionOf(min()), precisionOf(size))
+    const precision = snapPrecision(min(), size)
     let first = round(min() + Math.ceil((lower - min()) / size - 1e-9) * size, precision)
     let last = round(min() + Math.floor((upper - min()) / size + 1e-9) * size, precision)
     // The bounds are allowed even when the step grid stops short of them.
@@ -268,4 +345,13 @@ function createRange(options: RangeOptions) {
   }
 }
 
-export { createRange, snapToStep, stepValue, type RangeOptions, type RangeOrientation }
+export {
+  cellOfValue,
+  createRange,
+  fractionOfValue,
+  snapToStep,
+  stepValue,
+  valueAtCellValue,
+  type RangeOptions,
+  type RangeOrientation,
+}
