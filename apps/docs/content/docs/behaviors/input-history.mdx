@@ -1,0 +1,71 @@
+---
+title: Input History
+description: Recall earlier entries with Up and Down, and keep the draft that was being typed.
+type: reference
+---
+
+`createInputHistory` is shell-style history recall for a text field. Up walks back through the entries, Down walks forward, and moving past the newest entry restores the draft that was being typed. It only takes a plain Up or Down when the field says that direction may leave it, so a multiline field keeps the arrows until its cursor reaches the first or last row.
+
+```ts
+import { createInputHistory, Input, runApp, text } from "tui"
+
+const entries = ["git status", "pnpm test"]
+let value = ""
+let redraw = () => {}
+const history = createInputHistory({
+  entries: () => entries,
+  read: () => value,
+  write: (next) => {
+    value = next
+    redraw()
+    return true
+  },
+})
+
+runApp({
+  view: (frame) => {
+    redraw = () => frame.redraw()
+    Input.Root(
+      frame,
+      {
+        id: "prompt",
+        value,
+        placeholder: "Up for history",
+        onValueChange: (next) => {
+          value = next
+        },
+        onSubmit: (next) => {
+          entries.push(next)
+          value = ""
+          history.reset()
+        },
+      },
+      (root) => Input.Field(root, { x: 0, y: 0, columns: frame.rect.columns, rows: 1 }),
+    )
+    text(frame, 0, 1, `${entries.length} entries`, frame.theme.muted)
+  },
+  keys: (key) => history.keys(key),
+})
+```
+
+## Options
+
+| Option      | What it does                                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `entries()` | The history entries, oldest first.                                                              |
+| `read()`    | The text in the field now, saved as the draft.                                                  |
+| `write()`   | Puts text in the field. Return false to refuse it, and the position stays where it was.         |
+| `atEdge()`  | Whether Up or Down may leave the field. True unless set; a multiline field passes its own test. |
+
+## What it returns
+
+| Method      | What it does                                                                  |
+| ----------- | ----------------------------------------------------------------------------- |
+| `keys(key)` | Takes a plain Up or Down at the edge. True when it moved through the history. |
+| `reset()`   | Forgets the position and the draft, as a submit does.                         |
+
+Ctrl, Alt, Shift, or a key that is not alone leaves the key to the field. An empty history takes nothing.
+
+## Built-in components
+
+`Input` and `Textarea` take it as an optional piece in Wave 7. Their JSDoc already leaves Up and Down at the edges to the app for this.
