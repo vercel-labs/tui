@@ -13,6 +13,7 @@ import {
   Slider,
   Table,
   type TableRow,
+  Tabs,
   Textarea,
   Tree,
   type TreeItem,
@@ -192,6 +193,20 @@ function textareaApp() {
   })
 }
 
+const tabItems: ListboxItem[] = Array.from({ length: 2000 }, (_, index) => ({
+  value: `tab-${index}`,
+  label: `Tab ${String(index).padStart(4, "0")}`,
+}))
+
+function tabsApp() {
+  return createTestApp({
+    columns,
+    rows: 1,
+    view: (frame: Frame) =>
+      Tabs.Root(frame, { id: "tabs", items: tabItems }, (root) => Tabs.List(root, frame.rect)),
+  })
+}
+
 function frameOf(app: ReturnType<typeof createTestApp>) {
   return () => {
     app.frame.redraw()
@@ -270,6 +285,19 @@ function cases(): Case[] {
       alloc: true,
     },
     { label: "tree 5k frame", app: treeFrame, ops: 300, alloc: true },
+  )
+
+  const tabsArrow = tabsApp()
+  const tabsFrame = tabsApp()
+  out.push(
+    {
+      label: "tabs 2k arrow",
+      app: tabsArrow,
+      run: () => tabsArrow.press("right"),
+      ops: 500,
+      alloc: true,
+    },
+    { label: "tabs 2k frame", app: tabsFrame, ops: 300, alloc: true },
   )
 
   const slider = sliderApp()
