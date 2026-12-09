@@ -1,16 +1,5 @@
-import type { Frame } from "../app/frame.ts"
+import type { Frame, PointerCaptureOptions } from "../app/frame.ts"
 import type { Key } from "../terminal/keys.ts"
-
-/**
- * How a pointer capture ends without a release.
- * @experimental
- */
-interface PointerCaptureOptions {
-  /** Runs when the terminal loses focus, or Escape cancels the capture. */
-  onCancel?: () => void
-  /** Whether Escape ends the capture first: a dialog behind it and the app never see the key. */
-  cancelOnEscape?: boolean
-}
 
 /**
  * Takes every drag, move and release report from a press until the button is released,
@@ -21,7 +10,7 @@ interface PointerCaptureOptions {
  * open dialog or the app sees the key. `onCancel` runs for either.
  * @experimental
  */
-function capturePointer(
+function startCapture(
   frame: Frame,
   handler: (key: Key) => boolean,
   options?: PointerCaptureOptions,
@@ -69,6 +58,31 @@ function capturePointer(
   }
 }
 
+/** Starts a capture, installing the behavior on the frame on first use. */
+function capturePointer(
+  frame: Frame,
+  handler: (key: Key) => boolean,
+  options?: PointerCaptureOptions,
+): void {
+  installPointerCapture(frame)
+  startCapture(frame, handler, options)
+}
+
+/**
+ * Installs `frame.capturePointer` and `frame.releasePointer` on first use, so an app that never
+ * captures the pointer does not link the behavior. Every capture entry point calls it.
+ * @experimental
+ */
+function installPointerCapture(frame: Frame): void {
+  if (frame.capturePointer) {
+    return
+  }
+  frame.capturePointer = (handler, options) => startCapture(frame, handler, options)
+  frame.releasePointer = () => {
+    frame.captureKey = null
+  }
+}
+
 /**
  * Stops the frame's capture without running its `onCancel`, as a drag that refuses itself does.
  * @experimental
@@ -77,4 +91,4 @@ function releasePointer(frame: Frame): void {
   frame.captureKey = null
 }
 
-export { capturePointer, releasePointer, type PointerCaptureOptions }
+export { capturePointer, installPointerCapture, releasePointer }

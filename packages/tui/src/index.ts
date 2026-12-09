@@ -97,6 +97,7 @@ export {
   center,
   type FocusDetails,
   type Frame,
+  type PointerCaptureOptions,
   inset,
   paint,
   split,
@@ -143,7 +144,7 @@ export {
 // Each behavior keeps its export region here, in file order, so new units stay apart.
 
 // capture
-export { capturePointer, releasePointer, type PointerCaptureOptions } from "./behaviors/capture.ts"
+export { capturePointer, installPointerCapture, releasePointer } from "./behaviors/capture.ts"
 
 // collection
 export {

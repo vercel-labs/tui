@@ -86,6 +86,17 @@ interface Focusable {
   onBlur: ((details: FocusDetails) => void) | undefined
 }
 
+/**
+ * How a pointer capture ends without a release.
+ * @experimental
+ */
+interface PointerCaptureOptions {
+  /** Runs when the terminal loses focus, or Escape cancels the capture. */
+  onCancel?: () => void
+  /** Whether Escape ends the capture first: a dialog behind it and the app never see the key. */
+  cancelOnEscape?: boolean
+}
+
 /** @internal Where a part was drawn, for the mouse: the last one drawn at a cell is on top. */
 interface Region {
   rect: Rect
@@ -179,6 +190,13 @@ interface Frame {
    * drawing, and it stops once none does. `createSpring` and `createTransition` call it for you.
    */
   animate: () => void
+  /**
+   * Starts a pointer capture. `capturePointer(frame, ...)` and `installPointerCapture(frame)`
+   * set it, so an app that never captures the pointer does not link the behavior.
+   */
+  capturePointer?: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
+  /** Stops a capture without running its `onCancel`. Installed with `capturePointer`. */
+  releasePointer?: () => void
   /**
    * @internal Runs a key through the active pointer capture: 0 when it leaves the key alone,
    * 1 when a component took it, 2 when the app did, 3 when the capture took the report but
@@ -659,6 +677,7 @@ export {
   type Frame,
   inset,
   type Layer,
+  type PointerCaptureOptions,
   paint,
   type Region,
   split,
