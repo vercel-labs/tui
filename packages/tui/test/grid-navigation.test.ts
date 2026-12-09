@@ -88,6 +88,28 @@ test("Home and End move to a row's ends, and Ctrl with them to the grid's corner
   assert.equal(cells.move({ row: 1, column: 0 }, key("home")), null, "already there")
 })
 
+test("Ctrl+Home and Ctrl+End skip a fully disabled edge row", () => {
+  const cells = grid(3, 3, {
+    disabled: new Set(["0,0", "0,1", "0,2", "2,0", "2,1", "2,2"]),
+  })
+  assert.deepEqual(cells.move({ row: 1, column: 1 }, key("home", { ctrl: true })), {
+    row: 1,
+    column: 0,
+  })
+  assert.deepEqual(cells.move({ row: 1, column: 1 }, key("end", { ctrl: true })), {
+    row: 1,
+    column: 2,
+  })
+})
+
+test("page keys skip a disabled page row and prefer the direction", () => {
+  const down = grid(20, 2, { page: 10, disabled: new Set(["10,0", "19,0"]) })
+  assert.deepEqual(down.move({ row: 0, column: 0 }, key("pagedown")), { row: 11, column: 0 })
+  assert.deepEqual(down.move({ row: 18, column: 0 }, key("pagedown")), { row: 18, column: 0 })
+  const up = grid(20, 2, { page: 10, disabled: new Set(["9,0"]) })
+  assert.deepEqual(up.move({ row: 19, column: 0 }, key("pageup")), { row: 8, column: 0 })
+})
+
 test("an empty or fully disabled grid reports no move", () => {
   assert.equal(grid(0, 4).move({ row: 0, column: 0 }, key("down")), null)
   assert.equal(grid(2, 0).move({ row: 0, column: 0 }, key("right")), null)

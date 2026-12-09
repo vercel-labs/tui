@@ -88,6 +88,42 @@ function createGridNavigation(options: GridNavigationOptions) {
     }
     return null
   }
+  /** The first or last enabled cell in the whole grid, row by row. */
+  function gridEdge(first: boolean) {
+    const height = rows()
+    const width = columns()
+    if (!height || !width) {
+      return null
+    }
+    for (let step = 0; step < height; step++) {
+      const row = first ? step : height - 1 - step
+      const cell = rowCell(row, first ? 0 : width - 1, first ? 1 : -1)
+      if (cell) {
+        return cell
+      }
+    }
+    return null
+  }
+  /** The nearest enabled cell in the same column to a page row, preferring the direction. */
+  function paged(at: GridCell, delta: number) {
+    const height = rows()
+    if (!height) {
+      return null
+    }
+    const target = Math.max(0, Math.min(height - 1, at.row + delta))
+    const direction = target >= at.row ? 1 : -1
+    for (let row = target; row >= 0 && row < height; row += direction) {
+      if (!disabled(row, at.column)) {
+        return { row, column: at.column }
+      }
+    }
+    for (let row = target - direction; row >= 0 && row < height; row -= direction) {
+      if (!disabled(row, at.column)) {
+        return { row, column: at.column }
+      }
+    }
+    return null
+  }
   function horizontal(at: GridCell, delta: number) {
     const width = columns()
     if (!width) {
@@ -143,19 +179,11 @@ function createGridNavigation(options: GridNavigationOptions) {
         1,
         typeof options.page === "function" ? options.page() : (options.page ?? 10),
       )
-      return vertical(at, key.name === "pageup" ? -size : size, false, true)
+      return paged(at, key.name === "pageup" ? -size : size)
     }
     if (key.name === "home" || key.name === "end") {
       if (key.ctrl) {
-        const row = key.name === "home" ? 0 : rows() - 1
-        const column = key.name === "home" ? 0 : columns() - 1
-        if (!inside(row, column)) {
-          return null
-        }
-        if (!disabled(row, column)) {
-          return { row, column }
-        }
-        return rowCell(row, column, key.name === "home" ? 1 : -1)
+        return gridEdge(key.name === "home")
       }
       const row = at.row
       const start = key.name === "home" ? 0 : columns() - 1
