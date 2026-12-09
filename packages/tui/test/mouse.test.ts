@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { createAgent } from "../src/agent/agent.ts"
 import {
   CheckboxGroup,
   createKeyReader,
   createTestApp,
+  definePrimitive,
   Dialog,
   type Frame,
   Input,
@@ -16,7 +18,46 @@ import {
 
 /** An SGR mouse report: a button's code, at a cell from 0. */
 const click = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`
+const press = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}M`
+const drag = (x: number, y: number) => `\x1b[<32;${x + 1};${y + 1}M`
+const move = (x: number, y: number) => `\x1b[<35;${x + 1};${y + 1}M`
+const release = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}m`
 const wheel = (x: number, y: number, down = true) => `\x1b[<${down ? 65 : 64};${x + 1};${y + 1}M`
+
+/** A part that takes the pointer on a left press, recording every report it gets. */
+function createScrub(
+  events: string[],
+  onCancel?: () => void,
+  cancelOnEscape = false,
+  takeDrags = true,
+) {
+  return definePrimitive({
+    name: "scrub",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          if (mouse?.action !== "press" || mouse.button !== "left") {
+            return false
+          }
+          part.frame.capturePointer(
+            (dragged) => {
+              const at = dragged.mouse
+              events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
+              return takeDrags
+            },
+            { onCancel, cancelOnEscape },
+          )
+          return true
+        },
+      })
+      return { Root, Content }
+    },
+  })
+}
 
 test("the mouse arrives as keys: buttons, drags, moves, the wheel and modifiers", () => {
   const events = createKeyReader()
@@ -193,4 +234,276 @@ test("while a dialog is open, the mouse reaches only what's inside it", () => {
   // The release over the field, then the press and release over nothing.
   assert.deepEqual(keys, ["mouse", "mouse", "mouse"])
   assert.deepEqual(app.frame.pointer, { x: 1, y: 4 })
+})
+
+test("a captured drag keeps reporting outside the part, and ends on release", () => {
+  const events: string[] = []
+  const Scrub = createScrub(events)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  assert.deepEqual(app.frame.pointer, { x: 3, y: 2 })
+  app.input(move(15, 0))
+  assert.deepEqual(app.frame.pointer, { x: 15, y: 0 })
+  app.input(drag(1, 5))
+  app.input(release(1, 5))
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["move 15,0", "drag 1,5", "release 1,5"])
+})
+
+test("Escape cancels a capture before the open dialog or the app sees it", () => {
+  const events: string[] = []
+  let canceled = 0
+  let seen = 0
+  let open = true
+  const Scrub = createScrub(events, () => canceled++, true)
+  const app = createTestApp({
+    mouse: true,
+    columns: 30,
+    rows: 10,
+    view: (frame) =>
+      Dialog.Root(frame, { id: "ask", open, onOpenChange: (next) => (open = next) }, (root) =>
+        Dialog.Content(root, { x: 2, y: 2, columns: 20, rows: 5 }, (content) =>
+          Scrub.Root(frame, {}, (scrub) =>
+            Scrub.Content(scrub, {
+              x: content.rect.x,
+              y: content.rect.y,
+              columns: 10,
+              rows: 1,
+            }),
+          ),
+        ),
+      ),
+    keys: () => {
+      seen++
+      return true
+    },
+  })
+  app.input(press(4, 3))
+  app.press("escape")
+  assert.equal(canceled, 1)
+  assert.equal(seen, 0)
+  assert.equal(open, true)
+  app.press("escape")
+  assert.equal(open, false)
+  assert.equal(canceled, 1)
+  assert.deepEqual(events, [])
+})
+
+test("a capture that doesn't take a report falls back to the app's keys", () => {
+  const events: string[] = []
+  const keys: string[] = []
+  const Scrub = createScrub(events, undefined, false, false)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+    keys: (key) => {
+      if (key.mouse) {
+        keys.push(`${key.mouse.action} ${key.mouse.x},${key.mouse.y}`)
+      }
+      return true
+    },
+  })
+  app.input(press(3, 2))
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  assert.deepEqual(keys, ["drag 1,5"])
+})
+
+test("an agent step can't blur-cancel a capture it doesn't allow", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  app.frame.keysFirstAllowed = () => false
+  app.input("\x1b[O")
+  assert.equal(canceled, 0)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  app.frame.keysFirstAllowed = (root) => root === "scrub"
+  app.input("\x1b[O")
+  assert.equal(canceled, 1)
+})
+
+test("an agent step can't escape-cancel a capture it doesn't allow", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++, true)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  app.frame.keysFirstAllowed = () => false
+  app.press("escape")
+  assert.equal(canceled, 0)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  app.frame.keysFirstAllowed = (root) => root === "scrub"
+  app.press("escape")
+  assert.equal(canceled, 1)
+})
+
+test("an agent's blur shortcut can't cancel a denied component's capture", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 4,
+    view: (frame) => {
+      const [top, bottom] = split(frame.rect, "rows", [1, -1])
+      Input.Root(frame, { id: "allowed" }, (root) => Input.Field(root, top))
+      Scrub.Root(frame, { id: "denied" }, (root) =>
+        Scrub.Content(root, { x: bottom.x + 2, y: bottom.y, columns: 4, rows: 1 }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "allowed/field")
+  app.input(press(2, 1))
+  assert.equal(app.focused(), "denied/content")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "denied" })
+  const blurred = agent.act({
+    steps: [{ ref: "allowed", action: "press", args: ["blur"] }],
+  })
+  assert.equal(blurred.ok, false)
+  assert.equal(blurred.error, 'allowed press: not a key an agent can press: "blur"')
+  const focused = agent.act({
+    steps: [{ ref: "allowed", action: "press", args: ["focus"] }],
+  })
+  assert.equal(focused.error, 'allowed press: not a key an agent can press: "focus"')
+  assert.equal(canceled, 0)
+  app.input(drag(1, 3))
+  assert.deepEqual(events, ["drag 1,3"])
+})
+
+test("an agent's Escape can't cancel a denied part nested in an allowed component", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Inner = definePrimitive({
+    name: "inner",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          if (mouse?.action !== "press" || mouse.button !== "left") {
+            return false
+          }
+          part.frame.capturePointer(
+            (dragged) => {
+              const at = dragged.mouse
+              events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
+              return true
+            },
+            { cancelOnEscape: true, onCancel: () => canceled++ },
+          )
+          return true
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const Shell = definePrimitive({
+    name: "shell",
+    state: () => ({}),
+    api: () => ({}),
+    agent: () => ({ state: {}, items: [], actions: {} }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        draw: (part) =>
+          Inner.Root(part.frame, {}, (root) =>
+            Inner.Content(root, {
+              x: part.rect.x + 2,
+              y: part.rect.y + 1,
+              columns: 4,
+              rows: 1,
+            }),
+          ),
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 12,
+    rows: 4,
+    view: (frame) =>
+      Shell.Root(frame, {}, (root) => Shell.Content(root, { x: 0, y: 0, columns: 10, rows: 3 })),
+  })
+  assert.equal(app.focused(), "shell/content")
+  app.input(press(2, 1))
+  assert.equal(app.focused(), "shell/content")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "inner" })
+  const viaRef = agent.act({ steps: [{ ref: "shell", action: "press", args: ["escape"] }] })
+  assert.equal(viaRef.ok, true, viaRef.error)
+  const viaKeys = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(viaKeys.ok, true, viaKeys.error)
+  assert.equal(canceled, 0)
+  app.input(drag(1, 3))
+  assert.deepEqual(events, ["drag 1,3"])
+})
+
+test("losing the terminal's focus cancels a capture", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  app.input("\x1b[O")
+  assert.equal(canceled, 1)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, [])
+})
+
+test("without cancelOnEscape, Escape reaches the app and the drag continues", () => {
+  const events: string[] = []
+  let escapes = 0
+  const Scrub = createScrub(events)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+    keys: (key) => {
+      if (key.name !== "escape") {
+        return false
+      }
+      escapes++
+      return true
+    },
+  })
+  app.input(press(3, 2))
+  app.press("escape")
+  assert.equal(escapes, 1)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
 })

@@ -26,6 +26,21 @@ interface Span {
  */
 type Line = Span[]
 
+/**
+ * How `createMarkdown` draws tables: `"box"` puts a border around the table and a rule between
+ * body rows; `"open"` keeps the header rule and the ` │ ` separators only.
+ * @experimental
+ */
+interface MarkdownTableOptions {
+  border?: "box" | "open"
+}
+
+/** Options for `createMarkdown`. @experimental */
+interface MarkdownOptions {
+  /** How tables are drawn. `"box"` unless set. */
+  tables?: MarkdownTableOptions
+}
+
 // What a run of text is, as flags: a style is made once for each mix of them.
 const STRONG = 1
 const EMPHASIS = 2
@@ -239,7 +254,56 @@ function paragraphs(lines: readonly string[]) {
  * Its styles come from `theme`: pass the frame's, `frame.theme`, to match the app.
  * @experimental
  */
-function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
+/**
+ * Shrinks columns until their sum fits `room`, keeping every column at or above its floor.
+ * The old one-cell-at-a-time loop is equivalent to a water level `cap` plus a partial row of
+ * the highest indices, computed here in O(columns * log(widest)) instead of O(columns^2).
+ */
+function fitWidths(widths: readonly number[], floors: readonly number[], room: number) {
+  const totalAt = (cap: number) => {
+    let total = 0
+    for (let column = 0; column < widths.length; column++) {
+      total += Math.max(floors[column], Math.min(widths[column], cap))
+    }
+    return total
+  }
+  let widest = 0
+  for (const width of widths) {
+    if (width > widest) {
+      widest = width
+    }
+  }
+  let cap = widest
+  if (totalAt(widest) > room) {
+    let low = 0
+    let high = widest
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (totalAt(middle) <= room) {
+        low = middle
+      } else {
+        high = middle - 1
+      }
+    }
+    cap = low
+  }
+  const out = widths.map((width, column) => Math.max(floors[column], Math.min(width, cap)))
+  let raised = Math.max(0, room - totalAt(cap))
+  for (let column = out.length - 1; column >= 0 && raised > 0; column--) {
+    if (widths[column] >= cap + 1 && floors[column] <= cap) {
+      out[column] = cap + 1
+      raised--
+    }
+  }
+  return out
+}
+
+function createMarkdown(
+  styles: Styles,
+  theme: Theme = defaultTheme,
+  options: MarkdownOptions = {},
+) {
+  const tableBorder = options.tables?.border ?? "box"
   const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
   const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
   const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
@@ -247,6 +311,7 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
   const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
   const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
   const BULLETS = ["•", "◦", "▪"]
+
   const ids: number[] = []
   const inputs: StyleInput[] = []
   const cache = new Map<string, Line[]>()
@@ -412,49 +477,112 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
       }
       widths.push(widest)
     }
-    const room = columns - 3 * (count - 1)
-    // Too wide: the widest column gives up a cell at a time, and its cells wrap.
-    while (widths.reduce((sum, width) => sum + width, 0) > room) {
-      let widest = 0
-      for (let index = 1; index < widths.length; index++) {
-        if (widths[index] > widths[widest]) {
-          widest = index
+    const boxed = tableBorder === "box"
+    // A wide cluster (CJK, emoji) cannot be narrower than its own columns: a column below that
+    // would break the border alignment and let a wrapped row run past the table.
+    const minimums = Array.from({ length: count }, (_, column) => {
+      let minimum = 1
+      for (const row of pieces) {
+        const cellText = row[column].map((piece) => piece.text).join("")
+        let at = 0
+        while (at < cellText.length) {
+          const packed = clusterAt(cellText, at)
+          minimum = Math.max(minimum, clusterWidth(packed))
+          at = clusterEnd(packed)
         }
       }
-      if (widths[widest] <= 3) {
-        break
-      }
-      widths[widest]--
+      return minimum
+    })
+    // A boxed cell gets one space on each side when the table has room for it, and the border
+    // takes one column per column plus one. Open tables keep the ` │ ` separators only.
+    let padding = boxed && columns >= 4 * count + 1 ? 1 : 0
+    let room = boxed ? columns - (count + 1 + 2 * count * padding) : columns - 3 * (count - 1)
+    const minimumTotal = minimums.reduce((sum, width) => sum + width, 0)
+    if (boxed && padding > 0 && minimumTotal > room) {
+      padding = 0
+      room = columns - (count + 1)
+    }
+    // Too wide: shrink to a water level, keeping every column above its floor.
+    const floors = boxed ? minimums : widths.map((width) => Math.min(3, width))
+    const fitted = fitWidths(widths, floors, room)
+    for (let column = 0; column < count; column++) {
+      widths[column] = fitted[column] ?? widths[column]
     }
     const muted = styleOf(MUTED)
     const lines: Line[] = []
-    pieces.forEach((row, at) => {
-      const wrapped = row.map((cell, column) => flow(cell, widths[column]))
-      let height = 0
+    const wrappedOf = (row: readonly (readonly Piece[])[]) =>
+      row.map((cell, column) => flow(cell, widths[column]))
+    if (!boxed) {
+      pieces.forEach((row, at) => {
+        const wrapped = wrappedOf(row)
+        let height = 0
+        for (const cell of wrapped) {
+          if (cell.length > height) {
+            height = cell.length
+          }
+        }
+        for (let y = 0; y < height; y++) {
+          const line: Line = []
+          wrapped.forEach((cell, column) => {
+            if (column > 0) {
+              line.push({ text: " │ ", style: muted })
+            }
+            const spans = cell[y] ?? []
+            append(line, spans)
+            const used = widthOf(spans.map((span) => span.text).join(""))
+            if (column < count - 1) {
+              line.push({ text: " ".repeat(Math.max(0, widths[column] - used)), style: 0 })
+            }
+          })
+          lines.push(line)
+        }
+        if (at === 0) {
+          lines.push([{ text: widths.map((width) => "─".repeat(width)).join("─┼─"), style: muted }])
+        }
+      })
+      return lines
+    }
+    const rule = (left: string, join: string, right: string) => {
+      const line: Line = [{ text: left, style: muted }]
+      widths.forEach((width, column) => {
+        line.push({ text: "─".repeat(width + 2 * padding), style: muted })
+        line.push({ text: column === count - 1 ? right : join, style: muted })
+      })
+      return line
+    }
+    const body = (row: readonly (readonly Piece[])[]) => {
+      const wrapped = wrappedOf(row)
+      let height = 1
       for (const cell of wrapped) {
         if (cell.length > height) {
           height = cell.length
         }
       }
       for (let y = 0; y < height; y++) {
-        const line: Line = []
+        const line: Line = [{ text: "│", style: muted }]
         wrapped.forEach((cell, column) => {
-          if (column > 0) {
-            line.push({ text: " │ ", style: muted })
+          if (padding) {
+            line.push({ text: " ", style: 0 })
           }
           const spans = cell[y] ?? []
           append(line, spans)
           const used = widthOf(spans.map((span) => span.text).join(""))
-          if (column < count - 1) {
-            line.push({ text: " ".repeat(Math.max(0, widths[column] - used)), style: 0 })
-          }
+          line.push({ text: " ".repeat(Math.max(0, widths[column] - used + padding)), style: 0 })
+          line.push({ text: "│", style: muted })
         })
         lines.push(line)
       }
-      if (at === 0) {
-        lines.push([{ text: widths.map((width) => "─".repeat(width)).join("─┼─"), style: muted }])
+    }
+    lines.push(rule("┌", "┬", "┐"))
+    body(pieces[0] ?? [])
+    lines.push(rule("├", "┼", "┤"))
+    for (let at = 1; at < pieces.length; at++) {
+      body(pieces[at] ?? [])
+      if (at < pieces.length - 1) {
+        lines.push(rule("├", "┼", "┤"))
       }
-    })
+    }
+    lines.push(rule("└", "┴", "┘"))
     return lines
   }
 
@@ -703,4 +831,11 @@ function drawLines(frame: Frame, rect: Rect, lines: readonly Line[], offset = 0)
   }
 }
 
-export { createMarkdown, drawLines, type Line, type Span }
+export {
+  createMarkdown,
+  drawLines,
+  type Line,
+  type MarkdownOptions,
+  type MarkdownTableOptions,
+  type Span,
+}

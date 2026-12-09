@@ -704,6 +704,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           frame.regions.push({
             rect,
             owner: region,
+            root: core.id,
             trapped,
             disabled: blocked,
             keys: ownsKeys ? keys : parentKeys,
