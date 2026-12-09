@@ -326,8 +326,16 @@ function cases(): Case[] {
 
   const selectOpen = selectApp(false)
   const selectTypeahead = selectApp(true)
+  const selectArrow = selectApp(true)
   const selectFrame = selectApp(true)
   out.push(
+    {
+      label: "select arrow",
+      app: selectArrow.app,
+      run: () => selectArrow.app.press("down"),
+      ops: 500,
+      alloc: true,
+    },
     {
       label: "select open",
       app: selectOpen.app,
