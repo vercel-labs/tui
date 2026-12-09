@@ -55,10 +55,10 @@ runApp({
 
 ## What it returns
 
-| Method                    | What it does                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register(frame, config)` | Adds the open layer to this frame. `config` takes `id`, `owner`, `rect`, `modal`, and an optional `contains(x, y)` for a layer plus its anchor. |
-| `escape(key)`             | Handles Escape on its own, for a loop that has no layers. True when it closed the layer.                                                        |
+| Method                    | What it does                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `register(frame, config)` | Adds the open layer to this frame and returns it. `config` takes `id`, `owner`, `rect`, `modal`, optional `contains(x, y)` for a layer plus its anchor, and optional `initialFocus`, `finalFocus`, `restoreFocus`. |
+| `escape(key)`             | Handles Escape on its own, for a loop that has no layers. True when it closed the layer.                                                                                                                           |
 
 A layer's `owner` is the component that owns the handler, so an agent step is judged by it. `modal` keeps keys, clicks and the focus behind the layer out while it is open.
 

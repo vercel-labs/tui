@@ -4,7 +4,7 @@ let open = true
 let redraw = () => {}
 const dismiss = createDismiss({
   open: () => open,
-  close: (reason) => {
+  close: (_reason) => {
     open = false
     redraw()
     return true

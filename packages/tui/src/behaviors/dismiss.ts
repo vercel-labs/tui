@@ -56,10 +56,16 @@ function createDismiss(options: DismissOptions) {
       rect: Rect
       modal: boolean
       contains?: (x: number, y: number) => boolean
+      /** The part or component to focus when it opens. The first part unless set. */
+      initialFocus?: string
+      /** The part or component to focus when it closes. */
+      finalFocus?: string
+      /** Whether the focus goes back where it was when it closes. True unless set. */
+      restoreFocus?: boolean
     },
   ) {
     if (!options.open()) {
-      return
+      return undefined
     }
     const layer: Layer = {
       id: config.id,
@@ -81,11 +87,12 @@ function createDismiss(options: DismissOptions) {
         return options.close("outside-press", key)
       },
       onOutsidePressOwner: config.owner,
-      initialFocus: "",
-      finalFocus: "",
-      restoreFocus: true,
+      initialFocus: config.initialFocus ?? "",
+      finalFocus: config.finalFocus ?? "",
+      restoreFocus: config.restoreFocus !== false,
     }
     frame.layers.push(layer)
+    return layer
   }
   return { register, escape }
 }

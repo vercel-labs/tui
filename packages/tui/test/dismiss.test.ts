@@ -85,6 +85,9 @@ test("register adds the open layer, with its keys-first handler and outside pres
     rect: { x: 2, y: 1, columns: 4, rows: 2 },
     modal: false,
     contains: (x, y) => x === 2 && y === 1,
+    initialFocus: "menu/first",
+    finalFocus: "menu/trigger",
+    restoreFocus: false,
   })
   assert.equal(layers.layers.length, 1)
   const layer = layers.layers[0]
@@ -99,18 +102,24 @@ test("register adds the open layer, with its keys-first handler and outside pres
   assert.equal(first[0], true)
   assert.equal(layer?.onEscape?.(escape), true)
   assert.equal(layer?.onOutsidePress?.(key("mouse")), true)
+  assert.equal(layer?.initialFocus, "menu/first")
+  assert.equal(layer?.finalFocus, "menu/trigger")
+  assert.equal(layer?.restoreFocus, false)
   assert.deepEqual(closed, ["escape-key:escape", "outside-press:mouse"])
 })
 
 test("a closed layer registers nothing", () => {
   const dismiss = createDismiss({ open: () => false, close: () => true })
   const layers = frame()
-  dismiss.register(layers, {
-    id: "menu/content",
-    owner: "menu",
-    rect: { x: 0, y: 0, columns: 1, rows: 1 },
-    modal: false,
-  })
+  assert.equal(
+    dismiss.register(layers, {
+      id: "menu/content",
+      owner: "menu",
+      rect: { x: 0, y: 0, columns: 1, rows: 1 },
+      modal: false,
+    }),
+    undefined,
+  )
   assert.equal(layers.layers.length, 0)
 })
 
@@ -141,8 +150,8 @@ test("an app routes Escape and outside presses to the top layer", () => {
     mouse: true,
     columns: 20,
     rows: 5,
-    view: (frame) => {
-      Button.Root(frame, { id: "behind", label: "Behind", onPress: () => {} }, (root) =>
+    view: (viewFrame) => {
+      Button.Root(viewFrame, { id: "behind", label: "Behind", onPress: () => {} }, (root) =>
         Button.Content(root, { x: 0, y: 4, columns: 10, rows: 1 }),
       )
       const dismiss = createDismiss({
@@ -154,7 +163,7 @@ test("an app routes Escape and outside presses to the top layer", () => {
         },
         closeOnOutsidePress: () => true,
       })
-      dismiss.register(frame, {
+      dismiss.register(viewFrame, {
         id: "layer/content",
         owner: "layer",
         rect: { x: 2, y: 1, columns: 8, rows: 2 },
