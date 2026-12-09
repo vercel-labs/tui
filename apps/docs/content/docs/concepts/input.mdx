@@ -253,7 +253,7 @@ app.wheel(1, 1, "down")
 console.log(app.screen().join("\n"))
 ```
 
-A part that drags, such as a one-row slider track or a one-column divider, calls `frame.capturePointer` from its `mouse` handler while it takes a press. Every drag, move and release then reaches that handler, wherever the pointer goes, until the release; the terminal losing focus ends it, and with `cancelOnEscape` Escape ends it before a dialog or the app sees the key. `onCancel` puts the part back the way it was.
+A part that drags, such as a one-row slider track or a one-column divider, calls `capturePointer(frame, handler, options)` from its `mouse` handler while it takes a press. Every drag, move and release then reaches that handler, wherever the pointer goes, until the release; the terminal losing focus ends it, and with `cancelOnEscape` Escape ends it before a dialog or the app sees the key. `onCancel` puts the part back the way it was.
 
 Anything no part takes, such as a release or a click on a canvas, goes to `keys` as a `mouse` key:
 

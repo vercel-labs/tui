@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createAgent } from "../src/agent/agent.ts"
 import {
+  capturePointer,
   CheckboxGroup,
   createKeyReader,
   createTestApp,
@@ -43,7 +44,8 @@ function createScrub(
           if (mouse?.action !== "press" || mouse.button !== "left") {
             return false
           }
-          part.frame.capturePointer(
+          capturePointer(
+            part.frame,
             (dragged) => {
               const at = dragged.mouse
               events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
@@ -410,7 +412,8 @@ test("an agent's Escape can't cancel a denied part nested in an allowed componen
           if (mouse?.action !== "press" || mouse.button !== "left") {
             return false
           }
-          part.frame.capturePointer(
+          capturePointer(
+            part.frame,
             (dragged) => {
               const at = dragged.mouse
               events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
