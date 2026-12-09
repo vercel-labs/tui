@@ -1,0 +1,72 @@
+---
+title: Drag
+description: Follow a pointer press across the whole frame until release or Escape, without allocating per move.
+type: reference
+---
+
+`createDrag` turns a pointer press into a drag that keeps following the pointer after it leaves the part, using the loop's pointer capture. It reports the start, each move, and the end, with one mutable sample holding the cell, the distance from the start, and the change since the previous move. It draws nothing.
+
+```ts
+import { createDrag, definePrimitive, runApp, text } from "tui"
+
+const Box = definePrimitive({
+  name: "drag-box",
+  state: () => ({ x: 1 }),
+  api: (context, state) => ({
+    get x() {
+      return state.x
+    },
+    drag: createDrag({
+      onMove: (sample) => {
+        state.x = Math.max(0, state.x + sample.stepX)
+        context.redraw()
+      },
+    }),
+  }),
+  slots: (slot, Root) => {
+    const Content = slot("content", {
+      focusable: true,
+      mouse: (key, part) => part.api.drag.mouse(key, part.frame),
+      draw: (part) => {
+        const label = "[ box ]"
+        text(part.frame, part.rect.x + part.api.x, part.rect.y, label, part.style)
+      },
+    })
+    return { Root, Content }
+  },
+})
+
+runApp({
+  mouse: true,
+  view: (frame) => {
+    Box.Root(frame, { id: "box" }, (root) =>
+      Box.Content(root, { x: 0, y: 0, columns: frame.rect.columns, rows: 1 }),
+    )
+  },
+})
+```
+
+## Options
+
+| Option                    | What it does                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `threshold`               | Cells the pointer moves before the drag starts. 0 unless set.                         |
+| `cancelOnEscape`          | Whether Escape cancels the drag before a dialog or the app sees it. False unless set. |
+| `button`                  | The button that starts it. `"left"` unless set.                                       |
+| `onStart(sample)`         | Runs when the drag starts. Return false to refuse it.                                 |
+| `onMove(sample)`          | Runs on each move after the start.                                                    |
+| `onEnd(sample, canceled)` | Runs on release, Escape, blur, or `cancel()`.                                         |
+
+## What it returns
+
+| Method              | What it does                                                              |
+| ------------------- | ------------------------------------------------------------------------- |
+| `mouse(key, frame)` | Pass to a slot's mouse handler. Takes the press and captures the pointer. |
+| `isDragging()`      | Whether a drag is active.                                                 |
+| `cancel()`          | Ends the active drag as canceled.                                         |
+
+`DragSample` is reused between moves: `x` and `y`, `startX` and `startY`, `dx` and `dy`, `stepX` and `stepY`, and the `key` behind the sample. A move allocates nothing. Losing the terminal's focus ends the drag as canceled.
+
+## Built-in components
+
+`Slider` and `ScrollArea` compose `createDrag` in Wave 7; `createResize` is built on it.

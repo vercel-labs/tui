@@ -59,6 +59,9 @@ interface Piece {
   url?: string
 }
 
+const HTML_RAW = /^ {0,3}<(script|pre|style|textarea)(?:\s|>|$)/i
+const HTML_BLOCK =
+  /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i
 // Deeper quotes and list items are laid out as text: hostile input must not exhaust the stack.
 const MAX_NESTING = 16
 
@@ -101,6 +104,300 @@ function cellsOf(line: string) {
   return cells
 }
 
+/**
+ * Whether a line is one complete HTML open or closing tag, with nothing else on it: CommonMark's
+ * seventh HTML block kind. Hand-written so a malformed, whitespace-heavy tag is scanned once.
+ */
+function completeTag(line: string) {
+  let at = 0
+  while (at < 3 && line[at] === " ") {
+    at++
+  }
+  if (line[at] !== "<") {
+    return false
+  }
+  at++
+  if (line[at] === "/") {
+    at++
+  }
+  const nameAt = at
+  while (at < line.length && /[A-Za-z0-9-]/.test(line[at] ?? "")) {
+    at++
+  }
+  if (at === nameAt || !/[A-Za-z]/.test(line[nameAt] ?? "")) {
+    return false
+  }
+  while (true) {
+    const before = at
+    while (at < line.length && (line[at] === " " || line[at] === "\t" || line[at] === "\n")) {
+      at++
+    }
+    if (line[at] === ">") {
+      at++
+      break
+    }
+    if (line[at] === "/" && line[at + 1] === ">") {
+      at += 2
+      break
+    }
+    if (at === before) {
+      return false
+    }
+    const attrAt = at
+    while (at < line.length && /[A-Za-z0-9_.:-]/.test(line[at] ?? "")) {
+      at++
+    }
+    if (at === attrAt || !/[A-Za-z_:]/.test(line[attrAt] ?? "")) {
+      return false
+    }
+    let equals = at
+    while (
+      equals < line.length &&
+      (line[equals] === " " || line[equals] === "\t" || line[equals] === "\n")
+    ) {
+      equals++
+    }
+    if (line[equals] === "=") {
+      at = equals + 1
+      while (at < line.length && (line[at] === " " || line[at] === "\t" || line[at] === "\n")) {
+        at++
+      }
+      const quote = line[at]
+      if (quote === '"' || quote === "'") {
+        at++
+        while (at < line.length && line[at] !== quote) {
+          at++
+        }
+        if (at >= line.length) {
+          return false
+        }
+        at++
+      } else {
+        const valueAt = at
+        while (at < line.length && !/[ \t\n"'=<>`]/.test(line[at] ?? "")) {
+          at++
+        }
+        if (at === valueAt) {
+          return false
+        }
+      }
+    }
+  }
+  while (at < line.length && (line[at] === " " || line[at] === "\t")) {
+    at++
+  }
+  return at === line.length
+}
+
+/**
+ * How a line starts an HTML block, and what ends it: a closing marker, or `""` for a block the
+ * CommonMark rules end at a blank line.
+ */
+function htmlKind(line: string) {
+  const raw = HTML_RAW.exec(line)
+  if (raw) {
+    return { end: `</${(raw[1] ?? "").toLowerCase()}>`, insensitive: true, interrupt: true }
+  }
+  if (/^ {0,3}<!--/.test(line)) {
+    return { end: "-->", insensitive: false, interrupt: true }
+  }
+  if (/^ {0,3}<\?/.test(line)) {
+    return { end: "?>", insensitive: false, interrupt: true }
+  }
+  if (/^ {0,3}<!\[CDATA\[/.test(line)) {
+    return { end: "]]>", insensitive: false, interrupt: true }
+  }
+  if (/^ {0,3}<![A-Za-z]/.test(line)) {
+    return { end: ">", insensitive: false, interrupt: true }
+  }
+  if (HTML_BLOCK.test(line)) {
+    return { end: "", insensitive: false, interrupt: true }
+  }
+  if (completeTag(line)) {
+    // A complete tag on its own line starts a block, but cannot interrupt a paragraph.
+    return { end: "", insensitive: false, interrupt: false }
+  }
+  return null
+}
+
+/**
+ * The index of the `>` that closes the tag starting at `index`, or -1. A `>` inside quotes is
+ * part of an attribute value, not the end of the tag.
+ */
+interface ScanTable {
+  /** The next `>` at or after each index. */
+  greater: Int32Array
+  /** The `>` that closes a tag scanned from each index, or -1 when it has no unquoted close. */
+  tagEnd: Int32Array
+  /** The next `-->` at or after each index, or -1. */
+  comment: Int32Array
+}
+
+/** One pass over a source, so no `<` ever rescans the text after it. */
+function scanTableOf(source: string) {
+  const length = source.length
+  const greater = new Int32Array(length + 1)
+  const double = new Int32Array(length + 1)
+  const single = new Int32Array(length + 1)
+  const comment = new Int32Array(length + 1)
+  greater[length] = -1
+  double[length] = -1
+  single[length] = -1
+  comment[length] = -1
+  for (let at = length - 1; at >= 0; at--) {
+    const char = source[at] ?? ""
+    greater[at] = char === ">" ? at : (greater[at + 1] ?? -1)
+    double[at] = char === '"' ? at : (double[at + 1] ?? -1)
+    single[at] = char === "'" ? at : (single[at + 1] ?? -1)
+    comment[at] = source.startsWith("-->", at) ? at : (comment[at + 1] ?? -1)
+  }
+  // A tag's close from each index: the first `>` outside quotes, or -1 when a quote has no
+  // partner. Jumping to a quote's partner makes the recurrence O(1) per position.
+  const tagEnd = new Int32Array(length + 1)
+  tagEnd[length] = -1
+  for (let at = length - 1; at >= 0; at--) {
+    const greaterHere = greater[at] ?? -1
+    if (greaterHere < 0) {
+      tagEnd[at] = -1
+      continue
+    }
+    const doubleHere = double[at] ?? -1
+    const singleHere = single[at] ?? -1
+    let quote = -1
+    let next: Int32Array | null = null
+    if (
+      doubleHere >= 0 &&
+      doubleHere < greaterHere &&
+      (singleHere < 0 || doubleHere < singleHere)
+    ) {
+      quote = doubleHere
+      next = double
+    } else if (singleHere >= 0 && singleHere < greaterHere) {
+      quote = singleHere
+      next = single
+    }
+    if (quote < 0 || next === null) {
+      tagEnd[at] = greaterHere
+      continue
+    }
+    const close = next[quote + 1] ?? -1
+    tagEnd[at] = close < 0 ? -1 : (tagEnd[close + 1] ?? -1)
+  }
+  return { greater, tagEnd, comment }
+}
+
+/** The lowercased name of a tag's inside, or "" for a declaration, a comment or text. */
+function tagName(inner: string) {
+  const match = /^\/?([A-Za-z][A-Za-z0-9-]*)/.exec(inner)
+  return match ? (match[1] ?? "").toLowerCase() : ""
+}
+
+/** Whether a tag's inside is a closing tag. */
+function isClosingTag(inner: string) {
+  return inner.startsWith("/")
+}
+
+/** HTML elements that have no closing tag. */
+function isVoidTag(name: string) {
+  return /^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(name)
+}
+
+/** The names that have a closing tag somewhere in `source`, so an opening tag pairs with one. */
+function closingNames(source: string) {
+  const names = new Set<string>()
+  let at = 0
+  while (true) {
+    const found = source.indexOf("</", at)
+    if (found < 0) {
+      return names
+    }
+    const name = tagName(source.slice(found + 1, Math.min(source.length, found + 34)))
+    if (name) {
+      names.add(name)
+    }
+    at = found + 2
+  }
+}
+
+/** Whether `<` at `index` can start a tag, a comment, a declaration or a processing instruction. */
+function startsTag(source: string, index: number) {
+  const next = source[index + 1] ?? ""
+  if (next === "!" || next === "?") {
+    return true
+  }
+  if (/[A-Za-z]/.test(next)) {
+    return true
+  }
+  return next === "/" && /[A-Za-z]/.test(source[index + 2] ?? "")
+}
+
+/** Whether a tag's inside starts with a tag name, a declaration, or a processing instruction. */
+function isTag(inner: string) {
+  return tagName(inner) !== "" || inner.startsWith("!") || inner.startsWith("?")
+}
+
+/** The text of a run of HTML: its tags dropped, and each `<br>` a line break. */
+function plainHtml(source: string) {
+  const closers = closingNames(source)
+  let table: ScanTable | null = null
+  let out = ""
+  let index = 0
+  while (index < source.length) {
+    const char = source[index] ?? ""
+    if (char !== "<") {
+      out += char
+      index++
+      continue
+    }
+    table ??= scanTableOf(source)
+    if (source.startsWith("<!--", index)) {
+      const close = table.comment[index + 4] ?? -1
+      if (close < 0) {
+        // An unterminated comment: the rest is comment text, as before.
+        index = source.length
+        continue
+      }
+      index = close + 3
+      continue
+    }
+    if (!startsTag(source, index)) {
+      out += char
+      index++
+      continue
+    }
+    const close = table.tagEnd[index + 1] ?? -1
+    if (close < 0) {
+      out += char
+      index++
+      continue
+    }
+    const inner = source.slice(index + 1, close)
+    if (!isTag(inner)) {
+      out += char
+      index++
+      continue
+    }
+    const name = tagName(inner)
+    if (name === "br" && !isClosingTag(inner)) {
+      out += "\n"
+    } else if (
+      isClosingTag(inner) ||
+      inner.startsWith("!") ||
+      inner.startsWith("?") ||
+      isVoidTag(name) ||
+      inner.trimEnd().endsWith("/") ||
+      closers.has(name)
+    ) {
+      // A tag this text pairs with, or one that needs no pair: drop it.
+    } else {
+      // An unpaired opening tag is literal text, as in `a <b> c` or `a<b>c`.
+      out += source.slice(index, close + 1)
+    }
+    index = close + 1
+  }
+  return out
+}
+
 function isAlphanumeric(char: string) {
   return /[\p{L}\p{N}]/u.test(char)
 }
@@ -110,6 +407,8 @@ function isAlphanumeric(char: string) {
  * strikethrough, links and autolinks, and backslash escapes. What doesn't close is text.
  */
 function inline(source: string, flags: number, out: Piece[]) {
+  const closers = closingNames(source)
+  let table: ScanTable | null = null
   let plain = ""
   const flush = () => {
     if (plain) {
@@ -212,13 +511,52 @@ function inline(source: string, flags: number, out: Piece[]) {
       }
     }
     if (char === "<") {
-      const end = source.indexOf(">", index + 1)
-      const url = end > 0 ? source.slice(index + 1, end) : ""
-      if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(url)) {
-        flush()
-        out.push({ text: url, flags: flags | LINK, url })
-        index = end + 1
+      table ??= scanTableOf(source)
+      if (source.startsWith("<!--", index)) {
+        const close = table.comment[index + 4] ?? -1
+        if (close >= 0) {
+          index = close + 3
+          continue
+        }
+      }
+      if (!startsTag(source, index)) {
+        plain += char
+        index++
         continue
+      }
+      // An autolink runs to the first `>`, so an apostrophe in its URL is not a quote.
+      const plainEnd = table.greater[index + 1] ?? -1
+      const candidate = plainEnd > 0 ? source.slice(index + 1, plainEnd) : ""
+      if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(candidate)) {
+        flush()
+        out.push({ text: candidate, flags: flags | LINK, url: candidate })
+        index = plainEnd + 1
+        continue
+      }
+      const end = table.tagEnd[index + 1] ?? -1
+      if (end >= 0) {
+        const inner = source.slice(index + 1, end)
+        if (isTag(inner)) {
+          const name = tagName(inner)
+          if (name === "br" && !isClosingTag(inner)) {
+            flush()
+            out.push({ text: "\n", flags })
+          } else if (
+            isClosingTag(inner) ||
+            inner.startsWith("!") ||
+            inner.startsWith("?") ||
+            isVoidTag(name) ||
+            inner.trimEnd().endsWith("/") ||
+            closers.has(name)
+          ) {
+            // A tag this text pairs with, or one that needs no pair: drop it.
+          } else {
+            // An unpaired opening tag is literal text, as in `a <b> c` or `a<b>c`.
+            plain += source.slice(index, end + 1)
+          }
+          index = end + 1
+          continue
+        }
       }
     }
     plain += char
@@ -386,51 +724,66 @@ function createMarkdown(
         used += width
         return
       }
-      // Wider than a row: broken between its characters.
+      // Wider than a row: broken between its characters, one row's slice at a time.
+      const style = styleOf(flags, url)
       let at = 0
+      let chunk = 0
       while (at < value.length) {
         const packed = clusterAt(value, at)
         const end = clusterEnd(packed)
         const cluster = clusterWidth(packed)
         if (used + cluster > room && used > 0) {
+          if (at > chunk) {
+            line.push({ text: value.slice(chunk, at), style })
+          }
           next()
+          chunk = at
         }
-        add(value.slice(at, end), flags, url)
         used += cluster
         at = end
       }
+      if (at > chunk) {
+        line.push({ text: value.slice(chunk, at), style })
+      }
     }
     for (const piece of pieces) {
-      // Only a space, tab or line break breaks a line: a no-break space stays in its word.
-      for (const word of piece.text.split(/([ \t\n]+)/)) {
-        if (!word) {
-          continue
+      // A line break from an inline <br> is a hard break; within a segment, only a space, a
+      // tab or a carriage return breaks a line, so a no-break space stays in its word.
+      const segments = piece.text.split("\n")
+      for (let segment = 0; segment < segments.length; segment++) {
+        if (segment > 0) {
+          next()
         }
-        if (isBreakingSpace(word[0] ?? "")) {
-          // A space where a row ends is dropped, and none starts a row.
-          if (used > 0 && used + 1 <= room) {
-            add(" ", piece.flags, piece.url)
-            used += 1
+        for (const word of (segments[segment] ?? "").split(/([ \t\r]+)/)) {
+          if (!word) {
+            continue
           }
-          continue
-        }
-        // A Chinese or Japanese word may break beside its characters; any other stays whole.
-        let start = 0
-        let at = 0
-        let previous = ""
-        while (at < word.length) {
-          const packed = clusterAt(word, at)
-          const end = clusterEnd(packed)
-          const cluster = word.slice(at, end)
-          if (start < at && breaksBetween(previous, cluster)) {
+          if (isBreakingSpace(word[0] ?? "")) {
+            // A space where a row ends is dropped, and none starts a row.
+            if (used > 0 && used + 1 <= room) {
+              add(" ", piece.flags, piece.url)
+              used += 1
+            }
+            continue
+          }
+          // A Chinese or Japanese word may break beside its characters; any other stays whole.
+          let start = 0
+          let at = 0
+          let previous = ""
+          while (at < word.length) {
+            const packed = clusterAt(word, at)
+            const end = clusterEnd(packed)
+            const cluster = word.slice(at, end)
+            if (start < at && breaksBetween(previous, cluster)) {
+              place(word.slice(start, at), piece.flags, piece.url)
+              start = at
+            }
+            previous = cluster
+            at = end
+          }
+          if (start < at) {
             place(word.slice(start, at), piece.flags, piece.url)
-            start = at
           }
-          previous = cluster
-          at = end
-        }
-        if (start < at) {
-          place(word.slice(start, at), piece.flags, piece.url)
         }
       }
     }
@@ -664,6 +1017,37 @@ function createMarkdown(
         )
         continue
       }
+      const html = htmlKind(line)
+      if (html) {
+        gap()
+        const parts = [line]
+        index++
+        const end = html.insensitive ? html.end.toLowerCase() : html.end
+        const ends = (value: string) =>
+          html.end !== "" &&
+          (html.insensitive ? value.toLowerCase().includes(end) : value.includes(end))
+        if (html.end) {
+          // Each line is checked once, never the whole block again, so a long block stays linear.
+          let closed = ends(line)
+          while (!closed && index < source.length) {
+            const next = source[index] ?? ""
+            parts.push(next)
+            index++
+            closed = ends(next)
+          }
+        } else {
+          while (index < source.length && (source[index] ?? "").trim()) {
+            parts.push(source[index] ?? "")
+            index++
+          }
+        }
+        const plain = plainHtml(parts.join(" ")).trim()
+        if (plain) {
+          // An HTML block is raw: its text is not Markdown, so it is laid out as it is.
+          append(out, flow([{ text: plain, flags: 0 }], columns))
+        }
+        continue
+      }
       const heading = HEADING_LINE.exec(line)
       if (heading) {
         gap()
@@ -782,7 +1166,8 @@ function createMarkdown(
           HEADING_LINE.test(next) ||
           QUOTE_LINE.test(next) ||
           RULE.test(next) ||
-          ITEM.test(next)
+          ITEM.test(next) ||
+          htmlKind(next)?.interrupt === true
         ) {
           break
         }
