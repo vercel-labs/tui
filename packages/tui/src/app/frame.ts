@@ -180,10 +180,12 @@ interface Frame {
    */
   animate: () => void
   /**
-   * @internal Runs a key through the active pointer capture: 0 when none took it, 1 when a
-   * component did, 2 when the app did. `capturePointer` sets it, and it clears on release.
+   * @internal Runs a key through the active pointer capture: 0 when it leaves the key alone,
+   * 1 when a component took it, 2 when the app did, 3 when the capture took the report but
+   * left it unhandled (the app then treats it as an unhandled mouse report). `capturePointer`
+   * sets it, and it clears on release.
    */
-  captureKey: ((key: Key) => 0 | 1 | 2) | null
+  captureKey: ((key: Key) => 0 | 1 | 2 | 3) | null
   /**
    * @internal The component whose mouse handler is running, so a capture remembers which one
    * took the press.

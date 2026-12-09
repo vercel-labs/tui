@@ -929,13 +929,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       setBackground(backgroundFrom(item.text))
     }
     if (frame.captureKey !== null) {
+      // A capture only takes drags, moves and releases; a press or the wheel still reaches the
+      // part under the pointer, so a scroll area keeps scrolling and a press still focuses.
       const result = frame.captureKey(item)
+      if (result === 3) {
+        return unhandledMouse(item)
+      }
       if (result !== 0) {
         frame.redraw()
         return result === 2 ? APP : COMPONENT
-      }
-      if (item.mouse) {
-        return unhandledMouse(item)
       }
     }
     if (track(item)) {

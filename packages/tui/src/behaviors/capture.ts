@@ -55,7 +55,7 @@ function capturePointer(
           active = false
           frame.captureKey = null
         }
-        return handled ? 1 : 0
+        return handled ? 1 : 3
       }
       return 0
     }
