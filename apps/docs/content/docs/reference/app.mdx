@@ -140,7 +140,7 @@ Each `input` is one read from the terminal: a key that types or acts draws befor
 | `mouse`      | `boolean`                   | Whether the app wants mouse capture now; set it while drawing to switch.                   |
 | `focus`      | `(id: string) => boolean`   | Moves the focus to a component or part from inside a view.                                 |
 
-Inside a view, `capturePointer(handler, options?)` takes every drag, move and release report from a press until the release, wherever the pointer goes. `options.onCancel` runs when the terminal loses focus or Escape ends it; with `options.cancelOnEscape`, Escape ends the capture before a dialog or the app sees the key.
+Inside a view, `capturePointer(handler, options?)` takes every drag, move and release report from a press until the release, wherever the pointer goes. `options.onCancel` runs when the terminal loses focus or Escape ends it; with `options.cancelOnEscape`, Escape ends the capture before a dialog or the app sees the key. An app that takes the mouse asks the terminal for focus reports, so losing the window's focus ends a capture.
 
 ## Theme
 
