@@ -261,6 +261,50 @@ function paragraphs(lines: readonly string[]) {
  * Its styles come from `theme`: pass the frame's, `frame.theme`, to match the app.
  * @experimental
  */
+/**
+ * Shrinks columns until their sum fits `room`, keeping every column at or above its floor.
+ * The old one-cell-at-a-time loop is equivalent to a water level `cap` plus a partial row of
+ * the highest indices, computed here in O(columns * log(widest)) instead of O(columns^2).
+ */
+function fitWidths(widths: readonly number[], floors: readonly number[], room: number) {
+  const totalAt = (cap: number) => {
+    let total = 0
+    for (let column = 0; column < widths.length; column++) {
+      total += Math.max(floors[column], Math.min(widths[column], cap))
+    }
+    return total
+  }
+  let widest = 0
+  for (const width of widths) {
+    if (width > widest) {
+      widest = width
+    }
+  }
+  let cap = widest
+  if (totalAt(widest) > room) {
+    let low = 0
+    let high = widest
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (totalAt(middle) <= room) {
+        low = middle
+      } else {
+        high = middle - 1
+      }
+    }
+    cap = low
+  }
+  const out = widths.map((width, column) => Math.max(floors[column], Math.min(width, cap)))
+  let raised = Math.max(0, room - totalAt(cap))
+  for (let column = out.length - 1; column >= 0 && raised > 0; column--) {
+    if (widths[column] >= cap + 1 && floors[column] <= cap) {
+      out[column] = cap + 1
+      raised--
+    }
+  }
+  return out
+}
+
 function createMarkdown(
   styles: Styles,
   theme: Theme = defaultTheme,
@@ -457,19 +501,11 @@ function createMarkdown(
       padding = 0
       room = columns - (count + 1)
     }
-    // Too wide: the widest column gives up a cell at a time, and its cells wrap.
-    const floors = boxed ? minimums : widths.map(() => 3)
-    while (widths.reduce((sum, width) => sum + width, 0) > room) {
-      let widest = -1
-      for (let column = 0; column < count; column++) {
-        if (widths[column] > floors[column] && (widest < 0 || widths[column] > widths[widest])) {
-          widest = column
-        }
-      }
-      if (widest < 0) {
-        break
-      }
-      widths[widest]--
+    // Too wide: shrink to a water level, keeping every column above its floor.
+    const floors = boxed ? minimums : widths.map((width) => Math.min(3, width))
+    const fitted = fitWidths(widths, floors, room)
+    for (let column = 0; column < count; column++) {
+      widths[column] = fitted[column] ?? widths[column]
     }
     const muted = styleOf(MUTED)
     const lines: Line[] = []

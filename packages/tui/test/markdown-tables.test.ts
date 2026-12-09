@@ -86,3 +86,19 @@ test("a narrow boxed table keeps wide characters aligned", () => {
     wide.join("\n"),
   )
 })
+
+test("a table with 200k columns fits its width in linear time", () => {
+  const markdown = createMarkdown(styles)
+  const wide = `|${"aa|".repeat(200_000)}\n|${"---|".repeat(200_000)}\n`
+  const wideStart = performance.now()
+  markdown.lines(wide, 40)
+  const wideMs = performance.now() - wideStart
+  assert.ok(wideMs < 3000, `200k two-cell columns took ${Math.round(wideMs)}ms`)
+
+  const headers = Array.from({ length: 200_000 }, (_, index) => `h${index}`).join("|")
+  const varied = `|${headers}|\n|${"---|".repeat(200_000)}\n`
+  const variedStart = performance.now()
+  markdown.lines(varied, 40)
+  const variedMs = performance.now() - variedStart
+  assert.ok(variedMs < 3000, `200k varied headers took ${Math.round(variedMs)}ms`)
+})
