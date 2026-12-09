@@ -1,0 +1,51 @@
+---
+title: Position
+description: Place a popup or tooltip beside an anchor in a cell grid, flipping, sliding, and shrinking to fit.
+type: reference
+---
+
+`positionRect` does the cell arithmetic for a popup, tooltip, menu, or any rect that belongs beside another one. It takes the anchor, the size the popup wants, and the bounds it must stay inside (usually `frame.rect`). It returns the rect to draw, the side it ended on, and whether it had to shrink. It draws nothing and reads no frame.
+
+```ts
+import { drawBox, positionRect, runApp, text } from "tui"
+
+runApp({
+  view: (frame) => {
+    const anchor = { x: frame.rect.x + 2, y: frame.rect.rows - 2, columns: 8, rows: 1 }
+    text(frame, anchor.x, anchor.y, "Options", frame.theme.primary)
+    const placed = positionRect(anchor, { columns: 12, rows: 3 }, frame.rect, {
+      padding: 1,
+    })
+    drawBox(frame.cells, placed.rect, { title: placed.side })
+    text(frame, placed.rect.x + 1, placed.rect.y + 1, "Popup", undefined, placed.rect)
+  },
+})
+```
+
+## Options
+
+| Option        | What it does                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| `side`        | `"bottom"` (default), `"top"`, `"left"`, or `"right"`. Tried first, then flipped when it does not fit. |
+| `align`       | `"start"`, `"center"`, or `"end"` along the anchor's edge. `"start"` unless set.                       |
+| `sideOffset`  | Cells between the anchor and the popup. 0 unless set.                                                  |
+| `alignOffset` | Cells along the anchor's edge. 0 unless set.                                                           |
+| `padding`     | Cells kept clear of the bounds' edges. 0 unless set.                                                   |
+| `flip`        | Turn to the other side when the preferred one does not fit. True unless set.                           |
+| `shift`       | Slide along the edge to stay inside the bounds. True unless set.                                       |
+| `shrink`      | Cut the popup down to the room on that side. True unless set; `clipped` says whether it happened.      |
+
+## What it returns
+
+| Field     | What it is                                |
+| --------- | ----------------------------------------- |
+| `rect`    | The `{ x, y, columns, rows }` to draw in. |
+| `side`    | The side it ended on after any flip.      |
+| `align`   | The alignment that was asked for.         |
+| `clipped` | Whether the popup was shrunk to fit.      |
+
+The anchor may be a rect or a point. A point has no size, so a bottom-side popup starts on that row and a right-side one on that column.
+
+## Built-in components
+
+`Select` uses `positionRect` through `createPopup` for its list. `Dialog` and `Menu` will use it when they compose `createPopup`.
