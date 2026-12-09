@@ -40,22 +40,6 @@ function createTabs() {
       ),
     }),
     api: (context, state) => {
-      let valueSource: readonly ListboxItem[] | null = null
-      let valueList: readonly string[] = []
-      function values() {
-        const all = context.props().items ?? NO_ITEMS
-        let same = all.length === valueList.length && all !== null
-        for (let index = 0; same && index < all.length; index++) {
-          if (all[index]?.value !== valueList[index]) {
-            same = false
-          }
-        }
-        if (all !== valueSource || !same) {
-          valueSource = all
-          valueList = all.map((item) => item.value)
-        }
-        return valueList
-      }
       const navigation = createListNavigation({
         orientation: "horizontal",
         loop: () => context.props().loop ?? true,
@@ -74,8 +58,9 @@ function createTabs() {
         return next !== value() && state.value.set(next, reason, key)
       }
       function move(key: Key) {
+        const all = items()
         if (
-          !items().length ||
+          !all.length ||
           key.ctrl ||
           key.alt ||
           key.name === "pageup" ||
@@ -83,8 +68,19 @@ function createTabs() {
         ) {
           return false
         }
-        const next = navigation.move(values(), value(), key)
-        if (next === null) {
+        // Navigation reads the tabs themselves, so an edit anywhere in an array
+        // changed in place is seen on the next key without rebuilding its values.
+        const at = value()
+        const index = navigation.moveIndex(
+          all.length,
+          all.findIndex((item) => item.value === at),
+          key,
+        )
+        if (index === null) {
+          return false
+        }
+        const next = all[index]?.value
+        if (next === undefined) {
           return false
         }
         open(next, key)
