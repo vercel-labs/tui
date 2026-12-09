@@ -1,6 +1,7 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles, resting } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { flattenTree, type TreeItem, type TreeRow } from "../behaviors/tree-collection.ts"
 import {
   anchoredOffset,
   type ScrollAnchor,
@@ -25,32 +26,6 @@ import { truncate, widthOf } from "../text/text.ts"
 const NONE: StyleInput = {}
 const NO_ITEMS: readonly TreeItem[] = []
 const NO_VALUES: readonly string[] = []
-
-/** @experimental */
-interface TreeItem {
-  /** The node's value. A node's value is unique in the tree. */
-  value: string
-  /** What's drawn, and what typeahead matches; the value when empty. */
-  label: string
-  /** The nodes under this one, drawn when it's expanded. */
-  children?: readonly TreeItem[]
-}
-
-/** @experimental */
-interface TreeRow {
-  /** The node's value. */
-  value: string
-  /** What's drawn. */
-  label: string
-  /** How many parents it has: 0 for a root node. */
-  depth: number
-  /** Its parent's value, or "" for a root node. */
-  parent: string
-  /** Whether it has children. */
-  hasChildren: boolean
-  /** Whether its children are drawn. */
-  expanded: boolean
-}
 
 /** @experimental */
 interface TreeProps extends RootProps, ListKeysProps {
@@ -82,45 +57,23 @@ interface TreeProps extends RootProps, ListKeysProps {
   anchor?: ScrollAnchor
 }
 
-/**
- * The visible rows of a tree, in drawing order: each root, then the children of the nodes in
- * `expanded`, depth first.
- * @experimental
- */
-function flattenTree(items: readonly TreeItem[], expanded: readonly string[]) {
-  const rows: TreeRow[] = []
-  const open = new Set(expanded)
-  function walk(
-    list: readonly TreeItem[],
-    depth: number,
-    parent: string,
-    ancestors: Set<TreeItem>,
-  ) {
-    for (const item of list) {
-      // A node that contains itself would never end: draw it once.
-      if (ancestors.has(item)) {
-        continue
-      }
-      const children = item.children ?? NO_ITEMS
-      const hasChildren = children.length > 0
-      const isOpen = hasChildren && open.has(item.value)
-      rows.push({
-        value: item.value,
-        label: item.label || item.value,
-        depth,
-        parent,
-        hasChildren,
-        expanded: isOpen,
-      })
-      if (isOpen) {
-        ancestors.add(item)
-        walk(children, depth + 1, item.value, ancestors)
-        ancestors.delete(item)
-      }
+function find(list: readonly TreeItem[], value: string): TreeItem | undefined {
+  const pending = [...list]
+  const seen = new Set<TreeItem>()
+  while (pending.length) {
+    const item = pending.pop()
+    if (!item || seen.has(item)) {
+      continue
+    }
+    seen.add(item)
+    if (item.value === value) {
+      return item
+    }
+    if (item.children) {
+      pending.push(...item.children)
     }
   }
-  walk(items, 0, "", new Set())
-  return rows
+  return undefined
 }
 
 function createTree() {
@@ -206,24 +159,6 @@ function createTree() {
       /** A node anywhere in the tree, drawn or not. */
       function node(value: string) {
         return find(items(), value)
-      }
-      function find(list: readonly TreeItem[], value: string): TreeItem | undefined {
-        const pending = [...list]
-        const seen = new Set<TreeItem>()
-        while (pending.length) {
-          const item = pending.pop()
-          if (!item || seen.has(item)) {
-            continue
-          }
-          seen.add(item)
-          if (item.value === value) {
-            return item
-          }
-          if (item.children) {
-            pending.push(...item.children)
-          }
-        }
-        return undefined
       }
       /**
        * Each node's parent, from a walk of the whole tree. Built once for the frame that needs

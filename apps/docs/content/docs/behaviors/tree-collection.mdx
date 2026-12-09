@@ -1,0 +1,75 @@
+---
+title: Tree Collections
+description: Read a tree's visible rows, nodes, parents, children, ancestors, and branches without walking it again.
+type: reference
+---
+
+`createTreeCollection` reads a tree once and keeps what the keys and the drawing need: the visible rows in draw order, every node including those inside folded branches, parents, children, ancestors, descendants, branch values and disabled flags. `treeFromPaths` builds the same items from slash-separated paths, with folders first.
+
+```ts
+import { createTreeCollection, runApp, text, treeFromPaths } from "tui"
+
+let expanded: readonly string[] = ["src"]
+const items = treeFromPaths(["src/app.ts", "src/ui/button.ts", "README.md"])
+const tree = createTreeCollection({ items: () => items, expanded: () => expanded })
+
+runApp({
+  view: (frame) => {
+    const rows = tree.rows()
+    for (let index = 0; index < rows.length && index < frame.rect.rows; index++) {
+      const row = rows[index]
+      const mark = row.hasChildren ? (row.expanded ? "v" : ">") : " "
+      text(
+        frame,
+        frame.rect.x + row.depth * 2,
+        frame.rect.y + index,
+        `${mark} ${row.label}`,
+        row.disabled ? frame.theme.disabled : undefined,
+      )
+    }
+  },
+  keys: (key) => {
+    if (key.name !== "right") {
+      return false
+    }
+    const row = tree.rows().find((entry) => entry.hasChildren && !entry.expanded)
+    if (!row) {
+      return false
+    }
+    expanded = [...expanded, row.value]
+    return true
+  },
+})
+```
+
+## Options
+
+| Option         | What it does                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| `items()`      | The root nodes, each with `value`, `label`, optional `children`, and optional `disabled`.  |
+| `expanded()`   | The values of the branches whose children are drawn.                                       |
+| `generation()` | A counter that changes when `items()` is changed in place. A frame's generation is enough. |
+
+## What it returns
+
+| Method                   | What it does                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `rows()`                 | The visible rows in draw order, with depth, parent, `hasChildren`, `expanded`, and `disabled`. |
+| `values()`               | The visible values in draw order.                                                              |
+| `row(value)`             | A visible row, or undefined.                                                                   |
+| `indexOf(value)`         | A visible value's row index, or -1.                                                            |
+| `node(value)`            | A node anywhere in the tree, folded or not.                                                    |
+| `parentOf(value)`        | A node's parent, or `""`.                                                                      |
+| `childrenOf(value)`      | A node's children's values, whether drawn or not.                                              |
+| `ancestorsOf(value)`     | A node's ancestors, root first.                                                                |
+| `descendantsOf(value)`   | Every value under a node, depth first.                                                         |
+| `isDisabled(value)`      | Whether a node is disabled.                                                                    |
+| `visibleAbove(value)`    | The nearest visible ancestor of a node inside a folded branch, or `""`.                        |
+| `branchValues(parent?)`  | Every branch, or the branches among a parent's children with `parent` (use `""` for roots).    |
+| `subtreeBranches(value)` | Every branch at or under a node.                                                               |
+
+`treeFromPaths(paths)` returns items with folder values and labels ending in `/`; a path ending in `/` is an empty folder. Folders sort before files at each level. `flattenTree(items, expanded)` keeps the old row shape and adds `disabled`.
+
+## Built-in components
+
+`Tree` migrates onto `createTreeCollection` in Wave 6. Until then it keeps its own parent and visibility walk.
