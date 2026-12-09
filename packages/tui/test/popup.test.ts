@@ -212,6 +212,59 @@ test("keysFirst sees every key before the popup's parts and Escape", () => {
   assert.equal(open, false)
 })
 
+test("changing modal() after the slot is created updates the layer", () => {
+  let open = true
+  let modal = true
+  let presses = 0
+  const popup = createPopup({
+    open: {
+      get: () => open,
+      set: (value) => {
+        open = value
+        return true
+      },
+    },
+    modal: () => modal,
+  })
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({ popup }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Button.Root(frame, { id: "outside", label: "Outside", onPress: () => presses++ }, (root) =>
+        Button.Content(root, { x: 0, y: 5, columns: 10, rows: 1 }),
+      )
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "inside/content")
+  assert.equal(app.focus("outside"), false, "a modal popup keeps focus inside")
+  modal = false
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focus("outside"), true, "a now non-modal popup allows the background")
+  app.press("enter")
+  assert.equal(presses, 1)
+})
+
 test("Escape and an outside press close an app's popup and restore focus", () => {
   let open = true
   const popup = createPopup({

@@ -79,6 +79,7 @@ function createPopup(options: PopupOptions) {
     const keysFirst = options.keysFirst
     return {
       modal: options.modal?.() !== false,
+      modalRule: options.modal,
       initialFocus: options.initialFocus?.() ?? "",
       finalFocus: options.finalFocus?.() ?? "",
       restoreFocus: options.restoreFocus?.() !== false,

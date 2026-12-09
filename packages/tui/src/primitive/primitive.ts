@@ -278,6 +278,8 @@ interface Part<State, Api, Props> {
 interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
   /** Whether it blocks keys, clicks, and the focus behind it. True unless set. */
   modal?: boolean
+  /** Whether it blocks keys, clicks, and the focus behind it now, read when the layer is drawn. */
+  modalRule?: () => boolean
   /** The part or component id to focus when it opens, over `autoFocus` and the first part. */
   initialFocus?: string
   /** The part or component id to focus when it closes, over the part that had it before. */
@@ -586,7 +588,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const focusId = `${core.id}/${name}`
       const overlay = options.trap !== undefined && options.trap !== false
       const settings = typeof options.trap === "object" ? options.trap : null
-      const modal = overlay && (settings === null || settings.modal !== false)
+      const modal =
+        overlay &&
+        (settings === null ||
+          (settings.modalRule ? settings.modalRule() : settings.modal !== false))
       const trapped = parent.trapped || modal
       const current: Part<State, Api, Props> = {
         frame,
