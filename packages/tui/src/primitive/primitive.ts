@@ -161,6 +161,9 @@ interface Controllable<T> {
   set: (value: T, reason: string, key: Key | null) => boolean
 }
 
+/** @internal The text a secret value reads as to agents. */
+const REDACTED = "[redacted]"
+
 // Whether a controlled value changed since the last frame was drawn: its new props exist only
 // after the view runs, so a key after it draws first.
 let controlledChanged = false
@@ -176,7 +179,9 @@ function takeControlledChange() {
 }
 
 /**
- * The `value`, `defaultValue` and `onValueChange` contract, for one value of a component.
+ * The `value`, `defaultValue` and `onValueChange` contract, for one value of a component. A change
+ * reaches agents as `"[redacted]"` when the component's `agent` prop is `"secret"`, and not at all
+ * when it is `"hidden"`. `privacy` gives one value a stricter setting than the props say.
  * @experimental
  */
 function controllable<Props, T extends AgentValue>(
@@ -185,6 +190,7 @@ function controllable<Props, T extends AgentValue>(
   read: (props: Props) => T | undefined,
   initial: T,
   notify: (props: Props, value: T, details: ChangeDetails) => void,
+  privacy?: "secret" | "hidden" | (() => "secret" | "hidden" | undefined),
 ): Controllable<T> {
   let stored = initial
   function get() {
@@ -192,8 +198,9 @@ function controllable<Props, T extends AgentValue>(
     return given === undefined ? stored : given
   }
   function set(value: T, reason: string, key: Key | null) {
+    const props = context.props()
     const details = createChangeDetails(reason, key)
-    notify(context.props(), value, details)
+    notify(props, value, details)
     if (details.canceled) {
       return false
     }
@@ -203,10 +210,18 @@ function controllable<Props, T extends AgentValue>(
     } else if (given !== value) {
       controlledChanged = true
     }
-    if (agentChanges) {
-      const change: AgentChange = { ref: context.id, key: name, value }
+    const agent =
+      (typeof privacy === "function" ? privacy() : privacy) ??
+      (props as unknown as { agent?: "secret" | "hidden" }).agent
+    if (agent !== "hidden" && agentChanges) {
+      const secret = agent === "secret"
+      const change: AgentChange = {
+        ref: context.id,
+        key: name,
+        value: secret ? REDACTED : value,
+      }
       agentChanges.changes.push(change)
-      if ((context.props() as RootProps).agent === "secret") {
+      if (secret) {
         agentChanges.secrets.add(change)
       }
     }
@@ -279,8 +294,11 @@ interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
 
 /** @experimental */
 interface PartOptions<State, Api, Props> {
-  /** Takes keys while focused; Tab moves the focus between such parts. */
-  focusable?: boolean
+  /**
+   * Takes keys while focused; Tab moves the focus between such parts. A function is asked as the
+   * part is drawn: a disabled or read-only field can leave the order.
+   */
+  focusable?: boolean | ((part: Part<State, Api, Props>) => boolean)
   /** Its keys: while it's focused, or while it's an open dialog. True when it handled one. */
   keys?: (key: Key, part: Part<State, Api, Props>) => boolean
   /**
@@ -518,7 +536,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       definition.raised === true &&
       frame.surfaces &&
       props.style?.bg === undefined &&
-      (surface !== null || theme.surface === "auto")
+      (surface !== null || typeof theme.surface === "string")
     ) {
       // Its look changes when the terminal says what its background is.
       frame.surfaceUsed = true
@@ -568,7 +586,6 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const settings = typeof options.trap === "object" ? options.trap : null
       const modal = overlay && (settings === null || settings.modal !== false)
       const trapped = parent.trapped || modal
-      const focusable = options.focusable === true && parent.props.focusable !== false
       const current: Part<State, Api, Props> = {
         frame,
         rect,
@@ -580,7 +597,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         glyphs: parent.glyphs,
         spacing: parent.spacing,
         style: 0,
-        focused: focusable && frame.focused === focusId,
+        focused: false,
         focusWithin: parent.focusWithin,
         value: item.value,
         label: item.label || item.value,
@@ -591,6 +608,12 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (options.present && !options.present(current)) {
         return
       }
+      const focusable =
+        parent.props.focusable !== false &&
+        (typeof options.focusable === "function"
+          ? options.focusable(current)
+          : options.focusable === true)
+      current.focused = focusable && frame.focused === focusId
       parent.drew.push(name)
       const privacy = parent.props.agent
       if (privacy === "secret" || privacy === "hidden") {
@@ -734,6 +757,7 @@ export {
   type Controllable,
   controllable,
   definePrimitive,
+  REDACTED,
   type LayerOptions,
   type Part,
   type PartFunction,

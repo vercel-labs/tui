@@ -44,16 +44,9 @@ interface Piece {
   url?: string
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
-const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
-const QUOTE_LINE = /^ {0,3}> ?(.*)$/
-const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
-const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const HTML_RAW = /^ {0,3}<(script|pre|style|textarea)(?:\s|>|$)/i
 const HTML_BLOCK =
   /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i
-const BULLETS = ["•", "◦", "▪"]
 // Deeper quotes and list items are laid out as text: hostile input must not exhaust the stack.
 const MAX_NESTING = 16
 
@@ -585,6 +578,13 @@ function paragraphs(lines: readonly string[]) {
  * @experimental
  */
 function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
+  const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+  const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
+  const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
+  const QUOTE_LINE = /^ {0,3}> ?(.*)$/
+  const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
+  const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+  const BULLETS = ["•", "◦", "▪"]
   const ids: number[] = []
   const inputs: StyleInput[] = []
   const cache = new Map<string, Line[]>()
