@@ -162,7 +162,7 @@ function graphicsOf(env: Record<string, string | undefined>) {
   }
   // TERM, which each terminal sets for what it runs: TERM_PROGRAM passes on to a terminal started
   // from another.
-  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty"
+  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty" || env.TERM === "xterm-rex"
 }
 
 // The arrow key the wheel moves a part with.
