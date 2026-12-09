@@ -1,7 +1,7 @@
 import type { Rect } from "../cells/cells.ts"
 import type { Frame } from "../app/frame.ts"
 import type { Key } from "../terminal/keys.ts"
-import type { Controllable } from "../primitive/primitive.ts"
+import type { Controllable, LayerOptions } from "../primitive/primitive.ts"
 import { createDismiss, type DismissAttempt } from "./dismiss.ts"
 import { createFocusTrap } from "./focus-trap.ts"
 import { positionRect, type PositionOptions, type PositionedRect } from "./position.ts"
@@ -71,6 +71,28 @@ function createPopup(options: PopupOptions) {
   ): PositionedRect {
     return positionRect(anchor, size, bounds, options.placement?.())
   }
+  /**
+   * The settings a slot's `trap` takes: live modal, focus, Escape and outside-press rules.
+   * Pass `(part) => part.api.popup.trap()` so a changing `modal()` reaches the layer.
+   */
+  function trapOptions(): LayerOptions {
+    return {
+      get modal() {
+        return options.modal?.() !== false
+      },
+      get initialFocus() {
+        return options.initialFocus?.() ?? ""
+      },
+      get finalFocus() {
+        return options.finalFocus?.() ?? ""
+      },
+      get restoreFocus() {
+        return options.restoreFocus?.() !== false
+      },
+      escape: (key) => dismiss.escape(key),
+      outsidePress: (key) => dismiss.outside(key),
+    }
+  }
   /** Adds the open popup to this frame's layers. Call it while drawing the popup. */
   function register(
     frame: Frame,
@@ -93,7 +115,7 @@ function createPopup(options: PopupOptions) {
       restoreFocus: settings.restoreFocus,
     })
   }
-  return { isOpen, open, close, toggle, place, register }
+  return { isOpen, open, close, toggle, place, trap: trapOptions, register }
 }
 
 export { createPopup, type PopupOptions }

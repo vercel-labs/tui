@@ -105,6 +105,62 @@ test("a registered popup carries dismissal and focus settings", () => {
   assert.equal(run.state.open, false)
 })
 
+test("a non-modal popup leaves the background keys and clicks working", () => {
+  let open = true
+  let presses = 1
+  const Custom = definePrimitive({
+    name: "custom-popup",
+    state: () => ({}),
+    api: () => ({
+      popup: createPopup({
+        open: {
+          get: () => open,
+          set: (value) => {
+            open = value
+            return true
+          },
+        },
+        modal: () => false,
+        closeOnOutsidePress: () => true,
+      }),
+    }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        present: () => open,
+        trap: (part) => part.api.popup.trap(),
+        draw: (part) => {
+          Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
+            Button.Content(root, part.rect),
+          )
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Button.Root(frame, { id: "outside", label: "Outside", onPress: () => presses++ }, (root) =>
+        Button.Content(root, { x: 0, y: 5, columns: 10, rows: 1 }),
+      )
+      Custom.Root(frame, { id: "popup" }, (root) =>
+        Custom.Content(root, { x: 0, y: 0, columns: 8, rows: 2 }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "outside/content")
+  app.press("enter")
+  assert.equal(presses, 2, "the background takes keys while the popup is open")
+  app.click(0, 5)
+  app.frame.redraw()
+  app.settle()
+  assert.equal(open, false, "an outside press closes it")
+  app.click(0, 5)
+  assert.equal(presses, 3, "the next press reaches the background")
+})
+
 test("Escape and an outside press close an app's popup and restore focus", () => {
   let open = true
   const Custom = definePrimitive({
@@ -128,16 +184,11 @@ test("Escape and an outside press close an app's popup and restore focus", () =>
     slots: (slot, Root) => {
       const Content = slot("content", {
         present: () => open,
-        trap: true,
+        trap: (part) => part.api.popup.trap(),
         draw: (part) => {
           Button.Root(part.frame, { id: "inside", label: "Inside", onPress: () => {} }, (root) =>
             Button.Content(root, part.rect),
           )
-          part.api.popup.register(part.frame, {
-            id: "popup/content",
-            owner: "popup",
-            rect: part.rect,
-          })
         },
       })
       return { Root, Content }

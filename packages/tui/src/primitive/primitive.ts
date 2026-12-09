@@ -326,7 +326,10 @@ interface PartOptions<State, Api, Props> {
    * While it's drawn, a layer over what's behind it: a dialog with `true`, or an open menu with
    * `{ modal: false }`. A modal layer keeps keys, clicks, and the focus inside it.
    */
-  trap?: boolean | LayerOptions<State, Api, Props>
+  trap?:
+    | boolean
+    | LayerOptions<State, Api, Props>
+    | ((part: Part<State, Api, Props>) => boolean | LayerOptions<State, Api, Props>)
   /** Whether a raised component fills this part's rect with the surface before it draws. */
   fill?: boolean
   /** What it draws around its body, first: a border. Returns the rect left inside it. */
@@ -582,10 +585,6 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     const draw: PartFunction<State, Api, Props> = (parent, rect, body = null, item = NO_ITEM) => {
       const { frame, core } = parent
       const focusId = `${core.id}/${name}`
-      const overlay = options.trap !== undefined && options.trap !== false
-      const settings = typeof options.trap === "object" ? options.trap : null
-      const modal = overlay && (settings === null || settings.modal !== false)
-      const trapped = parent.trapped || modal
       const current: Part<State, Api, Props> = {
         frame,
         rect,
@@ -602,9 +601,15 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         value: item.value,
         label: item.label || item.value,
         core,
-        trapped,
+        trapped: parent.trapped,
         drew: [],
       }
+      const trap = typeof options.trap === "function" ? options.trap(current) : options.trap
+      const overlay = trap !== undefined && trap !== false
+      const settings = typeof trap === "object" ? trap : null
+      const modal = overlay && (settings === null || settings.modal !== false)
+      const trapped = parent.trapped || modal
+      current.trapped = trapped
       if (options.present && !options.present(current)) {
         return
       }

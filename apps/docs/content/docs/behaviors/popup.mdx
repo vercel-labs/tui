@@ -4,7 +4,7 @@ description: Compose open state, dismissal, focus, and placement into one anchor
 type: reference
 ---
 
-`createPopup` puts the overlay pieces together: a controllable open state, `createDismiss` for Escape and outside presses, `createFocusTrap` for the focus targets, and `positionRect` for the cell placement. It registers one layer that carries all of them. Draw the popup in a slot with `trap: true` so its parts take the focus, then call `register` with the rect you drew.
+`createPopup` puts the overlay pieces together: a controllable open state, `createDismiss` for Escape and outside presses, `createFocusTrap` for the focus targets, and `positionRect` for the cell placement. It registers one layer that carries all of them. Draw the popup in a slot with `trap: (part) => part.api.popup.trap()` so its modal, focus, and dismissal rules follow the popup. `register` remains for a custom drawing that adds its own trap.
 
 ```ts
 import { Button, createPopup, definePrimitive, runApp, text } from "tui"
@@ -29,7 +29,7 @@ const Popup = definePrimitive({
   slots: (slot, Root) => {
     const Content = slot("content", {
       present: () => open,
-      trap: true,
+      trap: (part) => part.api.popup.trap(),
       draw: (part) => {
         const rect = { x: 2, y: 1, columns: 16, rows: 3 }
         text(part.frame, rect.x + 1, rect.y + 1, "A popup", part.style, rect)
@@ -44,7 +44,6 @@ const Popup = definePrimitive({
           },
           (root) => Button.Content(root, { x: rect.x + 1, y: rect.y + 2, columns: 8, rows: 1 }),
         )
-        part.api.popup.register(part.frame, { id: "popup/content", owner: "popup", rect })
       },
     })
     return { Root, Content }
@@ -78,16 +77,17 @@ runApp({
 
 ## What it returns
 
-| Method                        | What it does                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `isOpen()`                    | Whether it is open.                                                            |
-| `open(reason?, key?)`         | Opens it. False when the change was canceled or it was already open.           |
-| `close(reason?, key?)`        | Closes it.                                                                     |
-| `toggle(reason?, key?)`       | Opens or closes it.                                                            |
-| `place(anchor, size, bounds)` | The `PositionedRect` for the popup.                                            |
-| `register(frame, config)`     | Adds the open layer with `id`, `owner`, `rect`, and optional `contains(x, y)`. |
+| Method                        | What it does                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `isOpen()`                    | Whether it is open.                                                                                |
+| `open(reason?, key?)`         | Opens it. False when the change was canceled or it was already open.                               |
+| `close(reason?, key?)`        | Closes it.                                                                                         |
+| `toggle(reason?, key?)`       | Opens or closes it.                                                                                |
+| `place(anchor, size, bounds)` | The `PositionedRect` for the popup.                                                                |
+| `trap()`                      | Live settings for a slot's `trap`: modal, focus targets, Escape and outside press.                 |
+| `register(frame, config)`     | Adds an open layer for a custom drawing with `id`, `owner`, `rect`, and optional `contains(x, y)`. |
 
-A component draws the content and gives `register` its rect; the layer's owner is the component, so an agent step is judged by it. `trap: true` on the content slot marks the parts inside as trapped; `register` adds the dismissal and focus settings.
+A component draws the content and gives `register` its rect; the layer's owner is the component, so an agent step is judged by it. `trap: (part) => part.api.popup.trap()` marks the parts inside as trapped and carries the dismissal and focus settings, including a live `modal()` rule. `register` is for a custom drawing that manages its own trap.
 
 ## Built-in components
 
