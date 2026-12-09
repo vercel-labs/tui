@@ -162,7 +162,7 @@ function graphicsOf(env: Record<string, string | undefined>) {
   }
   // TERM, which each terminal sets for what it runs: TERM_PROGRAM passes on to a terminal started
   // from another.
-  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty"
+  return env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty" || env.TERM === "xterm-rex"
 }
 
 // The arrow key the wheel moves a part with.
@@ -1087,6 +1087,9 @@ function runApp(options: AppOptions) {
   // The capture to ask for when a view turns the mouse on: the app's setting, or all motion.
   const capture = options.mouse === undefined || options.mouse === false ? true : options.mouse
   let wantedMouse = loop.frame.mouse
+  // Whether the app has asked the terminal for its background: once, and only after a frame
+  // rests something on a surface.
+  let asked = false
   const plain = plainOutput(
     process.env,
     options.output ? options.output.isTTY === true : process.stdout.isTTY === true,
@@ -1181,6 +1184,19 @@ function runApp(options: AppOptions) {
       shown = bytes.slice()
     }
     terminal.write(bytes)
+    // The answer comes as a key, whenever it comes: nothing waits for it. An app that draws
+    // nothing on a surface never asks, and the Linux console would show the question.
+    if (
+      !asked &&
+      !final &&
+      !plain &&
+      loop.surfaces &&
+      loop.frame.surfaceUsed &&
+      process.env.TERM !== "linux"
+    ) {
+      asked = true
+      terminal.askBackground()
+    }
     painted[paints % FPS_WINDOW] = clock()
     paints++
   }
@@ -1363,11 +1379,6 @@ function runApp(options: AppOptions) {
     },
   })
   paint()
-  // The answer comes as a key, whenever it comes: nothing waits for it. The Linux console
-  // shows the question instead of answering it.
-  if (loop.surfaces && process.env.TERM !== "linux") {
-    terminal.askBackground()
-  }
   if (interval) {
     due = clock()
     tick()

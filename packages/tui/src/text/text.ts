@@ -86,6 +86,8 @@ function scanCluster(text: string, index: number, ambiguousWidth: number): NoThr
     } else if (next === ZWJ) {
       const joined = text.codePointAt(end + 1) ?? 0
       if (emoji && isPictographic(joined)) {
+        // A joined emoji is one two-column glyph, even when neither part widened alone.
+        width = 2
         end += 1 + sizeOf(joined)
         continue
       }
@@ -283,16 +285,18 @@ function isGlue(codePoint: number) {
 }
 
 /**
- * Whether a line may break between two characters with no space between them: beside a Chinese
- * or Japanese character, unless that would put a nonstarter first or an opening bracket last.
- * No-break spaces, word joiners and zero width joiners join the characters on both sides. Korean
- * and Latin text break only at spaces.
+ * Whether a line may break between two clusters, from the first code point of the one before,
+ * its last code unit, and the first code point of the one after: beside a Chinese or Japanese
+ * character, unless that would put a nonstarter first or an opening bracket last. No-break
+ * spaces, word joiners and zero width joiners join the characters on both sides. Korean and
+ * Latin text break only at spaces.
  * @internal
  */
-function breaksBetween(before: string, after: string) {
-  const first = before.codePointAt(0) ?? 0
-  const last = before.length > 0 ? before.charCodeAt(before.length - 1) : 0
-  const next = after.codePointAt(0) ?? 0
+function breaksBetweenCodes(first: number, last: number, next: number) {
+  // No ASCII character is glue, a CJK letter, a bracket or a joiner.
+  if (first < 0x80 && last < 0x80 && next < 0x80) {
+    return false
+  }
   // UAX #14: LB11 and LB12 keep glue and word joiners whole, and LB8a keeps a joining emoji so.
   if (isGlue(first) || isGlue(last) || isGlue(next) || last === 0x200d || next === 0x200d) {
     return false
@@ -301,6 +305,17 @@ function breaksBetween(before: string, after: string) {
     return false
   }
   return !isClosing(next) && !isOpening(first)
+}
+
+/**
+ * Whether a line may break between two clusters, from the clusters' strings.
+ * @internal
+ */
+function breaksBetween(before: string, after: string) {
+  const first = before.codePointAt(0) ?? 0
+  const last = before.length > 0 ? before.charCodeAt(before.length - 1) : 0
+  const next = after.codePointAt(0) ?? 0
+  return breaksBetweenCodes(first, last, next)
 }
 
 /**
@@ -421,6 +436,7 @@ function truncate(text: string, columns: number, ellipsis = "…", ambiguousWidt
 
 export {
   breaksBetween,
+  breaksBetweenCodes,
   clusterAt,
   clusterEnd,
   clusterWidth,

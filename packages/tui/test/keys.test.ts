@@ -358,3 +358,18 @@ test("a burst ending in Alt+Escape marks neither key standalone", () => {
   assert.deepEqual(lone.read("\x1b\x1b"), [])
   assert.equal(lone.flush()[0]?.alone, true, "Alt+Escape on its own is still standalone")
 })
+
+test("a modify-other-keys sequence with no character is skipped", () => {
+  for (const input of [
+    "\x1b[27;1;99999999~",
+    "\x1b[27;1;0~",
+    "\x1b[27;1;55296~",
+    "\x1b[27;1;57344~",
+    "\x1b[27;1;~",
+  ]) {
+    assert.deepEqual(read(input), [], JSON.stringify(input))
+  }
+  const [shiftEnter] = read("\x1b[27;2;13~")
+  assert.equal(shiftEnter.name, "newline")
+  assert.equal(shiftEnter.shift, true, "a valid modify-other-keys sequence is unchanged")
+})

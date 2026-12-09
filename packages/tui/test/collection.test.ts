@@ -81,6 +81,28 @@ test("a collection reads in-place changes when the generation changes", () => {
   )
 })
 
+test("a collection shrinks when its entries do", () => {
+  let items = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+    { value: "c", label: "C" },
+  ]
+  let generation = 1
+  const collection = createCollection({
+    entries: () => items,
+    generation: () => generation,
+  })
+  assert.equal(collection.rows().length, 3)
+  assert.deepEqual(collection.values(), ["a", "b", "c"])
+  items = [{ value: "b", label: "B" }]
+  generation++
+  assert.equal(collection.rows().length, 1)
+  assert.deepEqual(collection.values(), ["b"])
+  assert.equal(collection.count(), 1)
+  assert.equal(collection.indexOf("a"), -1)
+  assert.equal(collection.indexOf("b"), 0)
+})
+
 test("a collection reuses its rows and values between reads", () => {
   let generation = 0
   const collection = createCollection({ entries: () => entries, generation: () => generation })

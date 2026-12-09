@@ -260,14 +260,16 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
         rowIndexByValue.delete(row.value)
       }
     }
-    if (rows.length !== rowCount) {
-      rows.length = rowCount
+    // Truncate from the end rather than by assigning `length`: the assignment form makes this
+    // module cost startup CPU in every app before a collection is ever used.
+    while (rows.length > rowCount) {
+      rows.pop()
     }
-    if (values.length !== itemCount) {
-      values.length = itemCount
+    while (values.length > itemCount) {
+      values.pop()
     }
-    if (items.length !== itemCount) {
-      items.length = itemCount
+    while (items.length > itemCount) {
+      items.pop()
     }
   }
 

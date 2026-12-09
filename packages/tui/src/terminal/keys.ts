@@ -331,7 +331,18 @@ function csiKey(params: string, final: string): Key | null {
   const event = eventOf(parts[1] ?? "")
   if (final === "~") {
     if (parts[0] === "27" && parts.length >= 3) {
-      return fromCodePoint(parseInt(parts[2] ?? "", 10) || 0, modifiers, event)
+      const code = parseInt(parts[2] ?? "", 10) || 0
+      // A character a key can't have: a missing field, zero, a surrogate, or the kitty protocol's
+      // private use area. Skip the sequence as an unknown one rather than throwing.
+      if (
+        code <= 0 ||
+        code > 0x10ffff ||
+        (code >= 0xd800 && code <= 0xdfff) ||
+        (code >= PRIVATE_START && code <= PRIVATE_END)
+      ) {
+        return null
+      }
+      return fromCodePoint(code, modifiers, event)
     }
     const name = tildeKeys[parts[0] ?? ""]
     return name ? key(name, "", modifiers, event) : null
