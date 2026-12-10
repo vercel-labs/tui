@@ -106,9 +106,15 @@ function stepIndex(
       return index
     }
   }
-  // Nothing enabled ahead: an enabled current item stays where it is.
-  if (at >= 0 && at <= last && !isDisabled(at)) {
-    return at
+  // Nothing enabled past the jump: take the nearest enabled item on the way back to the
+  // current one, so a page key stops at the last enabled item instead of not moving.
+  if (at >= 0 && at <= last) {
+    const back = -direction
+    for (let scan = next + back; back > 0 ? scan <= at : scan >= at; scan += back) {
+      if (!isDisabled(scan)) {
+        return scan
+      }
+    }
   }
   return null
 }

@@ -80,6 +80,8 @@ const disabledAtEdges = (index: number) => index === 0 || index === 2 || index =
 const disabledEverywhere = () => true
 const disabledSecond = (index: number) => index === 1
 const disabledPage = (index: number) => index === 4 || index === 5
+const disabledTail = (index: number) => index > 6
+const disabledHead = (index: number) => index < 3
 
 test("Home and End land on enabled items, and an all-disabled list does not move", () => {
   const navigation = createListNavigation()
@@ -103,6 +105,16 @@ test("a page key skips disabled items after its jump", () => {
   const navigation = createListNavigation({ page: 4 })
   assert.equal(navigation.moveIndex(10, 0, pageDown, disabledPage), 6)
   assert.equal(navigation.moveIndex(10, 9, pageUp, disabledPage), 3)
+})
+
+test("a page key stops at the last enabled item before disabled ones", () => {
+  const navigation = createListNavigation({ page: 10 })
+  assert.equal(navigation.moveIndex(10, 0, pageDown, disabledTail), 6)
+  assert.equal(navigation.moveIndex(10, 9, pageUp, disabledHead), 3)
+  // The current item stays when it is the last enabled one.
+  assert.equal(navigation.moveIndex(10, 6, pageDown, disabledTail), 6)
+  // A current index past the end of the list moves nowhere.
+  assert.equal(navigation.moveIndex(10, 11, pageDown, disabledTail), null)
 })
 
 test("loop, page, and orientation functions are read per key", () => {
