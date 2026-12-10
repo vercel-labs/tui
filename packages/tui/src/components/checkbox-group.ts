@@ -5,9 +5,6 @@ import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import {
   createSelectionState,
-  selectionExtendTo,
-  selectionPick,
-  selectionSelectOnly,
   selectionToggle,
   type SelectionOptions,
 } from "../behaviors/selection.ts"
