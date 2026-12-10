@@ -129,11 +129,30 @@ test("angled addresses fall back when text or a stray `>` follows", () => {
   assert.equal(targetOf(titled, "a"), "https://x.dev/a b")
 })
 
+test("parentheses inside an angle address are part of it", () => {
+  const closed = markdown.lines("[a](<a)b>)", 80)
+  assert.deepEqual(rows(closed), ["a (a)b)"])
+  assert.equal(targetOf(closed, "a"), "a)b")
+  const titled = markdown.lines('[a](<a)b> "t")', 80)
+  assert.equal(targetOf(titled, "a"), "a)b")
+  // The `)` before the `>` doesn't end the link either.
+  assert.equal(targetOf(markdown.lines("[a](<b) >)", 80), "a"), "b)")
+})
+
+test("many short angle links without a close are scanned once", () => {
+  const source = "[a](<x)".repeat(50_000) + "y".repeat(2_000_000)
+  const start = performance.now()
+  markdown.lines(source, 80)
+  const took = performance.now() - start
+  assert.ok(took < 2000, `took ${Math.round(took)}ms`)
+})
+
 test("hostile link openers are scanned once", () => {
   const openers = [
     "[a](" + "(".repeat(20_000),
     "[a](".repeat(5_000),
     "[](<a ".repeat(5_000),
+    "[](<a ".repeat(50_000),
     "![a](".repeat(5_000),
     '[a](x "('.repeat(5_000),
     "[a](x '" + "(".repeat(20_000),

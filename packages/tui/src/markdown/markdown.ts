@@ -475,22 +475,51 @@ interface LinkParts {
   end: number
 }
 
-/** The `>` closing an address in `<...>` at `start`, or -1: an escaped `>` isn't the close. */
+/**
+ * The `>` closing an address in `<...>` at `start`, or -1. An angle destination ends at the
+ * first `>`; an escaped `>` isn't the close, and a newline or an unescaped `<` ends it without
+ * a close, so the scan never runs past the link.
+ */
 function angleCloseAt(source: string, start: number) {
-  let close = source.indexOf(">", start + 1)
-  while (close >= 0 && escapedAt(source, close, start)) {
-    close = source.indexOf(">", close + 1)
+  for (let at = start + 1; at < source.length; at++) {
+    const char = source[at] ?? ""
+    if (char === "\\" && isEscapable(source[at + 1] ?? "")) {
+      at++
+      continue
+    }
+    if (char === ">") {
+      return at
+    }
+    if (char === "<" || char === "\n") {
+      return -1
+    }
   }
-  return close
+  return -1
 }
 
 /**
  * A link's address from `start`: balanced parentheses nest, an escaped punctuation character is
  * literal, and a title after whitespace is dropped. An address whose parentheses don't balance
  * ends at the first `)`. An address in `<...>` loses its brackets when only a title or nothing
- * follows its `>`.
+ * follows its `>`; its parentheses are text.
  */
-function addressAt(source: string, start: number) {
+function addressAt(source: string, start: number, hasClose: boolean) {
+  if (source[start] === "<") {
+    const close = angleCloseAt(source, start)
+    if (close >= 0) {
+      let after = close + 1
+      while (isLineSpace(source[after] ?? "")) {
+        after++
+      }
+      let end = source[after] === ")" ? after : -1
+      if (end < 0 && after > close + 1) {
+        end = titleEndAt(source, close + 1)
+      }
+      if (end >= 0) {
+        return { url: unescaped(source.slice(start + 1, close).trim()), end }
+      }
+    }
+  }
   let depth = 0
   let title = -1
   let end = -1
@@ -527,7 +556,7 @@ function addressAt(source: string, start: number) {
   }
   let value: string
   if (end < 0) {
-    end = source.indexOf(")", start)
+    end = hasClose ? source.indexOf(")", start) : -1
     if (end < 0) {
       return null
     }
@@ -538,33 +567,17 @@ function addressAt(source: string, start: number) {
   } else {
     value = source.slice(start, title < 0 ? end : title).trim()
   }
-  if (source[start] === "<") {
-    const close = angleCloseAt(source, start)
-    if (close >= 0 && close < end) {
-      let after = close + 1
-      while (isLineSpace(source[after] ?? "")) {
-        after++
-      }
-      let angled = source[after] === ")" ? after : -1
-      if (angled < 0 && after > close + 1) {
-        angled = titleEndAt(source, close + 1)
-      }
-      if (angled >= 0) {
-        return { url: unescaped(source.slice(start + 1, close).trim()), end: angled }
-      }
-    }
-  }
   return { url: unescaped(value), end }
 }
 
 /** A link at `open`, a `[`: its text, its address, and the index of the `)` that ends it. */
-function linkAt(source: string, open: number) {
+function linkAt(source: string, open: number, hasClose: boolean) {
   // The text runs to the first `]`, and only a `(` right after it makes the link.
   const label = source.indexOf("]", open + 1)
   if (label < 0 || source[label + 1] !== "(") {
     return null
   }
-  const address = addressAt(source, label + 2)
+  const address = addressAt(source, label + 2, hasClose)
   return address
     ? { text: source.slice(open + 1, label), url: address.url, end: address.end }
     : null
@@ -607,6 +620,7 @@ function emitLink(link: LinkParts, flags: number, out: Piece[]) {
  */
 function inline(source: string, flags: number, out: Piece[]) {
   const closers = closingNames(source)
+  const hasClose = source.includes(")")
   let table: ScanTable | null = null
   let plain = ""
   const flush = () => {
@@ -685,7 +699,7 @@ function inline(source: string, flags: number, out: Piece[]) {
       continue
     }
     if (char === "[" || (char === "!" && source[index + 1] === "[")) {
-      const link = linkAt(source, char === "[" ? index : index + 1)
+      const link = linkAt(source, char === "[" ? index : index + 1, hasClose)
       if (link) {
         flush()
         emitLink(link, flags, out)
