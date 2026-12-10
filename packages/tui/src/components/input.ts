@@ -39,28 +39,6 @@ interface InputProps extends RootProps {
   onKey?: (key: Key) => boolean
 }
 
-/** The part of `value` from column `start`, as many columns as fit in `columns`. */
-function visible(value: string, start: number, columns: number) {
-  let column = 0
-  let index = 0
-  let from = -1
-  let to = value.length
-  while (index < value.length) {
-    const packed = clusterAt(value, index)
-    const width = clusterWidth(packed)
-    if (from < 0 && column >= start) {
-      from = index
-    }
-    if (from >= 0 && column + width > start + columns) {
-      to = index
-      break
-    }
-    column += width
-    index = clusterEnd(packed)
-  }
-  return from < 0 ? "" : value.slice(from, to)
-}
-
 function createInput() {
   return definePrimitive({
     name: "input",
@@ -231,7 +209,31 @@ function createInput() {
           }
           const column = widthOf(value.slice(0, cursor))
           // One column past the text is where the cursor sits at its end.
-          const offset = scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1)
+          const scrolled = scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1)
+          // A wide character can't be cut in half: the view starts where the next character
+          // starts, so the text, the cursor and the mouse count columns from the same place.
+          // The first walk finds that place; the second draws from it.
+          let at = 0
+          let shown = 0
+          while (at < value.length && shown < scrolled) {
+            const packed = clusterAt(value, at)
+            shown += clusterWidth(packed)
+            at = clusterEnd(packed)
+          }
+          const from = at
+          const offset = Math.min(column, shown)
+          const end = offset + columns
+          let to = value.length
+          while (at < value.length) {
+            const packed = clusterAt(value, at)
+            const width = clusterWidth(packed)
+            if (shown + width > end) {
+              to = at
+              break
+            }
+            shown += width
+            at = clusterEnd(packed)
+          }
           field.state.offset = offset
           const theme = field.theme
           const style =
@@ -240,7 +242,7 @@ function createInput() {
               : field.props.error
                 ? theme.destructive
                 : field.style
-          text(field.frame, x, y, visible(value, offset, columns), style, field.rect)
+          text(field.frame, x, y, value.slice(from, to), style, field.rect)
           if (field.focused) {
             field.frame.cursor = { x: x + column - offset, y }
           }

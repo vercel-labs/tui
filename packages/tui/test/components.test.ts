@@ -307,6 +307,54 @@ test("an input scrolls sideways to keep the cursor in view, wide characters incl
   assert.deepEqual(app.frame.cursor, { x: 0, y: 0 })
 })
 
+test("a scrolled input starts at a character, so its cursor meets its text", () => {
+  const app = createTestApp({
+    columns: 4,
+    rows: 1,
+    view: (frame) => Input.Root(frame, {}, (root) => Input.Field(root, frame.rect)),
+  })
+  app.type("你好世界")
+  assert.deepEqual(app.screen(), ["界"])
+  assert.deepEqual(app.frame.cursor, { x: 2, y: 0 })
+  app.press("left")
+  assert.deepEqual(app.frame.cursor, { x: 0, y: 0 })
+  app.type("a")
+  assert.deepEqual(app.screen(), ["a界"])
+  assert.deepEqual(app.frame.cursor, { x: 1, y: 0 })
+})
+
+test("a click on a scrolled input puts the cursor before the character clicked", () => {
+  const app = createTestApp({
+    columns: 4,
+    rows: 1,
+    mouse: true,
+    view: (frame) => Input.Root(frame, {}, (root) => Input.Field(root, frame.rect)),
+  })
+  app.type("你好世界")
+  // The view starts at 界, so its first column is where 界 starts.
+  app.click(0, 0)
+  app.type("x")
+  assert.deepEqual(app.screen(), ["x界"])
+})
+
+test("a scrolled input keeps the cursor on a character through a long run of wide text", () => {
+  const app = createTestApp({
+    columns: 4,
+    rows: 1,
+    view: (frame) => Input.Root(frame, {}, (root) => Input.Field(root, frame.rect)),
+  })
+  app.type("👍🏽".repeat(500))
+  for (let step = 0; step <= 500; step++) {
+    const x = app.frame.cursor?.x ?? -1
+    assert.equal(x % 2, 0, `step ${step} put the cursor at column ${x}`)
+    assert.equal(x >= 0 && x < 4, true, `step ${step} put the cursor at column ${x}`)
+    if (step === 0) {
+      assert.deepEqual(app.screen(), ["👍🏽"])
+    }
+    app.press("left")
+  }
+})
+
 test("a placeholder shows while an input is empty", () => {
   const app = createTestApp({
     columns: 20,
