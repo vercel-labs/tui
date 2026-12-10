@@ -106,11 +106,17 @@ function stepIndex(
       return index
     }
   }
-  // Nothing enabled ahead: an enabled current item stays where it is.
-  if (at >= 0 && at <= last && !isDisabled(at)) {
-    return at
+  if (at < 0 || at > last) {
+    return null
   }
-  return null
+  // Nothing enabled past a jump: the enabled item nearest to it, between it and the current one.
+  for (index = next - direction; (index - at) * direction > 0; index -= direction) {
+    if (!isDisabled(index)) {
+      return index
+    }
+  }
+  // Nothing enabled ahead: an enabled current item stays where it is.
+  return isDisabled(at) ? null : at
 }
 
 /**
