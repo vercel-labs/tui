@@ -15,6 +15,7 @@ const rows = (lines: Line[]) => lines.map((line) => line.map((span) => span.text
 const render = (source: string, columns = 40) => rows(markdown.lines(source, columns))
 const styleOf = (lines: Line[], text: string) =>
   lines.flat().find((span) => span.text === text)?.style ?? -1
+const targetOf = (lines: Line[], text: string) => styles.links[styleOf(lines, text)]
 
 test("paragraphs wrap and join their lines; blocks are a row apart", () => {
   assert.deepEqual(render("One two three four five six\nseven.\n\nNext  \nline", 12), [
@@ -49,6 +50,100 @@ test("inline code, strong, emphasis, strikethrough, links, and escapes", () => {
   assert.equal(styles.links[styleOf(lines, "docs")], "https://example.com")
   assert.equal(styleOf(lines, " (https://example.com)"), styles.style({ dim: true }))
   assert.deepEqual(render("a * b and `open"), ["a * b and `open"])
+})
+
+test("a link address keeps balanced parentheses and an angle address loses its brackets", () => {
+  const one = markdown.lines("[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", 80)
+  assert.deepEqual(rows(one), ["Mercury (https://en.wikipedia.org/wiki/Mercury_(planet))"])
+  assert.equal(targetOf(one, "Mercury"), "https://en.wikipedia.org/wiki/Mercury_(planet)")
+
+  const two = markdown.lines("[a](https://x.dev/a(b(c)))", 80)
+  assert.deepEqual(rows(two), ["a (https://x.dev/a(b(c)))"])
+  assert.equal(targetOf(two, "a"), "https://x.dev/a(b(c))")
+
+  const angled = markdown.lines("[a](<https://x.dev/a b>)", 80)
+  assert.deepEqual(rows(angled), ["a (https://x.dev/a b)"])
+  assert.equal(targetOf(angled, "a"), "https://x.dev/a b")
+
+  const escaped = markdown.lines("[a](a\\)b) [c](a\\_d)", 80)
+  assert.deepEqual(rows(escaped), ["a (a)b) c (a_d)"])
+  assert.equal(targetOf(escaped, "a"), "a)b")
+  assert.equal(targetOf(escaped, "c"), "a_d")
+})
+
+test("a link title in quotes or parentheses is dropped, not part of the address", () => {
+  for (const title of ['"t"', "'t'", "(t)"]) {
+    const lines = markdown.lines(`[a](https://x.dev ${title})`, 80)
+    assert.deepEqual(rows(lines), ["a (https://x.dev)"], title)
+    assert.equal(targetOf(lines, "a"), "https://x.dev", title)
+  }
+  // Parentheses inside a quoted title don't count toward the address's nesting.
+  const quoted = markdown.lines('[a](https://x.dev "see (b") then (c) end)', 80)
+  assert.deepEqual(rows(quoted), ["a (https://x.dev) then (c) end)"])
+  assert.equal(targetOf(quoted, "a"), "https://x.dev")
+  assert.deepEqual(render("[a](u 'x (') tail)"), ["a (u) tail)"])
+  assert.deepEqual(render('[a](u "x )")'), ["a (u)"])
+  const nested = markdown.lines('[a](https://x.dev/a(b) "t")', 80)
+  assert.equal(targetOf(nested, "a"), "https://x.dev/a(b)")
+  // A quote that never closes is not a title.
+  const open = markdown.lines('[a](x "abc)', 80)
+  assert.deepEqual(rows(open), ['a (x "abc)'])
+})
+
+test("an unmatched bracket still ends the address at the first close, as before", () => {
+  assert.deepEqual(render("[a](x))"), ["a (x))"])
+  assert.deepEqual(render("([a](https://x.dev))"), ["(a (https://x.dev))"])
+  const unbalanced = markdown.lines("[a](https://x.dev/a(b) tail", 80)
+  assert.deepEqual(rows(unbalanced), ["a (https://x.dev/a(b) tail"])
+})
+
+test("a link or image with no text shows its address", () => {
+  const link = markdown.lines("[](https://x.dev)", 80)
+  assert.deepEqual(rows(link), ["https://x.dev"])
+  assert.equal(targetOf(link, "https://x.dev"), "https://x.dev")
+  const image = markdown.lines("![](https://x.dev/logo.png)", 80)
+  assert.deepEqual(rows(image), ["https://x.dev/logo.png"])
+  assert.equal(targetOf(image, "https://x.dev/logo.png"), "https://x.dev/logo.png")
+  // A fragment is shown as text, with no target.
+  assert.deepEqual(render("[](#x)"), ["#x"])
+})
+
+test("an image links its alt text to the address", () => {
+  const image = markdown.lines("![the logo](https://x.dev/logo.png)", 80)
+  assert.deepEqual(rows(image), ["the logo (https://x.dev/logo.png)"])
+  assert.equal(targetOf(image, "the logo"), "https://x.dev/logo.png")
+  assert.equal(styleOf(image, " (https://x.dev/logo.png)"), styles.style({ dim: true }))
+  // Without a link, a `!` is text.
+  assert.deepEqual(render("\\![the logo](https://x.dev/logo.png)"), [
+    "!the logo (https://x.dev/logo.png)",
+  ])
+  assert.deepEqual(render("![c] and ! b"), ["![c] and ! b"])
+  assert.deepEqual(render("![c]"), ["![c]"])
+})
+
+test("angled addresses fall back when text or a stray `>` follows", () => {
+  assert.deepEqual(render("[a](<b> c)"), ["a (<b> c)"])
+  assert.deepEqual(render("[a](<b) >"), ["a (<b) >"])
+  const titled = markdown.lines('[a](<https://x.dev/a b> "t")', 80)
+  assert.deepEqual(rows(titled), ["a (https://x.dev/a b)"])
+  assert.equal(targetOf(titled, "a"), "https://x.dev/a b")
+})
+
+test("hostile link openers are scanned once", () => {
+  const openers = [
+    "[a](" + "(".repeat(20_000),
+    "[a](".repeat(5_000),
+    "[](<a ".repeat(5_000),
+    "![a](".repeat(5_000),
+    '[a](x "('.repeat(5_000),
+    "[a](x '" + "(".repeat(20_000),
+  ]
+  for (const source of openers) {
+    const start = performance.now()
+    markdown.lines(source, 80)
+    const took = performance.now() - start
+    assert.ok(took < 2000, `${JSON.stringify(source.slice(0, 8))} took ${Math.round(took)}ms`)
+  }
 })
 
 test("lists nest and hang their lines; tasks show their state; quotes have a bar", () => {

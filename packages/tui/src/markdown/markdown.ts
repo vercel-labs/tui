@@ -410,6 +410,197 @@ function isAlphanumeric(char: string) {
   return /[\p{L}\p{N}]/u.test(char)
 }
 
+// How deep a link address's parentheses may nest, and how long a title's quote may run.
+const MAX_LINK_DEPTH = 32
+const MAX_TITLE = 4096
+
+/** Whether a backslash escapes `char`: ASCII punctuation only. */
+function isEscapable(char: string) {
+  return /[!-/:-@[-`{-~]/.test(char)
+}
+
+function isLineSpace(char: string) {
+  return char === " " || char === "\t"
+}
+
+/** `raw` with each backslash before ASCII punctuation removed. */
+function unescaped(raw: string) {
+  return raw.includes("\\") ? raw.replace(/\\([!-/:-@[-`{-~])/g, "$1") : raw
+}
+
+/** Whether a backslash at `floor` or later escapes the character at `at`. */
+function escapedAt(source: string, at: number, floor: number) {
+  let slashes = 0
+  let before = at - 1
+  while (before > floor && source[before] === "\\") {
+    slashes++
+    before--
+  }
+  return slashes % 2 === 1
+}
+
+/**
+ * The index of the `)` that ends a link whose title starts at the whitespace at `at`, or -1.
+ * A quoted title stops at its quote, so parentheses in it don't nest, and a quote that runs
+ * past `MAX_TITLE` characters isn't a title.
+ */
+function titleEndAt(source: string, at: number) {
+  let open = at
+  while (isLineSpace(source[open] ?? "")) {
+    open++
+  }
+  const kind = source[open] ?? ""
+  if (kind !== '"' && kind !== "'" && kind !== "(") {
+    return -1
+  }
+  const close = kind === "(" ? ")" : kind
+  const limit = open + MAX_TITLE
+  let end = source.indexOf(close, open + 1)
+  while (end >= 0 && end < limit) {
+    if (!escapedAt(source, end, open)) {
+      let after = end + 1
+      while (isLineSpace(source[after] ?? "")) {
+        after++
+      }
+      return source[after] === ")" ? after : -1
+    }
+    end = source.indexOf(close, end + 1)
+  }
+  return -1
+}
+
+interface LinkParts {
+  text: string
+  url: string
+  end: number
+}
+
+/** The `>` closing an address in `<...>` at `start`, or -1: an escaped `>` isn't the close. */
+function angleCloseAt(source: string, start: number) {
+  let close = source.indexOf(">", start + 1)
+  while (close >= 0 && escapedAt(source, close, start)) {
+    close = source.indexOf(">", close + 1)
+  }
+  return close
+}
+
+/**
+ * A link's address from `start`: balanced parentheses nest, an escaped punctuation character is
+ * literal, and a title after whitespace is dropped. An address whose parentheses don't balance
+ * ends at the first `)`. An address in `<...>` loses its brackets when only a title or nothing
+ * follows its `>`.
+ */
+function addressAt(source: string, start: number) {
+  let depth = 0
+  let title = -1
+  let end = -1
+  for (let at = start; at < source.length; at++) {
+    const char = source[at] ?? ""
+    if (char === "\\" && isEscapable(source[at + 1] ?? "")) {
+      at++
+      continue
+    }
+    if (char === "(") {
+      depth++
+      if (depth > MAX_LINK_DEPTH) {
+        break
+      }
+      continue
+    }
+    if (char === ")") {
+      if (depth === 0) {
+        end = at
+        break
+      }
+      depth--
+      continue
+    }
+    // A title opens at the start of a run of whitespace outside the address's parentheses.
+    if (depth === 0 && isLineSpace(char) && (at === start || !isLineSpace(source[at - 1] ?? ""))) {
+      const titled = titleEndAt(source, at)
+      if (titled >= 0) {
+        title = at
+        end = titled
+        break
+      }
+    }
+  }
+  let value: string
+  if (end < 0) {
+    end = source.indexOf(")", start)
+    if (end < 0) {
+      return null
+    }
+    value = source
+      .slice(start, end)
+      .trim()
+      .replace(/\s+"[^"]*"$/, "")
+  } else {
+    value = source.slice(start, title < 0 ? end : title).trim()
+  }
+  if (source[start] === "<") {
+    const close = angleCloseAt(source, start)
+    if (close >= 0 && close < end) {
+      let after = close + 1
+      while (isLineSpace(source[after] ?? "")) {
+        after++
+      }
+      let angled = source[after] === ")" ? after : -1
+      if (angled < 0 && after > close + 1) {
+        angled = titleEndAt(source, close + 1)
+      }
+      if (angled >= 0) {
+        return { url: unescaped(source.slice(start + 1, close).trim()), end: angled }
+      }
+    }
+  }
+  return { url: unescaped(value), end }
+}
+
+/** A link at `open`, a `[`: its text, its address, and the index of the `)` that ends it. */
+function linkAt(source: string, open: number) {
+  // The text runs to the first `]`, and only a `(` right after it makes the link.
+  const label = source.indexOf("]", open + 1)
+  if (label < 0 || source[label + 1] !== "(") {
+    return null
+  }
+  const address = addressAt(source, label + 2)
+  return address
+    ? { text: source.slice(open + 1, label), url: address.url, end: address.end }
+    : null
+}
+
+/**
+ * Draws a link or image: its text links to the address, and the address follows in muted text.
+ * With no text, the address is the linked text. A `#fragment` has no target.
+ */
+function emitLink(link: LinkParts, flags: number, out: Piece[]) {
+  const { text: label, url } = link
+  const linked = url !== "" && !url.startsWith("#")
+  if (label === "") {
+    if (url) {
+      out.push(
+        linked ? { text: url, flags: flags | LINK, url } : { text: url, flags: flags | LINK },
+      )
+    }
+    return
+  }
+  const first = out.length
+  inline(label, flags | LINK, out)
+  if (!linked) {
+    return
+  }
+  for (let at = first; at < out.length; at++) {
+    const piece = out[at]
+    if (piece) {
+      piece.url = url
+    }
+  }
+  if (url !== label) {
+    out.push({ text: ` (${url})`, flags: flags | MUTED })
+  }
+}
+
 /**
  * The inline parts of a paragraph: code spans, strong and emphasis with `*` or `_`, `~~`
  * strikethrough, links and autolinks, and backslash escapes. What doesn't close is text.
@@ -493,28 +684,12 @@ function inline(source: string, flags: number, out: Piece[]) {
       index += run
       continue
     }
-    if (char === "[") {
-      const label = source.indexOf("](", index + 1)
-      const end = label > 0 ? source.indexOf(")", label + 2) : -1
-      if (label > 0 && end > 0 && !source.slice(index + 1, label).includes("]")) {
+    if (char === "[" || (char === "!" && source[index + 1] === "[")) {
+      const link = linkAt(source, char === "[" ? index : index + 1)
+      if (link) {
         flush()
-        const url = source
-          .slice(label + 2, end)
-          .trim()
-          .replace(/\s+"[^"]*"$/, "")
-        const title = source.slice(index + 1, label)
-        const first = out.length
-        inline(title, flags | LINK, out)
-        for (let at = first; at < out.length; at++) {
-          const piece = out[at]
-          if (piece && url && !url.startsWith("#")) {
-            piece.url = url
-          }
-        }
-        if (url && url !== title && !url.startsWith("#")) {
-          out.push({ text: ` (${url})`, flags: flags | MUTED })
-        }
-        index = end + 1
+        emitLink(link, flags, out)
+        index = link.end + 1
         continue
       }
     }
