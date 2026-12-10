@@ -3,6 +3,7 @@
 
 /// <reference lib="webworker" />
 
+import { createFirstFrameHold } from "../../lib/first-frame"
 import { examples } from "./examples"
 
 type Listener = (value: never) => void
@@ -19,6 +20,14 @@ function send(message: { type: "write"; data: string } | { type: "exit"; code: n
   self.postMessage(message)
 }
 
+// How long a run may take to draw its first frame before what it wrote is shown anyway, for an
+// example that writes without frames.
+const FIRST_FRAME_HOLD = 5000
+
+// Until a run's first frame is whole, the page keeps the last example's frame, so a switch never
+// shows the terminal cleared and empty.
+const firstFrame = createFirstFrameHold((data) => send({ type: "write", data }), FIRST_FRAME_HOLD)
+
 const stdout = {
   isTTY: true,
   get columns() {
@@ -28,7 +37,7 @@ const stdout = {
     return size.rows
   },
   write(data: string | Uint8Array) {
-    send({ type: "write", data: typeof data === "string" ? data : decoder.decode(data) })
+    firstFrame.write(typeof data === "string" ? data : decoder.decode(data))
     return true
   },
   on(event: string, listener: Listener) {
@@ -76,6 +85,7 @@ Object.assign(globalThis, {
     on: () => undefined,
     off: () => undefined,
     exit: (code = 0) => {
+      firstFrame.release()
       send({ type: "exit", code })
       self.close()
     },
@@ -98,13 +108,16 @@ self.addEventListener("message", (event: MessageEvent<Message>) => {
   if (message.type === "start") {
     size.columns = message.columns
     size.rows = message.rows
+    firstFrame.begin()
     const load = examples[message.name]
     if (!load) {
+      firstFrame.release()
       send({ type: "write", data: `No example named ${message.name}.\r\n` })
       return
     }
     // The stand-in is in place before the example's first line runs.
     load().catch((error: unknown) => {
+      firstFrame.release()
       send({ type: "write", data: `\x1b[31m${String(error)}\x1b[0m\r\n` })
     })
   } else if (message.type === "data") {

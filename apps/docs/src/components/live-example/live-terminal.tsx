@@ -124,8 +124,8 @@ export function LiveTerminal({
     }
     const started = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
     worker.current = started
-    // A clear screen for each run, so a run that quit leaves nothing behind.
-    write("\x1b[0m\x1b[2J\x1b[H")
+    // The worker sends its first frame whole: until then this terminal keeps the last example's
+    // frame, so a switch never shows it cleared and empty.
     started.addEventListener("message", (event: MessageEvent<{ type: string; data?: string }>) => {
       if (event.data.type === "write" && event.data.data) {
         write(event.data.data)
