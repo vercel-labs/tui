@@ -31,15 +31,15 @@ function drawBox(
     return { x: rect.x, y: rect.y, columns: 0, rows: 0 }
   }
   const line = across.repeat(rect.columns - 2)
-  write(cells, rect.x, rect.y, topLeft + line + topRight, style, right)
-  write(cells, rect.x, bottom, bottomLeft + line + bottomRight, style, right)
+  write(cells, rect.x, rect.y, topLeft + line + topRight, style, right, 0)
+  write(cells, rect.x, bottom, bottomLeft + line + bottomRight, style, right, 0)
   for (let row = rect.y + 1; row < bottom; row++) {
-    write(cells, rect.x, row, down, style, right)
-    write(cells, right - 1, row, down, style, right)
+    write(cells, rect.x, row, down, style, right, 0)
+    write(cells, right - 1, row, down, style, right, 0)
   }
   if (options.title && rect.columns > 4) {
     const title = ` ${truncate(options.title, rect.columns - 4)} `
-    write(cells, rect.x + 1, rect.y, title, options.titleStyle ?? style, right - 1)
+    write(cells, rect.x + 1, rect.y, title, options.titleStyle ?? style, right - 1, 0)
   }
   return { x: rect.x + 1, y: rect.y + 1, columns: rect.columns - 2, rows: rect.rows - 2 }
 }
