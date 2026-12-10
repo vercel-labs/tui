@@ -145,6 +145,48 @@ test("a non-left press, a wheel, or a second press is not a drag", () => {
   assert.equal(drag.mouse(mouseKey("press", 1, 0), run.frame), false)
 })
 
+test("a release from another button leaves a left drag active until left is released", () => {
+  const drags: Array<ReturnType<typeof createDrag>> = []
+  const ends: Array<{ button: string; canceled: boolean }> = []
+  const DragBox = definePrimitive({
+    name: "drag-other-button",
+    state: () => ({}),
+    api: () => {
+      const drag = createDrag({
+        onMove: () => {},
+        onEnd: (sample, canceled) =>
+          ends.push({ button: sample.key.mouse?.button ?? "", canceled }),
+      })
+      drags.push(drag)
+      return { drag }
+    },
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        mouse: (key, part) => part.api.drag.mouse(key, part.frame),
+        draw: (part) => text(part.frame, part.rect.x, part.rect.y, "drag"),
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 2,
+    view: (frame) =>
+      DragBox.Root(frame, { id: "box" }, (root) => DragBox.Content(root, frame.rect)),
+  })
+  app.input("\x1b[<0;2;1M")
+  app.input("\x1b[<32;5;1M")
+  app.input("\x1b[<2;5;1M")
+  app.input("\x1b[<2;5;1m")
+  assert.equal(drags[0]?.isDragging(), true, "the right release leaves the left drag active")
+  assert.deepEqual(ends, [])
+  app.input("\x1b[<0;5;1m")
+  assert.equal(drags[0]?.isDragging(), false, "the left release ends the drag")
+  assert.deepEqual(ends, [{ button: "left", canceled: false }])
+})
+
 test("a primitive can wire createDrag into a part's mouse handler", () => {
   const moves: string[] = []
   const DragBox = definePrimitive({

@@ -1,7 +1,7 @@
 import { type Cells, fill, type Rect, write } from "../cells/cells.ts"
 import type { StyleInput, Styles } from "../cells/style.ts"
 import type { AgentEntry } from "../primitive/primitive.ts"
-import type { Key } from "../terminal/keys.ts"
+import type { Key, MouseButton } from "../terminal/keys.ts"
 import type { PixelSize } from "../terminal/terminal.ts"
 import { defaultGlyphs, type Glyphs } from "./glyphs.ts"
 import { defaultSpacing, type Spacing } from "./spacing.ts"
@@ -96,6 +96,8 @@ interface PointerCaptureOptions {
   onCancel?: () => void
   /** Whether Escape ends the capture first: a dialog behind it and the app never see the key. */
   cancelOnEscape?: boolean
+  /** The button whose release ends the capture. Any release ends it unless set. */
+  button?: MouseButton
 }
 
 /** @internal Where a part was drawn, for the mouse: the last one drawn at a cell is on top. */
