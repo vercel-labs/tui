@@ -50,6 +50,27 @@ test("textRowOf and textIndexAt map between cursors and rows", () => {
   assert.equal(textIndexAt("hello world", rows[1] ?? { start: 6, end: 11 }, 3), 9)
 })
 
+test("Up and Down stay on the wrapped row they target", () => {
+  const editing = createMultilineEditing()
+  const word = "abcdefghijklmno"
+  assert.deepEqual(editing.edit({ value: word, cursor: 15, goal: -1 }, 5, key("up")), {
+    value: word,
+    cursor: 9,
+    goal: 5,
+    reason: "cursor",
+  })
+  assert.deepEqual(editing.edit({ value: word, cursor: 4, goal: 5 }, 5, key("down")), {
+    value: word,
+    cursor: 9,
+    goal: 5,
+    reason: "cursor",
+  })
+  const spaced = "hello world"
+  assert.equal(editing.edit({ value: spaced, cursor: 11, goal: 6 }, 6, key("up"))?.cursor, 5)
+  assert.equal(textIndexAt(spaced, { start: 0, end: 6 }, 99), 5)
+  assert.equal(textIndexAt("one\ntwo", { start: 0, end: 3 }, 99), 3)
+})
+
 test("multiline editing moves across rows with a sticky goal column", () => {
   const editing = createMultilineEditing()
   const text = "one\ntwo"

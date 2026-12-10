@@ -236,6 +236,7 @@ function textRowOf(rows: readonly TextRow[], cursor: number) {
 function textIndexAt(value: string, row: TextRow, column: number) {
   let used = 0
   let at = row.start
+  let previous = at
   while (at < row.end) {
     const packed = clusterAt(value, at)
     const width = clusterWidth(packed)
@@ -243,7 +244,13 @@ function textIndexAt(value: string, row: TextRow, column: number) {
       break
     }
     used += width
+    previous = at
     at = clusterEnd(packed)
+  }
+  // A wrapped row's end is the next row's start, so stop before it. A row that ends at a
+  // newline or at the end of the text keeps its end.
+  if (at === row.end && row.end < value.length && value.charCodeAt(row.end) !== 10) {
+    return previous
   }
   return at
 }
