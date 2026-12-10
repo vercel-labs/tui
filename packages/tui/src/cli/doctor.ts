@@ -17,10 +17,14 @@ Options:
 
 type Tool = { name: string; text: string }
 
-/** The first `--version` line of the first program found, or null. @internal */
-function programVersion(env: NodeJS.ProcessEnv, names: readonly string[]) {
+/** The first version line of the first program found, or null. @internal */
+function programVersion(
+  env: NodeJS.ProcessEnv,
+  names: readonly string[],
+  args: readonly string[] = ["--version"],
+) {
   for (const name of names) {
-    const result = spawnSync(name, ["--version"], { encoding: "utf8", env, timeout: 30000 })
+    const result = spawnSync(name, args, { encoding: "utf8", env, timeout: 30000 })
     if (result.status === 0) {
       const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.split("\n")[0]?.trim()
       if (text) {
@@ -114,15 +118,20 @@ function doctorReport(cwd: string, env: NodeJS.ProcessEnv) {
 
   const clang = programVersion(env, ["clang"])
   const linker = findLinker(env)
-  const zig = process.platform === "win32" ? programVersion(env, ["zig"]) : null
+  const zig = process.platform === "win32" ? programVersion(env, ["zig"], ["version"]) : null
+  const override = env.SCRIPTC_LINKER
   const toolchainOk =
     process.platform === "win32"
-      ? zig !== null
+      ? override
+        ? linker !== null
+        : zig !== null
       : clang !== null && (process.platform === "darwin" || linker !== null)
+  const missingOverride =
+    override && !linker ? `SCRIPTC_LINKER points to "${override}", which was not found.` : null
   checks.push({
     name: "toolchain",
     ok: toolchainOk,
-    detail: toolchainOk ? null : toolchainHint(process.platform),
+    detail: toolchainOk ? null : (missingOverride ?? toolchainHint(process.platform)),
   })
 
   const manifest = join(cwd, "package.json")

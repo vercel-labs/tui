@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { after, test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { doctorReport, programVersion } from "../src/cli/doctor.ts"
 import { findScriptc } from "../src/cli/scriptc.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -338,6 +339,37 @@ test("doctor fails when the compiler override is missing", { skip: !posix }, () 
   assert.equal(report.ok, false)
   assert.equal(report.scriptc.path, null)
   assert.match(report.scriptc.error ?? "", /TUI_SCRIPTC points to/)
+})
+
+test("doctor reports a linker that SCRIPTC_LINKER names but cannot find", { skip: !posix }, () => {
+  const directory = project("doctor-linker")
+  const tools = join(root, "clang-only")
+  mkdirSync(tools, { recursive: true })
+  const clang = join(tools, "clang")
+  writeFileSync(clang, '#!/bin/sh\necho "clang version 18.1.0"\n')
+  chmodSync(clang, 0o755)
+  const env = environment({
+    TUI_SCRIPTC: fake.file,
+    PATH: `${tools}:${process.env.PATH ?? ""}`,
+    SCRIPTC_LINKER: join(root, "missing-linker"),
+  })
+  const toolchain = doctorReport(directory, env).checks.find((check) => check.name === "toolchain")
+  assert.equal(toolchain?.ok, false)
+  assert.match(
+    toolchain?.detail ?? "",
+    /SCRIPTC_LINKER points to ".*missing-linker", which was not found/,
+  )
+})
+
+test("zig reports its version with the version command", { skip: !posix }, () => {
+  const tools = join(root, "zig-tools")
+  mkdirSync(tools, { recursive: true })
+  const zig = join(tools, "zig")
+  writeFileSync(zig, '#!/bin/sh\nif [ "$1" = "version" ]; then echo 0.17.1; exit 0; fi\nexit 1\n')
+  chmodSync(zig, 0o755)
+  const env = environment({ PATH: `${tools}:${process.env.PATH ?? ""}` })
+  assert.equal(programVersion(env, ["zig"], ["version"])?.text, "0.17.1")
+  assert.equal(programVersion(env, ["zig"]), null)
 })
 
 test("an unmaterialized scriptc prints the one command that fixes it", () => {
