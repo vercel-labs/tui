@@ -1,7 +1,15 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles, resting } from "../app/theme.ts"
 import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
-import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
+import {
+  createSelectionState,
+  selectionExtendTo,
+  selectionPick,
+  selectionSelectOnly,
+  selectionToggle,
+  type SelectionMode,
+  type SelectionOptions,
+} from "../behaviors/selection.ts"
 import {
   anchoredOffset,
   type ScrollAnchor,
@@ -209,14 +217,15 @@ function createTable() {
         }
         return state.value.set(single, reason, key)
       }
-      const selection = createSelection({
+      const selectionOptions: SelectionOptions = {
         mode: selectionMode,
         values: () => rows().map((row) => row.value),
         selected: selectedValues,
         has: isSelected,
         set: setSelectedValues,
         current,
-      })
+      }
+      const selection = createSelectionState()
       function moveTo(value: string, reason: string, key: Key | null) {
         const changed = state.highlighted.set(value, reason, key)
         state.reveal = true
@@ -224,11 +233,11 @@ function createTable() {
       }
       function select(value: string, key: Key | null) {
         moveTo(value, "item-press", key)
-        return selection.selectOnly(value, key)
+        return selectionSelectOnly(selection, selectionOptions, value, key)
       }
       function toggle(value: string, key: Key | null) {
         moveTo(value, "item-press", key)
-        return selection.toggle(value, key)
+        return selectionToggle(selection, selectionOptions, value, key)
       }
       /** Picks a row as a click or Enter does, with its modifiers. */
       function pick(value: string, key: Key | null) {
@@ -239,7 +248,7 @@ function createTable() {
         if (!extending) {
           moveTo(value, "item-press", key)
         }
-        const changed = selection.pick(value, key)
+        const changed = selectionPick(selection, selectionOptions, value, key)
         if (extending) {
           moveTo(value, "item-press", key)
         }
@@ -255,7 +264,7 @@ function createTable() {
         const value = moved === null ? undefined : list[moved]?.value
         if (value !== undefined) {
           if (key.shift && selectionMode() === "multiple") {
-            selection.extendTo(value, key)
+            selectionExtendTo(selection, selectionOptions, value, key)
           }
           moveTo(value, "list-navigation", key)
           return true

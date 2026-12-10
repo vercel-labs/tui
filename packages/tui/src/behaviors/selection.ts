@@ -21,198 +21,252 @@ interface SelectionOptions {
   selectable?: (value: string) => boolean
 }
 
+/** The anchor and base a set of selection operations shares. @internal */
+interface SelectionState {
+  anchor: string
+  base: readonly string[]
+}
+
+function createSelectionState(): SelectionState {
+  return { anchor: "", base: [] }
+}
+
+function selectedOf(options: SelectionOptions) {
+  return options.selected()
+}
+function hasValue(options: SelectionOptions, value: string) {
+  return options.has ? options.has(value) : options.selected().includes(value)
+}
+function canSelect(options: SelectionOptions, value: string) {
+  return options.selectable ? options.selectable(value) : true
+}
+function ordered(options: SelectionOptions, values: readonly string[]) {
+  const wanted = new Set(values)
+  return options.values().filter((value) => wanted.has(value))
+}
+function commit(
+  options: SelectionOptions,
+  values: readonly string[],
+  reason: string,
+  key: Key | null,
+) {
+  return options.set(values, reason, key)
+}
+
+/** Chooses one value and drops the rest. @internal */
+function selectionSelectOnly(
+  state: SelectionState,
+  options: SelectionOptions,
+  value: string,
+  key: Key | null,
+) {
+  if (!canSelect(options, value)) {
+    return false
+  }
+  const next = ordered(options, [value])
+  const changed = commit(options, next, key ? "item-press" : "imperative", key)
+  if (changed) {
+    state.anchor = value
+    state.base = next
+  }
+  return changed
+}
+
+/** Drops every selected value. @internal */
+function selectionClear(state: SelectionState, options: SelectionOptions, key: Key | null) {
+  const changed = commit(options, [], key ? "item-press" : "imperative", key)
+  if (changed) {
+    state.anchor = ""
+    state.base = []
+  }
+  return changed
+}
+
+/** Checks a value that is not selected, and unchecks one that is. @internal */
+function selectionToggle(
+  state: SelectionState,
+  options: SelectionOptions,
+  value: string,
+  key: Key | null,
+) {
+  if (!canSelect(options, value)) {
+    return false
+  }
+  if (options.mode() === "single") {
+    return hasValue(options, value)
+      ? selectionClear(state, options, key)
+      : selectionSelectOnly(state, options, value, key)
+  }
+  const was = options.selected()
+  const on = !was.includes(value)
+  const next = on
+    ? ordered(options, [...was, value])
+    : ordered(
+        options,
+        was.filter((candidate) => candidate !== value),
+      )
+  const changed = commit(options, next, key ? "item-press" : "imperative", key)
+  if (changed) {
+    state.anchor = value
+    state.base = next
+  }
+  return changed
+}
+
+/** The values from the anchor to `value`, added to what was selected before the range. @internal */
+function selectionExtendTo(
+  state: SelectionState,
+  options: SelectionOptions,
+  value: string,
+  key: Key | null,
+) {
+  if (!canSelect(options, value)) {
+    return false
+  }
+  if (options.mode() === "single") {
+    return selectionSelectOnly(state, options, value, key)
+  }
+  const all = options.values()
+  const from = state.anchor || options.current() || value
+  const start = all.indexOf(from)
+  const end = all.indexOf(value)
+  if (start < 0 || end < 0) {
+    return selectionSelectOnly(state, options, value, key)
+  }
+  const first = Math.min(start, end)
+  const last = Math.max(start, end)
+  const before = state.anchor ? state.base : options.selected()
+  const range = all.slice(first, last + 1)
+  const next = ordered(
+    options,
+    before.concat(
+      options.selectable ? range.filter((candidate) => canSelect(options, candidate)) : range,
+    ),
+  )
+  const reason = key && key.name !== "mouse" ? "list-navigation" : key ? "item-press" : "imperative"
+  const changed = commit(options, next, reason, key)
+  if (changed) {
+    state.anchor = from
+    state.base = ordered(options, before)
+  }
+  return changed
+}
+
+/** What a click does: Shift extends, Ctrl toggles, and a plain pick chooses one value. @internal */
+function selectionPick(
+  state: SelectionState,
+  options: SelectionOptions,
+  value: string,
+  key: Key | null,
+) {
+  if (options.mode() === "single") {
+    return selectionSelectOnly(state, options, value, key)
+  }
+  if (key?.shift) {
+    return selectionExtendTo(state, options, value, key)
+  }
+  if (key?.ctrl) {
+    return selectionToggle(state, options, value, key)
+  }
+  return selectionSelectOnly(state, options, value, key)
+}
+
+function allSelectable(options: SelectionOptions) {
+  const values = options.values()
+  if (!options.selectable) {
+    return values
+  }
+  const seen = new Set<string>()
+  const next: string[] = []
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index]
+    if (!seen.has(value) && canSelect(options, value)) {
+      seen.add(value)
+      next.push(value)
+    }
+  }
+  return next
+}
+
+/** Selects every selectable value. Multiple mode only. @internal */
+function selectionSelectAll(state: SelectionState, options: SelectionOptions, key: Key | null) {
+  if (options.mode() === "single") {
+    return false
+  }
+  const next = allSelectable(options)
+  const changed = commit(options, next, key ? "select-all" : "imperative", key)
+  if (changed) {
+    state.anchor = ""
+    state.base = next
+  }
+  return changed
+}
+
+/** Selects every selectable value, or clears the selection when they all are. @internal */
+function selectionToggleAll(state: SelectionState, options: SelectionOptions, key: Key | null) {
+  if (options.mode() === "single") {
+    return false
+  }
+  const values = options.values()
+  let every = true
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index]
+    if (canSelect(options, value) && !hasValue(options, value)) {
+      every = false
+      break
+    }
+  }
+  if (!every) {
+    return selectionSelectAll(state, options, key)
+  }
+  const changed = commit(options, [], key ? "select-all" : "imperative", key)
+  if (changed) {
+    state.anchor = ""
+    state.base = []
+  }
+  return changed
+}
+
 /**
  * The selection shared by lists and tables: one value or many. A plain pick replaces the
  * selection, Shift extends it from the value chosen before, and Ctrl toggles one value.
  * @experimental
  */
 function createSelection(options: SelectionOptions) {
-  // The value the last choice started from, and what was selected before its range.
-  let anchor = ""
-  let base: readonly string[] = []
-
-  function mode() {
-    return options.mode()
-  }
-  /** The values selected now, as the component stores them. */
-  function selected() {
-    return options.selected()
-  }
-  /** Whether a value is selected. */
-  function has(value: string) {
-    return options.has ? options.has(value) : selected().includes(value)
-  }
-  /** Whether a value can be picked, toggled, or added to a range. */
-  function canSelect(value: string) {
-    return options.selectable ? options.selectable(value) : true
-  }
-  /** The values in the order their items are drawn, without duplicates. */
-  function ordered(values: readonly string[]) {
-    const wanted = new Set(values)
-    return options.values().filter((value) => wanted.has(value))
-  }
-  function commit(values: readonly string[], reason: string, key: Key | null) {
-    return options.set(values, reason, key)
-  }
-  /** Chooses one value and drops the rest. */
-  function selectOnly(value: string, key: Key | null) {
-    if (!canSelect(value)) {
-      return false
-    }
-    const next = ordered([value])
-    const changed = commit(next, key ? "item-press" : "imperative", key)
-    if (changed) {
-      anchor = value
-      base = next
-    }
-    return changed
-  }
-  /** Checks a value that is not selected, and unchecks one that is. */
-  function toggle(value: string, key: Key | null) {
-    if (!canSelect(value)) {
-      return false
-    }
-    if (mode() === "single") {
-      return has(value) ? clear(key) : selectOnly(value, key)
-    }
-    const was = selected()
-    const on = !was.includes(value)
-    const next = on
-      ? ordered([...was, value])
-      : ordered(was.filter((candidate) => candidate !== value))
-    const changed = commit(next, key ? "item-press" : "imperative", key)
-    if (changed) {
-      anchor = value
-      base = next
-    }
-    return changed
-  }
-  /** The values from the anchor to `value`, added to what was selected before the range. */
-  function extendTo(value: string, key: Key | null) {
-    if (!canSelect(value)) {
-      return false
-    }
-    if (mode() === "single") {
-      return selectOnly(value, key)
-    }
-    const all = options.values()
-    const from = anchor || options.current() || value
-    const start = all.indexOf(from)
-    const end = all.indexOf(value)
-    if (start < 0 || end < 0) {
-      return selectOnly(value, key)
-    }
-    const first = Math.min(start, end)
-    const last = Math.max(start, end)
-    const before = anchor ? base : selected()
-    const range = all.slice(first, last + 1)
-    // Skip values the list cannot select, without touching any selected before the range.
-    const next = ordered(before.concat(options.selectable ? range.filter(canSelect) : range))
-    const reason =
-      key && key.name !== "mouse" ? "list-navigation" : key ? "item-press" : "imperative"
-    const changed = commit(next, reason, key)
-    if (changed) {
-      anchor = from
-      base = ordered(before)
-    }
-    return changed
-  }
-  /** What a click does: Shift extends, Ctrl toggles, and a plain pick chooses one value. */
-  function pick(value: string, key: Key | null) {
-    if (mode() === "single") {
-      return selectOnly(value, key)
-    }
-    if (key?.shift) {
-      return extendTo(value, key)
-    }
-    if (key?.ctrl) {
-      return toggle(value, key)
-    }
-    return selectOnly(value, key)
-  }
-  /** Every selectable value, in the order drawn, without duplicates. */
-  function allSelectable() {
-    const values = options.values()
-    if (!options.selectable) {
-      return values
-    }
-    const seen = new Set<string>()
-    const next: string[] = []
-    for (let index = 0; index < values.length; index++) {
-      const value = values[index]
-      if (!seen.has(value) && canSelect(value)) {
-        seen.add(value)
-        next.push(value)
-      }
-    }
-    return next
-  }
-  /** Selects every selectable value. Multiple mode only; the change reports `select-all`. */
-  function selectAll(key: Key | null) {
-    if (mode() === "single") {
-      return false
-    }
-    const next = allSelectable()
-    const changed = commit(next, key ? "select-all" : "imperative", key)
-    if (changed) {
-      anchor = ""
-      base = next
-    }
-    return changed
-  }
-  /** Selects every selectable value, or clears the selection when they all are. */
-  function toggleAll(key: Key | null) {
-    if (mode() === "single") {
-      return false
-    }
-    const values = options.values()
-    let every = true
-    for (let index = 0; index < values.length; index++) {
-      const value = values[index]
-      if (canSelect(value) && !has(value)) {
-        every = false
-        break
-      }
-    }
-    if (!every) {
-      return selectAll(key)
-    }
-    const changed = commit([], key ? "select-all" : "imperative", key)
-    if (changed) {
-      anchor = ""
-      base = []
-    }
-    return changed
-  }
-  /** Drops every selected value. */
-  function clear(key: Key | null) {
-    const changed = commit([], key ? "item-press" : "imperative", key)
-    if (changed) {
-      anchor = ""
-      base = []
-    }
-    return changed
-  }
+  const state = createSelectionState()
   return {
     /** The selected values now. */
-    selected,
+    selected: () => selectedOf(options),
     /** Whether a value is selected. */
-    has,
+    has: (value: string) => hasValue(options, value),
     /** Chooses one value and drops the rest. */
-    selectOnly,
+    selectOnly: (value: string, key: Key | null) => selectionSelectOnly(state, options, value, key),
     /** Checks a value that is not selected, and unchecks one that is. */
-    toggle,
+    toggle: (value: string, key: Key | null) => selectionToggle(state, options, value, key),
     /** Extends the selection from the anchor to `value`. */
-    extendTo,
+    extendTo: (value: string, key: Key | null) => selectionExtendTo(state, options, value, key),
     /** What a click does, by its modifiers. */
-    pick,
+    pick: (value: string, key: Key | null) => selectionPick(state, options, value, key),
     /** Selects every selectable value. Multiple mode only. */
-    selectAll,
+    selectAll: (key: Key | null) => selectionSelectAll(state, options, key),
     /** Selects every selectable value, or clears the selection when they all are. */
-    toggleAll,
+    toggleAll: (key: Key | null) => selectionToggleAll(state, options, key),
     /** Drops every selected value. */
-    clear,
+    clear: (key: Key | null) => selectionClear(state, options, key),
   }
 }
 
-export { createSelection, type SelectionMode, type SelectionOptions }
+export {
+  createSelection,
+  createSelectionState,
+  type SelectionMode,
+  type SelectionOptions,
+  type SelectionState,
+  selectionClear,
+  selectionExtendTo,
+  selectionPick,
+  selectionSelectAll,
+  selectionSelectOnly,
+  selectionToggle,
+  selectionToggleAll,
+}

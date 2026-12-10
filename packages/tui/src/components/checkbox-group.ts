@@ -3,7 +3,14 @@ import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createSelection } from "../behaviors/selection.ts"
+import {
+  createSelectionState,
+  selectionExtendTo,
+  selectionPick,
+  selectionSelectOnly,
+  selectionToggle,
+  type SelectionOptions,
+} from "../behaviors/selection.ts"
 import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -80,20 +87,21 @@ function createCheckboxGroup() {
       function checked(value: string) {
         return state.value.get().includes(value)
       }
-      const selection = createSelection({
+      const selectionOptions: SelectionOptions = {
         mode: () => "multiple",
         values,
         selected: () => state.value.get(),
         has: checked,
         set: (next, reason, key) => state.value.set(next, reason, key),
         current,
-      })
+      }
+      const selection = createSelectionState()
       /** Checks an unchecked item and unchecks a checked one, keeping the items' order. */
       function toggle(value: string, key: Key | null) {
         if (context.props().disabled === true) {
           return false
         }
-        return selection.toggle(value, key)
+        return selectionToggle(selection, selectionOptions, value, key)
       }
       function submit(key: Key | null) {
         if (context.props().disabled === true) {

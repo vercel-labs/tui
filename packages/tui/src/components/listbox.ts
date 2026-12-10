@@ -2,7 +2,15 @@ import { text } from "../app/frame.ts"
 import { mergeStyles, resting } from "../app/theme.ts"
 import type { StyleInput } from "../cells/style.ts"
 import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
-import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
+import {
+  createSelectionState,
+  selectionExtendTo,
+  selectionPick,
+  selectionSelectOnly,
+  selectionToggle,
+  type SelectionMode,
+  type SelectionOptions,
+} from "../behaviors/selection.ts"
 import {
   anchoredOffset,
   type ScrollAnchor,
@@ -181,23 +189,24 @@ function createListbox() {
       function current() {
         return state.highlighted.get() || firstValue()
       }
-      const selection = createSelection({
+      const selectionOptions: SelectionOptions = {
         mode: selectionMode,
         values: valuesNow,
         selected: selectedValues,
         has: isSelected,
         set: setSelectedValues,
         current,
-      })
+      }
+      const selection = createSelectionState()
       function select(value: string, key: Key | null) {
         state.reveal = true
         state.highlighted.set(value, "item-press", key)
-        return selection.selectOnly(value, key)
+        return selectionSelectOnly(selection, selectionOptions, value, key)
       }
       function toggle(value: string, key: Key | null) {
         state.reveal = true
         state.highlighted.set(value, "item-press", key)
-        return selection.toggle(value, key)
+        return selectionToggle(selection, selectionOptions, value, key)
       }
       /** Picks an item as a click or Enter does, with its modifiers. */
       function pick(value: string, key: Key | null) {
@@ -209,7 +218,7 @@ function createListbox() {
         if (!extending) {
           state.highlighted.set(value, "item-press", key)
         }
-        const changed = selection.pick(value, key)
+        const changed = selectionPick(selection, selectionOptions, value, key)
         if (extending) {
           state.highlighted.set(value, "item-press", key)
         }
@@ -240,7 +249,7 @@ function createListbox() {
         const moved = index === null ? null : ((given ? given[index]?.value : drawn[index]) ?? null)
         if (moved !== null) {
           if (key.shift && selectionMode() === "multiple") {
-            selection.extendTo(moved, key)
+            selectionExtendTo(selection, selectionOptions, moved, key)
           }
           moveTo(moved, key)
           return true
