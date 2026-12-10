@@ -31,6 +31,66 @@ interface TreeRow {
 const NO_ITEMS: readonly TreeItem[] = []
 const NO_VALUES: readonly string[] = []
 
+// Depth first with its own stack, so depth doesn't spend the call stack. With `rows` it builds
+// the visible rows; otherwise it collects values up to `limit` levels below `items`.
+function walkTree(
+  items: readonly TreeItem[],
+  open: Set<string> | null,
+  rows: TreeRow[] | null,
+  found: string[] | null,
+  limit: number,
+) {
+  const lists: (readonly TreeItem[])[] = [items]
+  const next: number[] = [0]
+  const owners: (TreeItem | undefined)[] = [undefined]
+  const ancestors = new Set<TreeItem>()
+  while (lists.length > 0) {
+    const at = lists.length - 1
+    const list = lists[at]
+    const index = next[at]
+    if (index >= list.length) {
+      const owner = owners[at]
+      if (owner) {
+        ancestors.delete(owner)
+      }
+      lists.pop()
+      next.pop()
+      owners.pop()
+      continue
+    }
+    next[at] = index + 1
+    const item = list[index]
+    if (!item || ancestors.has(item)) {
+      continue
+    }
+    const children = item.children ?? NO_ITEMS
+    let descend = false
+    if (rows) {
+      const hasChildren = children.length > 0
+      const isOpen = hasChildren && open !== null && open.has(item.value)
+      rows.push({
+        value: item.value,
+        label: item.label || item.value,
+        depth: at,
+        parent: owners[at]?.value ?? "",
+        hasChildren,
+        expanded: isOpen,
+        disabled: item.disabled === true,
+      })
+      descend = isOpen
+    } else if (found && at < limit) {
+      found.push(item.value)
+      descend = true
+    }
+    if (descend && children.length > 0) {
+      ancestors.add(item)
+      lists.push(children)
+      next.push(0)
+      owners.push(item)
+    }
+  }
+}
+
 /**
  * The visible rows of a tree, in drawing order: each root, then the children of the nodes in
  * `expanded`, depth first. A node that contains itself is drawn once.
@@ -38,44 +98,20 @@ const NO_VALUES: readonly string[] = []
  */
 function flattenTree(items: readonly TreeItem[], expanded: readonly string[]): TreeRow[] {
   const rows: TreeRow[] = []
-  const open = new Set(expanded)
-  function walk(
-    list: readonly TreeItem[],
-    depth: number,
-    parent: string,
-    ancestors: Set<TreeItem>,
-  ) {
-    for (let index = 0; index < list.length; index++) {
-      const item = list[index]
-      if (!item || ancestors.has(item)) {
-        continue
-      }
-      const children = item.children ?? NO_ITEMS
-      const hasChildren = children.length > 0
-      const isOpen = hasChildren && open.has(item.value)
-      rows.push({
-        value: item.value,
-        label: item.label || item.value,
-        depth,
-        parent,
-        hasChildren,
-        expanded: isOpen,
-        disabled: item.disabled === true,
-      })
-      if (isOpen) {
-        ancestors.add(item)
-        walk(children, depth + 1, item.value, ancestors)
-        ancestors.delete(item)
-      }
-    }
-  }
-  walk(items, 0, "", new Set())
+  walkTree(items, new Set(expanded), rows, null, 0)
   return rows
 }
 
 /** Builds nested items from slash-separated paths, folders first at every level. */
 function treeFromPaths(paths: readonly string[]): TreeItem[] {
-  type Entry = { value: string; name: string; children: Map<string, Entry>; folder: boolean }
+  type Entry = {
+    value: string
+    name: string
+    children: Map<string, Entry>
+    folder: boolean
+    item?: TreeItem
+    owner?: Entry
+  }
   const roots = new Map<string, Entry>()
   for (let index = 0; index < paths.length; index++) {
     const path = paths[index] ?? ""
@@ -101,34 +137,36 @@ function treeFromPaths(paths: readonly string[]): TreeItem[] {
       level = entry.children
     }
   }
-  function build(level: Map<string, Entry>): TreeItem[] {
-    const folders: Entry[] = []
-    const files: Entry[] = []
-    for (const entry of level.values()) {
-      if (entry.folder || entry.children.size > 0) {
-        folders.push(entry)
-      } else {
-        files.push(entry)
-      }
-    }
-    const order = (left: Entry, right: Entry) => left.name.localeCompare(right.name)
-    folders.sort(order)
-    files.sort(order)
-    const result: TreeItem[] = []
-    for (const entry of folders.concat(files)) {
-      const children = build(entry.children)
-      const item: TreeItem = {
-        value: entry.value,
-        label: entry.children.size > 0 || entry.folder ? `${entry.name}/` : entry.name,
-      }
-      if (children.length) {
-        item.children = children
-      }
-      result.push(item)
-    }
-    return result
+  // Levels are pushed in reverse so they pop in order; children append to their built parent.
+  function sortLevel(level: Map<string, Entry>): Entry[] {
+    const byName = (left: Entry, right: Entry) =>
+      Number(right.folder || right.children.size > 0) -
+        Number(left.folder || left.children.size > 0) || left.name.localeCompare(right.name)
+    return [...level.values()].toSorted(byName)
   }
-  return build(roots)
+  const top: TreeItem = { value: "", label: "", children: [] }
+  const stack = sortLevel(roots).toReversed()
+  while (stack.length > 0) {
+    const entry = stack.pop() as Entry
+    const item: TreeItem = {
+      value: entry.value,
+      label: entry.children.size > 0 || entry.folder ? `${entry.name}/` : entry.name,
+    }
+    if (entry.children.size > 0) {
+      item.children = []
+    }
+    entry.item = item
+    ;((entry.owner?.item ?? top).children as TreeItem[]).push(item)
+    const children = sortLevel(entry.children)
+    for (let index = children.length - 1; index >= 0; index--) {
+      const child = children[index]
+      if (child) {
+        child.owner = entry
+        stack.push(child)
+      }
+    }
+  }
+  return top.children as TreeItem[]
 }
 
 /** @experimental */
@@ -217,40 +255,16 @@ function createTreeCollection(options: TreeCollectionOptions) {
         }
       }
     }
-    const open = new Set(expanded)
-    function walk(
-      list: readonly TreeItem[],
-      depth: number,
-      parent: string,
-      ancestors: Set<TreeItem>,
-    ) {
-      for (let index = 0; index < list.length; index++) {
-        const item = list[index]
-        if (!item || ancestors.has(item)) {
-          continue
-        }
-        const children = item.children ?? NO_ITEMS
-        const hasChildren = children.length > 0
-        const isOpen = hasChildren && open.has(item.value)
-        rowIndexByValue.set(item.value, rows.length)
-        values.push(item.value)
-        rows.push({
-          value: item.value,
-          label: item.label || item.value,
-          depth,
-          parent,
-          hasChildren,
-          expanded: isOpen,
-          disabled: item.disabled === true,
-        })
-        if (isOpen) {
-          ancestors.add(item)
-          walk(children, depth + 1, item.value, ancestors)
-          ancestors.delete(item)
-        }
+    const walked = flattenTree(items, expanded)
+    for (let index = 0; index < walked.length; index++) {
+      const walkedRow = walked[index]
+      if (!walkedRow) {
+        continue
       }
+      rowIndexByValue.set(walkedRow.value, index)
+      values.push(walkedRow.value)
+      rows.push(walkedRow)
     }
-    walk(items, 0, "", new Set())
   }
 
   function row(value: string) {
@@ -284,21 +298,11 @@ function createTreeCollection(options: TreeCollectionOptions) {
   function descendantsOf(value: string) {
     sync()
     const found: string[] = []
-    function walk(key: string, guard: number) {
-      const children = childrenByValue.get(key)
-      if (!children || guard <= 0) {
-        return
-      }
-      for (let index = 0; index < children.length; index++) {
-        const child = children[index]
-        if (child === undefined) {
-          continue
-        }
-        found.push(child)
-        walk(child, guard - 1)
-      }
+    const root = nodeByValue.get(value)
+    // The depth guard ends a cycle of values.
+    if (root?.children) {
+      walkTree(root.children, null, null, found, nodeByValue.size)
     }
-    walk(value, nodeByValue.size)
     return found
   }
   function visibleAbove(value: string) {
@@ -350,7 +354,13 @@ function createTreeCollection(options: TreeCollectionOptions) {
       seen.add(item)
       if ((item.children?.length ?? 0) > 0) {
         found.push(item.value)
-        pending.push(...(item.children ?? NO_ITEMS))
+        const children = item.children ?? NO_ITEMS
+        for (let index = 0; index < children.length; index++) {
+          const child = children[index]
+          if (child) {
+            pending.push(child)
+          }
+        }
       }
     }
     return found

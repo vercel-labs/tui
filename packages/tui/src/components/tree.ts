@@ -70,7 +70,13 @@ function find(list: readonly TreeItem[], value: string): TreeItem | undefined {
       return item
     }
     if (item.children) {
-      pending.push(...item.children)
+      const children = item.children
+      for (let index = 0; index < children.length; index++) {
+        const child = children[index]
+        if (child) {
+          pending.push(child)
+        }
+      }
     }
   }
   return undefined

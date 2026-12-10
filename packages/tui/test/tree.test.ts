@@ -346,6 +346,56 @@ test("folding a branch over the highlighted row leaves the highlight on the bran
   assert.equal(at, "b")
 })
 
+test("a tree expanded twenty thousand levels deep draws, and End reaches the last row", () => {
+  const depth = 20000
+  const root: TreeItem = { value: "node0", label: "Node0" }
+  let at = root
+  for (let index = 1; index < depth; index++) {
+    const next: TreeItem = { value: `node${index}`, label: `Node${index}` }
+    at.children = [next]
+    at = next
+  }
+  const expanded = Array.from({ length: depth - 1 }, (_, index) => `node${index}`)
+  let current = ""
+  const app = createTestApp({
+    columns: 20,
+    rows: 8,
+    view: (frame) =>
+      Tree.Root(frame, { items: [root], defaultExpanded: expanded }, (tree) => {
+        current = tree.api.current()
+        Tree.Content(tree, frame.rect)
+      }),
+  })
+  assert.equal(app.screen().length, 8)
+  assert.equal(current, "node0")
+  app.press("end")
+  assert.equal(current, `node${depth - 1}`)
+})
+
+test("an agent selects a node in a branch with two hundred thousand children", () => {
+  const wide: TreeItem = {
+    value: "wide",
+    label: "Wide",
+    children: Array.from({ length: 200000 }, (_, index) => ({
+      value: `child${index}`,
+      label: `Child${index}`,
+    })),
+  }
+  const app = createTestApp({
+    columns: 24,
+    rows: 8,
+    view: (frame) =>
+      Tree.Root(frame, { id: "files", items: [wide] }, (root) => Tree.Content(root, frame.rect)),
+  })
+  const agent = createAgent(app)
+  const result = agent.act({
+    steps: [{ ref: "files", action: "select", args: ["child199999"] }],
+  })
+  assert.equal(result.ok, true, result.error)
+  const tree = result.snapshot.components[0]
+  assert.equal(tree?.state.value, "child199999")
+})
+
 test("a controlled tree folded by its owner highlights the branch its row is inside", () => {
   let expanded: readonly string[] = ["a", "a2"]
   let at = ""
