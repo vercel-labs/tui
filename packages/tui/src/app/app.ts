@@ -245,8 +245,6 @@ const ANIMATION_INTERVAL = 1000 / 60
 // Frames kept to measure `fps`: enough for 240 a second.
 const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
-// How many focus callbacks one redirect chain may add before a step rolls back.
-const FOCUS_HOPS = 8
 
 /**
  * The loop every app runs: draw, route keys to the focused part, draw again. Tab and Shift+Tab
