@@ -38,39 +38,64 @@ const NO_VALUES: readonly string[] = []
  */
 function flattenTree(items: readonly TreeItem[], expanded: readonly string[]): TreeRow[] {
   const rows: TreeRow[] = []
+  flattenInto(items, expanded, rows)
+  return rows
+}
+
+// The open branches from the root down, each with its children and the next one to read: a loop
+// rather than a call per level, so a tree deeper than the call stack still flattens. The stacks
+// belong to the call, so a getter that throws or flattens another tree can't leave them dirty, and
+// the current level lives in locals.
+function flattenInto(items: readonly TreeItem[], expanded: readonly string[], rows: TreeRow[]) {
   const open = new Set(expanded)
-  function walk(
-    list: readonly TreeItem[],
-    depth: number,
-    parent: string,
-    ancestors: Set<TreeItem>,
-  ) {
-    for (let index = 0; index < list.length; index++) {
-      const item = list[index]
-      if (!item || ancestors.has(item)) {
-        continue
+  const walkLists: (readonly TreeItem[])[] = []
+  const walkNext: number[] = []
+  const walkPath: TreeItem[] = []
+  const walkAncestors = new Set<TreeItem>()
+  let list = items
+  let index = 0
+  let depth = 0
+  let parent = ""
+  while (true) {
+    if (index >= list.length) {
+      const closed = walkPath.pop()
+      if (closed === undefined) {
+        break
       }
-      const children = item.children ?? NO_ITEMS
-      const hasChildren = children.length > 0
-      const isOpen = hasChildren && open.has(item.value)
-      rows.push({
-        value: item.value,
-        label: item.label || item.value,
-        depth,
-        parent,
-        hasChildren,
-        expanded: isOpen,
-        disabled: item.disabled === true,
-      })
-      if (isOpen) {
-        ancestors.add(item)
-        walk(children, depth + 1, item.value, ancestors)
-        ancestors.delete(item)
-      }
+      walkAncestors.delete(closed)
+      list = walkLists.pop() ?? NO_ITEMS
+      index = walkNext.pop() ?? 0
+      depth--
+      parent = walkPath[depth - 1]?.value ?? ""
+      continue
+    }
+    const item = list[index++]
+    if (!item || walkAncestors.has(item)) {
+      continue
+    }
+    const children = item.children ?? NO_ITEMS
+    const hasChildren = children.length > 0
+    const isOpen = hasChildren && open.has(item.value)
+    rows.push({
+      value: item.value,
+      label: item.label || item.value,
+      depth,
+      parent,
+      hasChildren,
+      expanded: isOpen,
+      disabled: item.disabled === true,
+    })
+    if (isOpen) {
+      walkAncestors.add(item)
+      walkPath.push(item)
+      walkLists.push(list)
+      walkNext.push(index)
+      list = children
+      index = 0
+      depth++
+      parent = item.value
     }
   }
-  walk(items, 0, "", new Set())
-  return rows
 }
 
 /** Builds nested items from slash-separated paths, folders first at every level. */
@@ -101,6 +126,7 @@ function treeFromPaths(paths: readonly string[]): TreeItem[] {
       level = entry.children
     }
   }
+  const built = new Map<Entry, TreeItem>()
   function build(level: Map<string, Entry>): TreeItem[] {
     const folders: Entry[] = []
     const files: Entry[] = []
@@ -116,17 +142,43 @@ function treeFromPaths(paths: readonly string[]): TreeItem[] {
     files.sort(order)
     const result: TreeItem[] = []
     for (const entry of folders.concat(files)) {
-      const children = build(entry.children)
-      const item: TreeItem = {
-        value: entry.value,
-        label: entry.children.size > 0 || entry.folder ? `${entry.name}/` : entry.name,
+      const item = built.get(entry)
+      if (item) {
+        result.push(item)
       }
-      if (children.length) {
-        item.children = children
-      }
-      result.push(item)
     }
     return result
+  }
+  // Every entry before its children, so building from the end has each entry's children built
+  // before it: a loop rather than a call per level, so a path deeper than the call stack builds.
+  const entries: Entry[] = []
+  const pending: Entry[] = []
+  for (const entry of roots.values()) {
+    pending.push(entry)
+  }
+  while (pending.length > 0) {
+    const entry = pending.pop()
+    if (entry) {
+      entries.push(entry)
+      for (const child of entry.children.values()) {
+        pending.push(child)
+      }
+    }
+  }
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]
+    if (!entry) {
+      continue
+    }
+    const children = build(entry.children)
+    const item: TreeItem = {
+      value: entry.value,
+      label: entry.children.size > 0 || entry.folder ? `${entry.name}/` : entry.name,
+    }
+    if (children.length) {
+      item.children = children
+    }
+    built.set(entry, item)
   }
   return build(roots)
 }
@@ -217,40 +269,14 @@ function createTreeCollection(options: TreeCollectionOptions) {
         }
       }
     }
-    const open = new Set(expanded)
-    function walk(
-      list: readonly TreeItem[],
-      depth: number,
-      parent: string,
-      ancestors: Set<TreeItem>,
-    ) {
-      for (let index = 0; index < list.length; index++) {
-        const item = list[index]
-        if (!item || ancestors.has(item)) {
-          continue
-        }
-        const children = item.children ?? NO_ITEMS
-        const hasChildren = children.length > 0
-        const isOpen = hasChildren && open.has(item.value)
-        rowIndexByValue.set(item.value, rows.length)
-        values.push(item.value)
-        rows.push({
-          value: item.value,
-          label: item.label || item.value,
-          depth,
-          parent,
-          hasChildren,
-          expanded: isOpen,
-          disabled: item.disabled === true,
-        })
-        if (isOpen) {
-          ancestors.add(item)
-          walk(children, depth + 1, item.value, ancestors)
-          ancestors.delete(item)
-        }
+    flattenInto(items, expanded, rows)
+    for (let index = 0; index < rows.length; index++) {
+      const visible = rows[index]
+      if (visible) {
+        rowIndexByValue.set(visible.value, index)
+        values.push(visible.value)
       }
     }
-    walk(items, 0, "", new Set())
   }
 
   function row(value: string) {
@@ -284,21 +310,30 @@ function createTreeCollection(options: TreeCollectionOptions) {
   function descendantsOf(value: string) {
     sync()
     const found: string[] = []
-    function walk(key: string, guard: number) {
+    // Each value to read next, with how many more levels its children may go: a loop with the
+    // call stack's depth in its own arrays, and the guard keeps a cycle of values finite.
+    const pending: string[] = []
+    const guards: number[] = []
+    function expand(key: string, guard: number) {
       const children = childrenByValue.get(key)
       if (!children || guard <= 0) {
         return
       }
-      for (let index = 0; index < children.length; index++) {
+      for (let index = children.length - 1; index >= 0; index--) {
         const child = children[index]
-        if (child === undefined) {
-          continue
+        if (child !== undefined) {
+          pending.push(child)
+          guards.push(guard - 1)
         }
-        found.push(child)
-        walk(child, guard - 1)
       }
     }
-    walk(value, nodeByValue.size)
+    expand(value, nodeByValue.size)
+    while (pending.length > 0) {
+      const child = pending.pop() ?? ""
+      const guard = guards.pop() ?? 0
+      found.push(child)
+      expand(child, guard)
+    }
     return found
   }
   function visibleAbove(value: string) {
@@ -348,9 +383,15 @@ function createTreeCollection(options: TreeCollectionOptions) {
         continue
       }
       seen.add(item)
-      if ((item.children?.length ?? 0) > 0) {
+      const children = item.children ?? NO_ITEMS
+      if (children.length > 0) {
         found.push(item.value)
-        pending.push(...(item.children ?? NO_ITEMS))
+        for (let index = 0; index < children.length; index++) {
+          const child = children[index]
+          if (child) {
+            pending.push(child)
+          }
+        }
       }
     }
     return found

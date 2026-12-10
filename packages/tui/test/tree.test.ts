@@ -370,3 +370,51 @@ test("a controlled tree folded by its owner highlights the branch its row is ins
   // A value the tree doesn't have still falls back to the first row.
   assert.equal(flattenTree(items, expanded)[0]?.value, "a")
 })
+
+test("a tree expanded deeper than the call stack draws and moves to its last row", () => {
+  const open: string[] = []
+  const top: TreeItem = { value: "d0", label: "d0" }
+  let deepest = top
+  for (let level = 1; level < 20000; level++) {
+    const child: TreeItem = { value: `d${level}`, label: `d${level}` }
+    deepest.children = [child]
+    open.push(deepest.value)
+    deepest = child
+  }
+  let at = ""
+  const app = createTestApp({
+    columns: 12,
+    rows: 2,
+    view: (frame) =>
+      Tree.Root(frame, { items: [top], defaultExpanded: open, spacing: { indent: 0 } }, (root) => {
+        at = root.api.current()
+        Tree.Content(root, frame.rect)
+      }),
+  })
+  assert.deepEqual(app.screen(), ["▾ d0", "▾ d1"])
+  app.press("end")
+  assert.equal(at, "d19999")
+  assert.deepEqual(app.screen(), ["▾ d19998", "  d19999"])
+})
+
+test("an agent selects a node in a branch with 200k children", () => {
+  const children: TreeItem[] = []
+  for (let index = 0; index < 200000; index++) {
+    children.push({ value: `f${index}`, label: `file ${index}` })
+  }
+  const app = createTestApp({
+    columns: 24,
+    rows: 4,
+    view: (frame) =>
+      Tree.Root(
+        frame,
+        { id: "files", items: [{ value: "root", label: "root", children }] },
+        (root) => Tree.Content(root, frame.rect),
+      ),
+  })
+  const result = createAgent(app).act({
+    steps: [{ ref: "files", action: "select", args: ["f199999"] }],
+  })
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.snapshot.components[0]?.state.value, "f199999")
+})

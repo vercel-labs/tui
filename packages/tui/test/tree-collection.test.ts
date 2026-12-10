@@ -160,3 +160,106 @@ test("a test app can draw the rows the collection reads", () => {
   app.press("right")
   assert.deepEqual(app.screen().slice(0, 5), ["src", "app.ts", "ui", "README.md", "docs"])
 })
+
+test("a tree deeper than the call stack flattens, reads and builds from paths", () => {
+  const depth = 20000
+  const open: string[] = []
+  const top: TreeItem = { value: "d0", label: "" }
+  let deepest = top
+  for (let level = 1; level < depth; level++) {
+    const child: TreeItem = { value: `d${level}`, label: "" }
+    deepest.children = [child]
+    open.push(deepest.value)
+    deepest = child
+  }
+  const rows = flattenTree([top], open)
+  assert.equal(rows.length, depth)
+  assert.equal(rows[depth - 1]?.depth, depth - 1)
+  assert.equal(rows[depth - 1]?.parent, `d${depth - 2}`)
+  const tree = createTreeCollection({ items: () => [top], expanded: () => open })
+  assert.equal(tree.rows().length, depth)
+  assert.equal(tree.indexOf(`d${depth - 1}`), depth - 1)
+  assert.equal(tree.descendantsOf("d0").length, depth - 1)
+  assert.equal(tree.subtreeBranches("d0").length, depth - 1)
+  // A path's values repeat its parents' text, so it goes half as deep to stay quick.
+  let built: TreeItem | undefined = treeFromPaths([
+    Array.from({ length: depth / 2 }, () => "a").join("/"),
+  ])[0]
+  let levels = 0
+  while (built) {
+    levels++
+    built = built.children?.[0]
+  }
+  assert.equal(levels, depth / 2)
+})
+
+test("a branch with 200k children reads its branches without spreading them", () => {
+  const children: TreeItem[] = []
+  for (let index = 0; index < 200000; index++) {
+    children.push({ value: `f${index}`, label: "" })
+  }
+  children.push({ value: "last", label: "", children: [{ value: "last/x", label: "" }] })
+  const tree = createTreeCollection({
+    items: () => [{ value: "root", label: "", children }],
+    expanded: () => ["root"],
+  })
+  const branches = tree.subtreeBranches("root")
+  assert.deepEqual(branches, ["root", "last"])
+})
+
+test("a node that contains itself is still drawn once, however it's read", () => {
+  const loop: TreeItem = { value: "loop", label: "" }
+  loop.children = [{ value: "leaf", label: "" }, loop]
+  assert.deepEqual(
+    flattenTree([loop], ["loop"]).map((row) => `${row.depth}:${row.value}:${row.parent}`),
+    ["0:loop:", "1:leaf:loop"],
+  )
+  const tree = createTreeCollection({ items: () => [loop], expanded: () => ["loop"] })
+  assert.deepEqual(tree.values(), ["loop", "leaf"])
+  assert.deepEqual(tree.subtreeBranches("loop"), ["loop"])
+})
+
+const fail = () => {
+  throw new Error("boom")
+}
+
+test("a getter that throws mid-walk leaves nothing behind for the next call", () => {
+  const throwing: TreeItem = {
+    value: "c",
+    get label() {
+      return fail()
+    },
+  }
+  const nested: TreeItem = { value: "b", label: "", children: [throwing] }
+  const broken: TreeItem[] = [
+    { value: "a", label: "", children: [nested, { value: "z", label: "" }] },
+  ]
+  assert.throws(() => flattenTree(broken, ["a", "b"]), /boom/)
+  const plain = [
+    { value: "p", label: "", children: [{ value: "q", label: "" }] },
+    { value: "r", label: "" },
+  ]
+  assert.deepEqual(
+    flattenTree(plain, ["p"]).map((row) => `${row.depth}:${row.value}:${row.parent}`),
+    ["0:p:", "1:q:p", "0:r:"],
+  )
+})
+
+test("a children getter that flattens another tree does not disturb the outer walk", () => {
+  const inner = [{ value: "i", label: "" }]
+  let innerRows: string[] = []
+  const deep = {
+    value: "d",
+    label: "",
+    get children() {
+      innerRows = flattenTree(inner, []).map((row) => `${row.depth}:${row.value}:${row.parent}`)
+      return [{ value: "e", label: "" }]
+    },
+  }
+  const outer = [{ value: "a", label: "", children: [deep, { value: "z", label: "" }] }]
+  assert.deepEqual(
+    flattenTree(outer, ["a", "d"]).map((row) => `${row.depth}:${row.value}:${row.parent}`),
+    ["0:a:", "1:d:a", "2:e:d", "1:z:a"],
+  )
+  assert.deepEqual(innerRows, ["0:i:"])
+})

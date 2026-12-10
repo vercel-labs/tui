@@ -69,8 +69,12 @@ function find(list: readonly TreeItem[], value: string): TreeItem | undefined {
     if (item.value === value) {
       return item
     }
-    if (item.children) {
-      pending.push(...item.children)
+    const children = item.children ?? NO_ITEMS
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index]
+      if (child) {
+        pending.push(child)
+      }
     }
   }
   return undefined
