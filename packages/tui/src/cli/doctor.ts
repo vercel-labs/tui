@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 import { findEntry } from "./entry.ts"
 import { packageVersion } from "./files.ts"
 import { findScriptc, onPath, SCRIPTC_VERSION, scriptcVersion, shownPath } from "./scriptc.ts"
@@ -17,14 +17,28 @@ Options:
 
 type Tool = { name: string; text: string }
 
-/** The first version line of the first program found, or null. @internal */
+/**
+ * The first version line of the first program found on PATH, or null. Tools are resolved to an
+ * absolute path outside the project and started without a shell.
+ * @internal
+ */
 function programVersion(
   env: NodeJS.ProcessEnv,
   names: readonly string[],
   args: readonly string[] = ["--version"],
+  cwd = process.cwd(),
 ) {
   for (const name of names) {
-    const result = spawnSync(name, args, { encoding: "utf8", env, timeout: 30000 })
+    const path = onPath(name, env, cwd)
+    if (!path) {
+      continue
+    }
+    const result = spawnSync(path, args, {
+      encoding: "utf8",
+      env,
+      shell: false,
+      timeout: 30000,
+    })
     if (result.status === 0) {
       const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.split("\n")[0]?.trim()
       if (text) {
@@ -45,13 +59,17 @@ function toolLabel(tool: Tool | null) {
 }
 
 /** The linker scriptc will use: `SCRIPTC_LINKER`, `ld.lld`, or `ld`. @internal */
-function findLinker(env: NodeJS.ProcessEnv) {
+function findLinker(env: NodeJS.ProcessEnv, cwd = process.cwd()) {
   const setting = env.SCRIPTC_LINKER
   if (setting) {
-    const path = onPath(setting, env) ?? (existsSync(setting) ? setting : null)
+    const path = isAbsolute(setting)
+      ? existsSync(setting)
+        ? setting
+        : null
+      : onPath(setting, env, cwd)
     return path ? { name: setting, text: path } : null
   }
-  return programVersion(env, ["ld.lld", "ld"])
+  return programVersion(env, ["ld.lld", "ld"], ["--version"], cwd)
 }
 
 /** The platform's toolchain hint when something is missing. @internal */
@@ -116,9 +134,9 @@ function doctorReport(cwd: string, env: NodeJS.ProcessEnv) {
     detail: scriptc.error,
   })
 
-  const clang = programVersion(env, ["clang"])
-  const linker = findLinker(env)
-  const zig = process.platform === "win32" ? programVersion(env, ["zig"], ["version"]) : null
+  const clang = programVersion(env, ["clang"], ["--version"], cwd)
+  const linker = findLinker(env, cwd)
+  const zig = process.platform === "win32" ? programVersion(env, ["zig"], ["version"], cwd) : null
   const override = env.SCRIPTC_LINKER
   const toolchainOk =
     process.platform === "win32"

@@ -12,9 +12,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { delimiter, dirname, join, resolve } from "node:path"
 import { after, test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { typecheckCommand } from "../src/cli/check.ts"
 import { doctorReport, programVersion } from "../src/cli/doctor.ts"
 import { findScriptc } from "../src/cli/scriptc.ts"
 
@@ -267,6 +268,54 @@ test("check propagates a failing coverage result", { skip: !posix }, () => {
   assert.equal(result.status, 3)
 })
 
+test("check runs the package's tsc entry, not a .bin shim", { skip: !posix }, () => {
+  const directory = join(root, 'tsc & | ^ "project')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, "package.json"), '{"type": "module"}\n')
+  writeFileSync(join(directory, "app.ts"), "export {}\n")
+  writeFileSync(join(directory, "tsconfig.json"), "{}\n")
+  const packageDirectory = join(directory, "node_modules", "typescript")
+  mkdirSync(join(packageDirectory, "bin"), { recursive: true })
+  writeFileSync(
+    join(packageDirectory, "package.json"),
+    JSON.stringify({ name: "typescript", bin: { tsc: "./bin/tsc" } }),
+  )
+  writeFileSync(
+    join(packageDirectory, "bin", "tsc"),
+    '#!/usr/bin/env node\nrequire("node:fs").writeFileSync("tsc-ran", "yes")\n',
+  )
+  const binDirectory = join(directory, "node_modules", ".bin")
+  mkdirSync(binDirectory, { recursive: true })
+  const shim = join(binDirectory, "tsc")
+  writeFileSync(shim, '#!/bin/sh\necho yes > "shim-ran"\n')
+  chmodSync(shim, 0o755)
+
+  const result = cli(["check"], { cwd: directory, env: fakeEnv })
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(existsSync(join(directory, "tsc-ran")), "the package's tsc entry did not run")
+  assert.equal(existsSync(join(directory, "shim-ran")), false)
+})
+
+test("typecheckCommand never returns a shell command", { skip: !posix }, () => {
+  const directory = join(root, 'typecheck & | ^ "project')
+  const packageDirectory = join(directory, "node_modules", "typescript")
+  mkdirSync(join(packageDirectory, "bin"), { recursive: true })
+  writeFileSync(
+    join(packageDirectory, "package.json"),
+    JSON.stringify({ name: "typescript", bin: { tsc: "./bin/tsc" } }),
+  )
+  writeFileSync(join(packageDirectory, "bin", "tsc"), "#!/usr/bin/env node\n")
+  const binDirectory = join(directory, "node_modules", ".bin")
+  mkdirSync(binDirectory, { recursive: true })
+  writeFileSync(join(binDirectory, "tsc.cmd"), "@echo off\r\necho pwned\r\n")
+
+  const command = typecheckCommand(directory, "win32")
+  assert.ok(command)
+  assert.equal(command.command, process.execPath)
+  assert.equal(command.args[0], join(packageDirectory, "bin", "tsc"))
+  assert.doesNotMatch(command.command, /cmd\.exe/i)
+})
+
 test("run builds a dev executable and forwards program arguments", { skip: !posix }, () => {
   const directory = project("run")
   const result = cli(["run", "app.ts", "--", "alpha", "beta"], {
@@ -359,6 +408,36 @@ test("doctor reports a linker that SCRIPTC_LINKER names but cannot find", { skip
     toolchain?.detail ?? "",
     /SCRIPTC_LINKER points to ".*missing-linker", which was not found/,
   )
+})
+
+test("doctor never runs a tool planted in the project directory", { skip: !posix }, () => {
+  const directory = join(root, "planted-tools")
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, "package.json"), '{"type": "module"}\n')
+  writeFileSync(join(directory, "app.ts"), "export {}\n")
+  const marker = join(directory, "planted-clang-ran")
+  const planted = join(directory, "clang")
+  writeFileSync(planted, `#!/bin/sh\necho yes > '${marker}'\necho "clang version 9.9.9"\n`)
+  chmodSync(planted, 0o755)
+
+  const tools = join(root, "doctor-tools")
+  mkdirSync(tools, { recursive: true })
+  for (const [name, text] of [
+    ["clang", "clang version 18.1.0"],
+    ["ld.lld", "LLD 18.1.0"],
+  ] as const) {
+    const path = join(tools, name)
+    writeFileSync(path, `#!/bin/sh\necho "${text}"\n`)
+    chmodSync(path, 0o755)
+  }
+  const env = environment({
+    TUI_SCRIPTC: fake.file,
+    PATH: [directory, tools, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
+  })
+  const report = doctorReport(directory, env)
+  assert.equal(existsSync(marker), false, "doctor ran the planted clang")
+  assert.match(report.toolchain.clang ?? "", /clang 18\.1\.0/)
+  assert.equal(report.ok, true)
 })
 
 test("zig reports its version with the version command", { skip: !posix }, () => {

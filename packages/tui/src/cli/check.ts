@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
-import { existsSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { encodeDefine } from "./build.ts"
 import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
 import { CommandError, findScriptc, runScriptc } from "./scriptc.ts"
@@ -24,24 +24,64 @@ A project with a tsconfig.json and a local tsc also runs "tsc --noEmit", which t
 files the app does not import, such as its tests.
 `
 
-/** The `tsc` a project installed, or null. @internal */
-function localTypechecker(cwd: string) {
-  const names = process.platform === "win32" ? ["tsc.cmd", "tsc-ts.cmd"] : ["tsc", "tsc-ts"]
-  for (const name of names) {
-    const path = join(cwd, "node_modules", ".bin", name)
-    if (existsSync(path)) {
-      return path
+/** The JavaScript entry a package's `bin` names, or null. @internal */
+function packageBin(directory: string, name: string) {
+  const manifestPath = join(directory, "package.json")
+  if (!existsSync(manifestPath)) {
+    return null
+  }
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      bin?: string | Record<string, string>
+    }
+    const bins = typeof manifest.bin === "string" ? { [name]: manifest.bin } : (manifest.bin ?? {})
+    const entry =
+      bins[name] ??
+      Object.values(bins).find((value) => /(?:^|[\\/])tsc(?:-ts)?(?:\.js)?$/.test(value)) ??
+      Object.values(bins)[0]
+    if (!entry) {
+      return null
+    }
+    const path = resolve(directory, entry)
+    return existsSync(path) ? path : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The project's typechecker as a Node.js program. On Windows a `.cmd` shim is never started
+ * through a shell; the package's own JavaScript entry is run instead.
+ * @internal
+ */
+function typecheckCommand(cwd: string, platform: NodeJS.Platform = process.platform) {
+  for (const name of ["typescript", "tsc-ts"]) {
+    const path = packageBin(join(cwd, "node_modules", name), name)
+    if (path) {
+      return {
+        command: process.execPath,
+        args: [path],
+        label: name === "tsc-ts" ? "tsc-ts" : "tsc",
+      }
+    }
+  }
+  if (platform !== "win32") {
+    for (const name of ["tsc", "tsc-ts"]) {
+      const path = join(cwd, "node_modules", ".bin", name)
+      if (existsSync(path)) {
+        return { command: path, args: [], label: name }
+      }
     }
   }
   return null
 }
 
-/** Runs a project's `tsc --noEmit`. @internal */
-async function runTsc(path: string, cwd: string) {
-  const child = spawn(path, ["--noEmit"], {
+/** Runs a project's `tsc --noEmit`, with no shell. @internal */
+async function runTsc(command: string, args: readonly string[], cwd: string) {
+  const child = spawn(command, [...args, "--noEmit"], {
     cwd,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    shell: false,
   })
   return await new Promise<number>((resolvePromise, reject) => {
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -122,12 +162,12 @@ async function checkCommand(args: readonly string[]) {
   if (!existsSync(join(cwd, "tsconfig.json"))) {
     return code
   }
-  const tsc = localTypechecker(cwd)
+  const tsc = typecheckCommand(cwd)
   if (!tsc) {
     return code
   }
-  process.stderr.write(`Typechecking with ${tsc.includes("tsc-ts") ? "tsc-ts" : "tsc"}\n`)
-  return await runTsc(tsc, cwd)
+  process.stderr.write(`Typechecking with ${tsc.label}\n`)
+  return await runTsc(tsc.command, tsc.args, cwd)
 }
 
-export { CHECK_HELP, checkCommand, localTypechecker, runTsc }
+export { CHECK_HELP, checkCommand, packageBin, runTsc, typecheckCommand }

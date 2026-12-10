@@ -97,15 +97,29 @@ function binShim(cwd: string) {
   }
 }
 
-/** A command on PATH, or null. @internal */
-function onPath(name: string, env: NodeJS.ProcessEnv) {
+/**
+ * A command on PATH, or null. Only absolute entries are used, and the project directory is
+ * skipped: a downloaded project must not be able to answer a tool lookup by planting a file.
+ * @internal
+ */
+function onPath(name: string, env: NodeJS.ProcessEnv, cwd = process.cwd()) {
   const names = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name]
-  for (const directory of (env.PATH ?? "").split(delimiter)) {
-    if (!directory) {
+  const project = resolve(cwd)
+  for (const entry of (env.PATH ?? "").split(delimiter)) {
+    const directory = entry.replace(/^"|"$/g, "")
+    if (!directory || !isAbsolute(directory)) {
+      continue
+    }
+    const resolved = resolve(directory)
+    if (
+      process.platform === "win32"
+        ? resolved.toLowerCase() === project.toLowerCase()
+        : resolved === project
+    ) {
       continue
     }
     for (const candidate of names) {
-      const path = join(directory, candidate)
+      const path = join(resolved, candidate)
       if (existsSync(path)) {
         return path
       }
@@ -159,7 +173,7 @@ function findScriptc(options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
   if (shim) {
     return { command: shim, packageDirectory: null, version: null, override: false }
   }
-  const found = onPath("scriptc", env)
+  const found = onPath("scriptc", env, cwd)
   if (found) {
     return { command: found, packageDirectory: null, version: null, override: false }
   }
