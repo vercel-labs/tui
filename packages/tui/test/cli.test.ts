@@ -105,9 +105,11 @@ test("init writes app.ts and package.json", () => {
   }
   assert.equal(manifest.type, "module")
   assert.match(manifest.scripts?.dev ?? "", /node app\.ts/)
-  assert.match(manifest.scripts?.build ?? "", /scriptc build/)
-  assert.ok(manifest.dependencies?.tui)
-  assert.ok(manifest.devDependencies?.scriptc)
+  assert.match(manifest.scripts?.build ?? "", /tui build/)
+  assert.match(manifest.scripts?.check ?? "", /tui check/)
+  assert.match(manifest.scripts?.start ?? "", /tui run/)
+  assert.match(manifest.dependencies?.tui ?? "", /^\^0\.4\.1$/)
+  assert.equal(manifest.devDependencies?.scriptc, "0.5.2")
   assert.match(result.stdout, /npm install/)
 })
 
@@ -125,9 +127,26 @@ test("init refuses to overwrite an existing file", () => {
 test("--help lists the commands", () => {
   const result = cli(["--help"])
   assert.equal(result.status, 0)
-  assert.match(result.stdout, /library/)
-  assert.match(result.stdout, /init/)
-  assert.match(result.stdout, /<example>/)
+  for (const name of ["init", "build", "run", "check", "doctor", "examples", "<example>"]) {
+    assert.match(result.stdout, new RegExp(name.replace(/[<>]/g, "\\$&")))
+  }
+  assert.match(result.stdout, /--version/)
+})
+
+test("a command has its own help", () => {
+  const build = cli(["build", "--help"])
+  assert.equal(build.status, 0)
+  assert.match(build.stdout, /--no-strip/)
+  assert.doesNotMatch(build.stdout, /Choose an example/)
+  const init = cli(["init", "--help"])
+  assert.equal(init.status, 0)
+  assert.match(init.stdout, /--example/)
+})
+
+test("--version prints the package version", () => {
+  const result = cli(["--version"])
+  assert.equal(result.status, 0)
+  assert.match(result.stdout, /^tui \d+\.\d+\.\d+\n$/)
 })
 
 test("init --example copies an example", () => {
@@ -159,7 +178,7 @@ test("tui <example> runs one directly", () => {
 test("an unknown example name fails", () => {
   const result = cli(["nope"])
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /no example named "nope"/)
+  assert.match(result.stderr, /unknown command or example "nope"/)
 })
 
 test("npx tui without a terminal prints the examples", () => {

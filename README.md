@@ -26,7 +26,14 @@ $ npm install -D scriptc
 
 Add `"type": "module"` to `package.json`, so `app.ts` runs as an ES module. Building a native executable needs clang and a linker. See the [Quick Start](https://tui-sdk.dev/docs/quick-start) for prerequisites.
 
-The `tui` command runs the repository's examples and scaffolds projects. It does not run your app, and it does not change the library's exports.
+The `tui` command runs the repository's examples, scaffolds projects, and builds and runs your app:
+
+- `npx tui build [entry]` compiles an app to a native executable.
+- `npx tui run [entry] -- <args>` builds it and runs it.
+- `npx tui check [entry]` typechecks it and checks native compilation.
+- `npx tui doctor` checks the compiler, the native toolchain, and the project.
+
+The command does not change the library's exports.
 
 Try the examples without a project:
 
@@ -44,7 +51,7 @@ $ cd my-app
 $ npm install
 ```
 
-`npx tui init` writes `app.ts` and `package.json`, with `tui` and `scriptc` as dependencies. To start from an example, pass its name: `npx tui init my-app --example dashboard`.
+`npx tui init` writes `app.ts` and `package.json`, with `tui` as a dependency and a pinned `scriptc` for native builds. To start from an example, pass its name: `npx tui init my-app --example dashboard`.
 
 ## Build an app
 
@@ -67,13 +74,15 @@ runApp({
 })
 ```
 
-`node` runs the file without compiling it, and `scriptc build` writes an executable:
+`node` runs the file without compiling it. `npx tui build` compiles it to one executable:
 
 ```console
 $ node app.ts
-$ npx scriptc build app.ts -o app
+$ npx tui build
 $ ./app
 ```
+
+`npx tui run` builds the app and starts it, and passes arguments after `--` to the app. `npx tui check` typechecks it and checks that it compiles to native code before you build.
 
 The arrow keys move through the list, Enter picks a fruit, and Ctrl+C quits.
 
@@ -126,6 +135,7 @@ Native executables start in about 2 ms, up to 80x faster to the first frame than
 ## Documentation
 
 - [Quick Start](https://tui-sdk.dev/docs/quick-start): install tui and build your first app.
+- [Command line](https://tui-sdk.dev/docs/reference/cli): every `tui` command, its options, and the environment it reads.
 - [Components](https://tui-sdk.dev/docs/concepts/components): the component model, parts, and state.
 - [Agents](https://tui-sdk.dev/docs/guides/agents): let an agent use a running app over MCP.
 - [Performance](https://tui-sdk.dev/docs/guides/performance): start time, frame times, memory, and size.

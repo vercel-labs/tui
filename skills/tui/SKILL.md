@@ -9,17 +9,21 @@ tui is a TypeScript library for terminal apps. An app is plain state plus a `vie
 
 ## Set up a project
 
-The `tui` command runs the examples and scaffolds projects. It does not run your app, and it does not change the library's exports.
+The `tui` command runs the examples, scaffolds projects, and builds and runs your app. It does not change the library's exports.
 
 ```console
 $ npx tui                 # choose an example to run
 $ npx tui hello           # run one example
 $ npx tui init my-app     # create a project
 $ npx tui init my-app --example dashboard
+$ npx tui build           # build a native executable
+$ npx tui run             # build and run it
+$ npx tui check           # typecheck and check native compilation
+$ npx tui doctor          # check the compiler and toolchain
 $ npx tui --help
 ```
 
-`npx tui init [dir]` writes `app.ts` and `package.json` with `tui` and `scriptc` as dependencies. With no directory it writes to the current one. `--example <name>` starts from one example. After `init`, install and run the project:
+`npx tui init [dir]` writes `app.ts` and `package.json` with `tui` as a dependency and a pinned `scriptc` for native builds. With no directory it writes to the current one. `--example <name>` starts from one example. After `init`, install and run the project:
 
 ```console
 $ cd my-app
@@ -350,11 +354,11 @@ runApp({
 
 ```console
 $ node app.ts
-$ npx scriptc build app.ts -o app
+$ npx tui build
 $ ./app
 ```
 
-Node.js 24 runs the TypeScript file directly. `scriptc build` writes one executable that runs the same code with the same terminal behavior. Build only what runs on Node first: `scriptc coverage --fail-on dynamic` names lines that will not compile to native code. In a script that starts an app and then does work, await `app.done()` instead of leaving `runApp` to run in the background.
+Node.js 24 runs the TypeScript file directly. `npx tui build` writes one executable that runs the same code with the same terminal behavior. `npx tui run` builds and starts it, and passes arguments after `--` to the app. Build only what runs on Node first: `npx tui check` names lines that will not compile to native code. In a script that starts an app and then does work, await `app.done()` instead of leaving `runApp` to run in the background.
 
 ## Common mistakes
 

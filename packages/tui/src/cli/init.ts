@@ -2,7 +2,8 @@ import { existsSync } from "node:fs"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
 import { exampleFile } from "./examples.ts"
-import { examplesDirectory, toPackageImports } from "./files.ts"
+import { examplesDirectory, packageVersion, toPackageImports } from "./files.ts"
+import { SCRIPTC_VERSION } from "./scriptc.ts"
 
 const APP = `import { runApp, text } from "tui"
 
@@ -16,6 +17,7 @@ runApp({
 
 /** @internal */
 function packageJson(name: string) {
+  const version = packageVersion()
   return `${JSON.stringify(
     {
       name,
@@ -23,14 +25,15 @@ function packageJson(name: string) {
       type: "module",
       scripts: {
         dev: "node app.ts",
-        build: "scriptc build app.ts -o app",
-        start: "./app",
+        build: "tui build",
+        check: "tui check",
+        start: "tui run",
       },
       dependencies: {
-        tui: "latest",
+        tui: version ? `^${version}` : "latest",
       },
       devDependencies: {
-        scriptc: "latest",
+        scriptc: SCRIPTC_VERSION,
       },
     },
     null,

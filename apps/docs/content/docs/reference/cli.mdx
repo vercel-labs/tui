@@ -1,0 +1,179 @@
+---
+title: Command line
+description: The tui command, its project commands, and the compiler it uses.
+type: reference
+---
+
+`tui` runs the examples, scaffolds projects, and builds and runs an app. It ships with the `tui` package, so `npm install tui` provides it, and `npx tui` runs it without installing anything else.
+
+## Examples
+
+```console
+$ npx tui
+$ npx tui hello
+$ npx tui examples
+$ npx tui examples hello
+```
+
+`npx tui` opens the example browser in a terminal, and prints the list when its output is piped. `npx tui <name>` runs one example, and `npx tui examples [name]` lists the examples or runs one. Quitting an example returns to the browser.
+
+## init
+
+```console
+$ npx tui init [directory]
+```
+
+Writes `app.ts` and `package.json` to the directory, which defaults to the current one. The manifest is an ES module with these scripts:
+
+| Script  | Command       |
+| ------- | ------------- |
+| `dev`   | `node app.ts` |
+| `build` | `tui build`   |
+| `check` | `tui check`   |
+| `start` | `tui run`     |
+
+The manifest lists `tui` as a dependency and pins `scriptc` as a development dependency. `src/app.ts`, `src/index.ts`, `index.ts`, and `main.ts` are found when the project does not use `app.ts`.
+
+| Option             | Description                     |
+| ------------------ | ------------------------------- |
+| `--example <name>` | Start from one of the examples. |
+| `-h`, `--help`     | Show the command's options.     |
+
+`init` refuses to replace a file that already exists.
+
+## build
+
+```console
+$ npx tui build [entry] [options]
+```
+
+Compiles the entry to a native executable. The entry defaults to `app.ts`, then `src/app.ts`, `src/index.ts`, `index.ts`, `main.ts`, and `src/main.ts`. The output defaults to the entry's name in the current directory, so `app.ts` builds `./app`, and Windows targets also get `.exe`.
+
+| Option                 | Description                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `-o`, `--out <path>`   | Write the executable to this path. A Windows target adds `.exe` when missing. |
+| `--release`            | Optimize for release and strip symbols. The default.                          |
+| `--dev`                | Build without optimizing, with symbols and `NODE_ENV=development`.            |
+| `--speed`              | Optimize for speed. The executable is larger.                                 |
+| `--size`               | Use the release build until scriptc adds a size mode.                         |
+| `--no-strip`           | Keep symbols.                                                                 |
+| `--static`             | Link the C library into the executable. Linux targets only.                   |
+| `--strict`             | Fail on the findings that measure performance and static rules.               |
+| `--target <triple>`    | Cross-compile for the target, such as `aarch64-linux-gnu.2.36`.               |
+| `--define <key=value>` | Set a define. Repeatable.                                                     |
+| `--json`               | Print scriptc diagnostics as JSON.                                            |
+| `-h`, `--help`         | Show the command's options.                                                   |
+
+`--define` values are JSON strings. `--define GREETING=hello` sets the string `"hello"`, and `--define process.env.NODE_ENV='"production"'` sets the environment value scriptc compiles with. The value is quoted for you when it is not already a JSON string.
+
+`build` passes `--no-keep-llvm`, so it leaves no `.ll` file beside the executable. A `--static` build for a target that is not Linux exits with code 2 before the compiler runs.
+
+## run
+
+```console
+$ npx tui run [entry] [options] [-- <args>]
+```
+
+Builds the entry into `.tui/run/` and starts the executable in the current terminal. Arguments after `--` go to the app, so an app can take flags of its own. The build uses the development optimization by default, which is fast to produce and enough to run the app.
+
+| Option                 | Description                                                     |
+| ---------------------- | --------------------------------------------------------------- |
+| `--release`            | Optimize for release and strip symbols.                         |
+| `--dev`                | Build without optimizing. The default.                          |
+| `--speed`              | Optimize for speed.                                             |
+| `--strict`             | Fail on the findings that measure performance and static rules. |
+| `--static`             | Link the C library into the executable. Linux targets only.     |
+| `--define <key=value>` | Set a define. The value is read as a JSON string.               |
+| `-h`, `--help`         | Show the command's options.                                     |
+
+The exit code is the app's exit code. On Windows, the command restores the terminal itself when the app ends, because the app's signal handlers do not run there.
+
+## check
+
+```console
+$ npx tui check [entry] [options]
+```
+
+Typechecks the entry and reports what keeps it from compiling to native code. It runs scriptc's coverage analysis with `--fail-on blockers`, so a program that cannot build fails here. The entry is found the same way as in `build`.
+
+| Option                       | Description                                                     |
+| ---------------------------- | --------------------------------------------------------------- |
+| `--strict`                   | Fail on the findings that measure performance and static rules. |
+| `--json`                     | Print scriptc diagnostics as JSON.                              |
+| `--explain-dynamic[=<name>]` | Name the dynamic values that keep code from compiling.          |
+| `--define <key=value>`       | Set a define. The value is read as a JSON string. Repeatable.   |
+| `--no-tsc`                   | Skip the project's `tsc`.                                       |
+| `-h`, `--help`               | Show the command's options.                                     |
+
+When the project has a `tsconfig.json` and a local `tsc` or `tsc-ts`, `check` also runs `tsc --noEmit`. That typechecks files the app does not import, such as its tests. `--json` runs scriptc only, so its output stays a single JSON document.
+
+A project does not need `typescript` installed to run `check`. scriptc typechecks the modules the entry reaches on its own.
+
+## doctor
+
+```console
+$ npx tui doctor [--json]
+```
+
+Reports the versions in use and the state of the project. It checks the compiler, the native toolchain, and the project, and exits with code 1 when a required check fails.
+
+```text
+tui doctor
+
+  tui        0.4.1
+  scriptc    0.5.2 (pinned 0.5.2)
+             /path/to/node_modules/scriptc/bin/scriptc.exe
+  Node.js    v24.24.0
+  Toolchain  clang 21.1.8, ld.lld 21.1.8 (linux-x64)
+  Project    my-app ("type": "module", entry: app.ts)
+  Terminal   xterm-256color, truecolor, 120x40 (TTY)
+
+All checks passed.
+```
+
+`--json` prints one object with `ok`, `tui`, `scriptc`, `node`, `toolchain`, `project`, `terminal`, and `checks`.
+
+The toolchain check needs clang and a linker on Linux and macOS, and zig on Windows. The project check needs `"type": "module"` and an entry file when the directory has a `package.json`.
+
+## The compiler
+
+The project commands use the `scriptc` installed in the project. For a project created by `tui init`, that is the pinned development dependency, and the user never types `scriptc`.
+
+The command finds the compiler in this order:
+
+1. The `TUI_SCRIPTC` environment variable, when set.
+2. The `scriptc` package installed in the project or a parent directory.
+3. The `scriptc` package installed beside `tui`, which is how a strict package manager resolves the optional peer.
+4. `node_modules/.bin/scriptc`.
+5. `scriptc` on `PATH`.
+
+Package managers that block install scripts leave a small placeholder instead of the compiler. The command detects it and prints the one command that finishes the install:
+
+```console
+$ node node_modules/scriptc/scripts/install-native.mjs
+```
+
+When `scriptc` is not installed at all, install it as a development dependency, or create a project with `npx tui init`.
+
+## Environment
+
+| Variable            | Effect                                                               |
+| ------------------- | -------------------------------------------------------------------- |
+| `TUI_SCRIPTC`       | Use this scriptc executable instead of the one the project installs. |
+| `SCRIPTC_TARGET`    | The target triple to compile for, as an alternative to `--target`.   |
+| `SCRIPTC_LINKER`    | The linker scriptc uses.                                             |
+| `SCRIPTC_CACHE_DIR` | Where scriptc keeps its build cache.                                 |
+| `SCRIPTC_NO_CACHE`  | Disable scriptc's build cache when set.                              |
+
+The command passes these variables through and adds a heap limit to `NODE_OPTIONS` when none is set, so a large build has room to finish.
+
+## Exit codes
+
+| Code | Meaning                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------- |
+| 0    | The command finished.                                                                                         |
+| 1    | The command failed, or a check or build reported a problem.                                                   |
+| 2    | An option combination was refused before the compiler ran, such as `--static` for a target that is not Linux. |
+| 130  | The app ended on Ctrl+C.                                                                                      |
+
+`build`, `run`, and `check` otherwise return the compiler's exit code, and `run` returns the app's exit code.

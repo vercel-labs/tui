@@ -1,0 +1,471 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { after, test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { findScriptc } from "../src/cli/scriptc.ts"
+
+const here = dirname(fileURLToPath(import.meta.url))
+const packageRoot = resolve(here, "..")
+const repositoryRoot = resolve(packageRoot, "..", "..")
+const bin = join(packageRoot, "bin", "tui.js")
+const root = mkdtempSync(join(tmpdir(), "tui-commands-"))
+const posix = process.platform !== "win32"
+
+after(() => rmSync(root, { recursive: true, force: true }))
+
+type RunOptions = {
+  cwd?: string
+  env?: Record<string, string | undefined>
+  input?: string
+  timeout?: number
+}
+
+function environment(overrides: Record<string, string | undefined> = {}) {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      env[key] = value
+    }
+  }
+  delete env.TUI_SCRIPTC
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) {
+      delete env[key]
+    } else {
+      env[key] = value
+    }
+  }
+  return env
+}
+
+function cli(args: readonly string[], options: RunOptions = {}) {
+  return spawnSync(process.execPath, [bin, ...args], {
+    cwd: options.cwd ?? root,
+    env: environment(options.env),
+    encoding: "utf8",
+    input: options.input,
+    timeout: options.timeout ?? 60000,
+  })
+}
+
+function project(name: string, files: Record<string, string> = { "app.ts": "export {}\n" }) {
+  const directory = join(root, name)
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ type: "module" }, null, 2))
+  for (const [path, text] of Object.entries(files)) {
+    const target = join(directory, path)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, text)
+  }
+  return directory
+}
+
+/** A scriptc that records how it was called, and writes a program that prints its arguments. */
+function fakeScriptc() {
+  const directory = join(root, "fake-scriptc")
+  mkdirSync(directory, { recursive: true })
+  const log = join(directory, "calls.json")
+  const file = join(directory, "scriptc.mjs")
+  writeFileSync(
+    file,
+    `#!/usr/bin/env node
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
+const args = process.argv.slice(2)
+const log = process.env.FAKE_SCRIPTC_LOG
+if (log) {
+  const calls = existsSync(log) ? JSON.parse(readFileSync(log, "utf8")) : []
+  calls.push({
+    args,
+    target: process.env.SCRIPTC_TARGET ?? null,
+    nodeOptions: process.env.NODE_OPTIONS ?? null,
+  })
+  writeFileSync(log, JSON.stringify(calls))
+}
+if (args[0] === "--version") {
+  console.log("0.5.2")
+  process.exit(0)
+}
+if (args[0] === "build" && process.env.FAKE_SCRIPTC_OUT === "1") {
+  const out = args[args.indexOf("-o") + 1]
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, "#!/bin/sh\\nprintf '%s\\\\n' \\"$@\\"\\nexit 7\\n")
+  chmodSync(out, 0o755)
+}
+process.exit(Number(process.env.FAKE_SCRIPTC_EXIT ?? "0"))
+`,
+  )
+  if (posix) {
+    chmodSync(file, 0o755)
+  }
+  return { file, log }
+}
+
+function calls(log: string) {
+  return JSON.parse(readFileSync(log, "utf8")) as {
+    args: string[]
+    target: string | null
+    nodeOptions: string | null
+  }[]
+}
+
+const fake = fakeScriptc()
+const fakeEnv = { TUI_SCRIPTC: fake.file, FAKE_SCRIPTC_LOG: fake.log }
+
+test("build maps to scriptc build with release defaults", { skip: !posix }, () => {
+  const directory = project("build-default")
+  const result = cli(["build", "app.ts"], { cwd: directory, env: fakeEnv })
+  assert.equal(result.status, 0, result.stderr)
+  const call = calls(fake.log).at(-1)
+  assert.deepEqual(call?.args, [
+    "build",
+    "app.ts",
+    "-o",
+    "./app",
+    "--no-keep-llvm",
+    "--optimization",
+    "release",
+    "--strip",
+    "--define",
+    'process.env.NODE_ENV="production"',
+  ])
+  assert.match(call?.nodeOptions ?? "", /--max-old-space-size=\d+/)
+})
+
+test("build passes dev, speed, size, strip, defines, and json", { skip: !posix }, () => {
+  const directory = project("build-flags")
+  const dev = cli(
+    [
+      "build",
+      "--dev",
+      "--no-strip",
+      "-o",
+      "dist/app",
+      "--define",
+      "GREETING=hello",
+      "--define",
+      'NAMED="quoted"',
+      "--json",
+    ],
+    { cwd: directory, env: fakeEnv },
+  )
+  assert.equal(dev.status, 0, dev.stderr)
+  const args = calls(fake.log).at(-1)?.args ?? []
+  assert.ok(args.includes("--optimization"))
+  assert.equal(args[args.indexOf("--optimization") + 1], "dev")
+  assert.ok(!args.includes("--strip"))
+  assert.ok(args.includes("--print=diagnostics"))
+  assert.equal(args[args.indexOf("-o") + 1], "dist/app")
+  assert.ok(args.includes('process.env.NODE_ENV="development"'))
+  assert.ok(args.includes('GREETING="hello"'))
+  assert.ok(args.includes('NAMED="quoted"'))
+
+  const speed = cli(["build", "--speed"], { cwd: directory, env: fakeEnv })
+  assert.equal(speed.status, 0, speed.stderr)
+  const speedArgs = calls(fake.log).at(-1)?.args ?? []
+  assert.equal(speedArgs[speedArgs.indexOf("--optimization") + 1], "speed")
+  assert.ok(speedArgs.includes("--strip"))
+
+  const size = cli(["build", "--size"], { cwd: directory, env: fakeEnv })
+  assert.equal(size.status, 0, size.stderr)
+  const sizeArgs = calls(fake.log).at(-1)?.args ?? []
+  assert.equal(sizeArgs[sizeArgs.indexOf("--optimization") + 1], "release")
+})
+
+test("build refuses two optimization modes", { skip: !posix }, () => {
+  const directory = project("build-conflict")
+  const result = cli(["build", "--dev", "--release"], { cwd: directory, env: fakeEnv })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /choose one of --release, --dev, --speed, and --size/)
+})
+
+test("build adds .exe to an explicit output for a Windows target", { skip: !posix }, () => {
+  const directory = project("build-windows")
+  const result = cli(["build", "-o", "custom", "--target", "x86_64-windows-gnu"], {
+    cwd: directory,
+    env: fakeEnv,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const call = calls(fake.log).at(-1)
+  assert.equal(call?.args[call.args.indexOf("-o") + 1], "custom.exe")
+  assert.equal(call?.target, "x86_64-windows-gnu")
+})
+
+test("build refuses --static for a non-Linux target", { skip: !posix }, () => {
+  const directory = project("build-static")
+  const result = cli(["build", "--static", "--target", "aarch64-apple-darwin"], {
+    cwd: directory,
+    env: fakeEnv,
+  })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /--static is only supported for Linux targets/)
+})
+
+test("build finds src/index.ts when no entry is given", { skip: !posix }, () => {
+  const directory = project("build-entry", { "src/index.ts": "export {}\n" })
+  const result = cli(["build"], { cwd: directory, env: fakeEnv })
+  assert.equal(result.status, 0, result.stderr)
+  const args = calls(fake.log).at(-1)?.args ?? []
+  assert.equal(args[1], "src/index.ts")
+  assert.equal(args[args.indexOf("-o") + 1], "./index")
+})
+
+test("build explains a missing entry and a missing module type", { skip: !posix }, () => {
+  const empty = project("build-empty", {})
+  const missing = cli(["build"], { cwd: empty, env: fakeEnv })
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /could not find an entry file/)
+
+  const commonjs = join(root, "build-commonjs")
+  mkdirSync(commonjs, { recursive: true })
+  writeFileSync(join(commonjs, "package.json"), "{}\n")
+  writeFileSync(join(commonjs, "app.ts"), "export {}\n")
+  const wrong = cli(["build"], { cwd: commonjs, env: fakeEnv })
+  assert.equal(wrong.status, 1)
+  assert.match(wrong.stderr, /missing "type": "module"/)
+})
+
+test("check maps to scriptc coverage", { skip: !posix }, () => {
+  const directory = project("check")
+  const plain = cli(["check", "app.ts"], { cwd: directory, env: fakeEnv })
+  assert.equal(plain.status, 0, plain.stderr)
+  assert.deepEqual(calls(fake.log).at(-1)?.args, ["coverage", "app.ts", "--fail-on", "blockers"])
+
+  const strict = cli(["check", "--strict", "--json", "--explain-dynamic", "--define", "FLAG=1"], {
+    cwd: directory,
+    env: fakeEnv,
+  })
+  assert.equal(strict.status, 0, strict.stderr)
+  assert.deepEqual(calls(fake.log).at(-1)?.args, [
+    "coverage",
+    "app.ts",
+    "--strict",
+    "--explain-dynamic=",
+    "--define",
+    'FLAG="1"',
+    "--print=diagnostics",
+  ])
+})
+
+test("check propagates a failing coverage result", { skip: !posix }, () => {
+  const directory = project("check-fail")
+  const result = cli(["check"], { cwd: directory, env: { ...fakeEnv, FAKE_SCRIPTC_EXIT: "3" } })
+  assert.equal(result.status, 3)
+})
+
+test("run builds a dev executable and forwards program arguments", { skip: !posix }, () => {
+  const directory = project("run")
+  const result = cli(["run", "app.ts", "--", "alpha", "beta"], {
+    cwd: directory,
+    env: { ...fakeEnv, FAKE_SCRIPTC_OUT: "1" },
+  })
+  assert.equal(result.status, 7, result.stderr)
+  assert.equal(result.stdout, "alpha\nbeta\n")
+  const args = calls(fake.log).at(-1)?.args ?? []
+  assert.equal(args[0], "build")
+  assert.equal(args[args.indexOf("-o") + 1], ".tui/run/app")
+  assert.equal(args[args.indexOf("--optimization") + 1], "dev")
+  assert.ok(existsSync(join(directory, ".tui", "run", "app")))
+})
+
+test("run stops before running when the build fails", { skip: !posix }, () => {
+  const directory = project("run-build-fail")
+  const result = cli(["run"], { cwd: directory, env: { ...fakeEnv, FAKE_SCRIPTC_EXIT: "4" } })
+  assert.equal(result.status, 4)
+  assert.doesNotMatch(result.stderr, /Running/)
+})
+
+test("doctor --json reports the compiler, toolchain, and project", { skip: !posix }, () => {
+  const directory = project("doctor")
+  const tools = join(root, "tools")
+  mkdirSync(tools, { recursive: true })
+  for (const [name, text] of [
+    ["clang", "clang version 18.1.0"],
+    ["ld.lld", "LLD 18.1.0"],
+  ] as const) {
+    const path = join(tools, name)
+    writeFileSync(path, `#!/bin/sh\necho "${text}"\n`)
+    chmodSync(path, 0o755)
+  }
+  const result = cli(["doctor", "--json"], {
+    cwd: directory,
+    env: {
+      ...fakeEnv,
+      PATH: `${tools}:${process.env.PATH ?? ""}`,
+    },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const report = JSON.parse(result.stdout) as {
+    ok: boolean
+    scriptc: { installed: string; expected: string; path: string }
+    toolchain: { clang: string; linker: string }
+    project: { typeModule: boolean; entry: string }
+  }
+  assert.equal(report.ok, true)
+  assert.equal(report.scriptc.installed, "0.5.2")
+  assert.equal(report.scriptc.expected, "0.5.2")
+  assert.match(report.scriptc.path, /scriptc\.mjs$/)
+  assert.match(report.toolchain.clang, /clang 18\.1\.0/)
+  assert.match(report.toolchain.linker, /ld\.lld 18\.1\.0/)
+  assert.equal(report.project.typeModule, true)
+  assert.equal(report.project.entry, "app.ts")
+})
+
+test("doctor fails when the compiler override is missing", { skip: !posix }, () => {
+  const directory = project("doctor-missing")
+  const result = cli(["doctor", "--json"], {
+    cwd: directory,
+    env: { TUI_SCRIPTC: join(root, "no-such-scriptc") },
+  })
+  assert.equal(result.status, 1)
+  const report = JSON.parse(result.stdout) as {
+    ok: boolean
+    scriptc: { path: string | null; error: string | null }
+  }
+  assert.equal(report.ok, false)
+  assert.equal(report.scriptc.path, null)
+  assert.match(report.scriptc.error ?? "", /TUI_SCRIPTC points to/)
+})
+
+test("an unmaterialized scriptc prints the one command that fixes it", () => {
+  const directory = join(root, "stub-project")
+  const scriptc = join(directory, "node_modules", "scriptc")
+  mkdirSync(join(scriptc, "bin"), { recursive: true })
+  mkdirSync(join(scriptc, "scripts"), { recursive: true })
+  writeFileSync(join(directory, "package.json"), '{"type": "module"}\n')
+  writeFileSync(join(scriptc, "package.json"), '{"name": "scriptc", "version": "0.5.2"}\n')
+  writeFileSync(join(scriptc, "scripts", "install-native.mjs"), "export {}\n")
+  writeFileSync(join(scriptc, "bin", "scriptc.exe"), "stub")
+
+  assert.throws(
+    () => findScriptc({ cwd: directory, env: { PATH: "" } }),
+    /scriptc is installed but its compiler is missing\. Run: node node_modules\/scriptc\/scripts\/install-native\.mjs/,
+  )
+
+  writeFileSync(join(scriptc, "bin", "scriptc.exe"), Buffer.alloc(5000))
+  if (posix) {
+    chmodSync(join(scriptc, "bin", "scriptc.exe"), 0o755)
+  }
+  assert.equal(
+    findScriptc({ cwd: directory, env: { PATH: "" } }).command,
+    join(scriptc, "bin", "scriptc.exe"),
+  )
+})
+
+test("dev and test say when they arrive", () => {
+  for (const name of ["dev", "test"]) {
+    const result = cli([name])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /arrives with the next compiler release/)
+  }
+})
+
+test("a misspelled command gets a suggestion", () => {
+  const result = cli(["biuld"])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /Did you mean "build"\?/)
+})
+
+test("examples lists the examples, and a name runs one", () => {
+  const list = cli(["examples"])
+  assert.equal(list.status, 0, list.stderr)
+  assert.match(list.stdout, /^tui examples\n/)
+  assert.doesNotMatch(list.stdout, /\x1b/)
+  const one = cli(["examples", "agent"])
+  assert.equal(one.status, 0, one.stderr)
+  assert.equal((JSON.parse(one.stdout) as { ok?: boolean }).ok, true)
+})
+
+const hasClang = spawnSync("clang", ["--version"]).status === 0
+const hasLinker =
+  process.platform === "darwin" ||
+  spawnSync("ld.lld", ["--version"]).status === 0 ||
+  spawnSync("ld", ["--version"]).status === 0
+
+/** A project's node_modules with this checkout's tui sources, scriptc, and @scriptc/types. */
+function installLocal(directory: string) {
+  const modules = join(directory, "node_modules")
+  const tui = join(modules, "tui")
+  mkdirSync(tui, { recursive: true })
+  writeFileSync(
+    join(tui, "package.json"),
+    JSON.stringify({
+      name: "tui",
+      type: "module",
+      scriptc: { source: true },
+      exports: {
+        ".": { scriptc: "./src/index.ts", types: "./src/index.ts", default: "./src/index.ts" },
+        "./agent": {
+          scriptc: "./src/agent/index.ts",
+          types: "./src/agent/index.ts",
+          default: "./src/agent/index.ts",
+        },
+        "./prompt": {
+          scriptc: "./src/prompt/prompt.ts",
+          types: "./src/prompt/prompt.ts",
+          default: "./src/prompt/prompt.ts",
+        },
+      },
+    }),
+  )
+  symlinkSync(join(packageRoot, "src"), join(tui, "src"), "dir")
+  symlinkSync(join(repositoryRoot, "node_modules", "scriptc"), join(modules, "scriptc"), "dir")
+  mkdirSync(join(modules, "@scriptc"), { recursive: true })
+  symlinkSync(
+    join(repositoryRoot, "node_modules", "@scriptc", "types"),
+    join(modules, "@scriptc", "types"),
+    "dir",
+  )
+  mkdirSync(join(modules, ".bin"), { recursive: true })
+  symlinkSync(
+    join(repositoryRoot, "node_modules", "scriptc", "bin", "scriptc.exe"),
+    join(modules, ".bin", "scriptc"),
+    "file",
+  )
+}
+
+test("init, check, build, and run work end to end", { skip: !(hasClang && hasLinker) }, () => {
+  const directory = join(root, "end-to-end")
+  const init = cli(["init", directory])
+  assert.equal(init.status, 0, init.stderr)
+  installLocal(directory)
+
+  const check = cli(["check"], { cwd: directory, timeout: 240000 })
+  assert.equal(check.status, 0, check.stderr)
+
+  const build = cli(["build"], { cwd: directory, timeout: 240000 })
+  assert.equal(build.status, 0, build.stderr)
+  const binary = join(directory, "app")
+  assert.ok(existsSync(binary), "the build wrote no executable")
+  assert.notEqual(statSync(binary).mode & 0o111, 0)
+
+  const app = spawnSync(binary, [], {
+    cwd: directory,
+    input: "\x03",
+    encoding: "utf8",
+    timeout: 30000,
+  })
+  assert.equal(app.status, 130)
+  assert.match(app.stdout, /Hello from tui/)
+
+  const run = cli(["run", "app.ts", "--", "hello"], {
+    cwd: directory,
+    input: "\x03",
+    timeout: 240000,
+  })
+  assert.equal(run.status, 130, run.stderr)
+  assert.match(run.stdout, /Hello from tui/)
+})

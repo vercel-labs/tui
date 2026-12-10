@@ -1,0 +1,270 @@
+import { spawn, spawnSync } from "node:child_process"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { createRequire } from "node:module"
+import { totalmem } from "node:os"
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+// The compiler release a new project gets pinned to, and the one this command was tested against.
+const SCRIPTC_VERSION = "0.5.2"
+// scriptc's bin is a shell stub until its install script copies the compiler in, about 455 bytes.
+const STUB_BYTES = 4096
+
+/** An error the command line prints as one `tui:` line. @internal */
+class CommandError extends Error {
+  exitCode: number
+
+  constructor(message: string, exitCode = 1) {
+    super(message)
+    this.name = "CommandError"
+    this.exitCode = exitCode
+  }
+}
+
+/** Where scriptc is, and how to start it. @internal */
+type Scriptc = {
+  command: string
+  packageDirectory: string | null
+  version: string | null
+  override: boolean
+}
+
+/** The package directories a `scriptc` import resolves from, project first. @internal */
+function packageDirectories(cwd: string) {
+  const directories: string[] = []
+  const bases = [join(cwd, "package.json"), fileURLToPath(import.meta.url)]
+  for (const base of bases) {
+    try {
+      const manifest = createRequire(base).resolve("scriptc/package.json")
+      directories.push(dirname(manifest))
+    } catch {
+      // The next base may resolve it, through workspaces or a PnP peer.
+    }
+  }
+  return directories
+}
+
+/** The materialized compiler in a scriptc package, or null while the package is a stub. @internal */
+function materializedBinary(directory: string) {
+  const binary = join(directory, "bin", "scriptc.exe")
+  try {
+    const stat = statSync(binary)
+    if (stat.size <= STUB_BYTES) {
+      return null
+    }
+    if (process.platform !== "win32" && (stat.mode & 0o111) === 0) {
+      return null
+    }
+    return binary
+  } catch {
+    return null
+  }
+}
+
+/** A path shown relative to the project when it is inside it. @internal */
+function shownPath(cwd: string, path: string) {
+  const shown = relative(cwd, path)
+  if (shown && !shown.startsWith("..") && !isAbsolute(shown)) {
+    return shown.split(sep).join("/")
+  }
+  return path
+}
+
+/** How to fetch a scriptc compiler whose install script a package manager skipped. @internal */
+function installHint(cwd: string, directory: string) {
+  const script = join(directory, "scripts", "install-native.mjs")
+  const shown = shownPath(cwd, script)
+  const quoted = /\s/.test(shown) ? `"${shown}"` : shown
+  return `scriptc is installed but its compiler is missing. Run: node ${quoted}`
+}
+
+/** The nearest `node_modules/.bin/scriptc` at or above a directory, or null. @internal */
+function binShim(cwd: string) {
+  const names = process.platform === "win32" ? ["scriptc.cmd", "scriptc.exe"] : ["scriptc"]
+  let directory = resolve(cwd)
+  for (;;) {
+    for (const name of names) {
+      const path = join(directory, "node_modules", ".bin", name)
+      if (existsSync(path)) {
+        return path
+      }
+    }
+    const parent = dirname(directory)
+    if (parent === directory) {
+      return null
+    }
+    directory = parent
+  }
+}
+
+/** A command on PATH, or null. @internal */
+function onPath(name: string, env: NodeJS.ProcessEnv) {
+  const names = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name]
+  for (const directory of (env.PATH ?? "").split(delimiter)) {
+    if (!directory) {
+      continue
+    }
+    for (const candidate of names) {
+      const path = join(directory, candidate)
+      if (existsSync(path)) {
+        return path
+      }
+    }
+  }
+  return null
+}
+
+/** Reads the version a scriptc package installed. @internal */
+function packageVersion(directory: string) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+      version?: string
+    }
+    return manifest.version ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Finds scriptc. `TUI_SCRIPTC` wins; then the project's install, then the install beside the
+ * tui package (which is how Yarn PnP finds the peer); then `node_modules/.bin`; then `PATH`.
+ * A stub left by a blocked install script is reported with the one command that fixes it.
+ * @internal
+ */
+function findScriptc(options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
+  const cwd = resolve(options.cwd ?? process.cwd())
+  const env = options.env ?? process.env
+  const override = env.TUI_SCRIPTC
+  if (override) {
+    const path = resolve(cwd, override)
+    if (!existsSync(path)) {
+      throw new CommandError(`TUI_SCRIPTC points to "${override}", which does not exist.`)
+    }
+    return { command: path, packageDirectory: null, version: null, override: true }
+  }
+  for (const directory of packageDirectories(cwd)) {
+    const binary = materializedBinary(directory)
+    if (binary) {
+      return {
+        command: binary,
+        packageDirectory: directory,
+        version: packageVersion(directory),
+        override: false,
+      }
+    }
+    throw new CommandError(installHint(cwd, directory))
+  }
+  const shim = binShim(cwd)
+  if (shim) {
+    return { command: shim, packageDirectory: null, version: null, override: false }
+  }
+  const found = onPath("scriptc", env)
+  if (found) {
+    return { command: found, packageDirectory: null, version: null, override: false }
+  }
+  throw new CommandError(
+    'scriptc is not installed. Add it with: npm install -D scriptc (or "npm install -g scriptc" when tui is global)',
+  )
+}
+
+/** Sets the compiler's Node.js heap without discarding the caller's own Node options. @internal */
+function scriptcEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const options = env.NODE_OPTIONS ?? ""
+  if (options.includes("--max-old-space-size")) {
+    return { ...env }
+  }
+  const megabytes = Math.min(8192, Math.max(2048, Math.floor(totalmem() / 1024 / 1024 / 2)))
+  return { ...env, NODE_OPTIONS: `${options} --max-old-space-size=${megabytes}`.trim() }
+}
+
+/** Quotes one argument for a Windows command line. @internal */
+function quoteWindows(value: string) {
+  return /[\s"&|<>^]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+/** The process and arguments that start scriptc, through `cmd.exe` for a `.cmd` shim. @internal */
+function commandLine(tool: Scriptc, args: readonly string[]) {
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(tool.command)) {
+    const line = [quoteWindows(tool.command), ...args.map(quoteWindows)].join(" ")
+    return {
+      command: process.env.ComSpec ?? "cmd.exe",
+      args: ["/d", "/s", "/c", line],
+      verbatim: true,
+    }
+  }
+  return { command: tool.command, args: [...args], verbatim: false }
+}
+
+/** A spawn failure as the one line that explains how to fix it. @internal */
+function spawnMessage(tool: Scriptc, error: NodeJS.ErrnoException) {
+  if (error.code === "EACCES") {
+    return `cannot run ${tool.command}: permission denied. Check that the compiler and its tools are executable.`
+  }
+  if (error.code === "ENOENT") {
+    return `cannot run ${tool.command}: the file is missing. Reinstall scriptc.`
+  }
+  return `cannot run scriptc: ${error.message}`
+}
+
+/** Runs scriptc in this terminal and resolves with its exit code. @internal */
+async function runScriptc(
+  tool: Scriptc,
+  args: readonly string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+) {
+  const line = commandLine(tool, args)
+  const child = spawn(line.command, line.args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: "inherit",
+    windowsVerbatimArguments: line.verbatim,
+  })
+  return await new Promise<number>((resolvePromise, reject) => {
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      reject(new CommandError(spawnMessage(tool, error)))
+    })
+    child.on("exit", (code, signal) => {
+      if (signal === "SIGKILL") {
+        reject(
+          new CommandError(
+            "the compiler was killed by the system (SIGKILL), likely out of memory. Free memory, then try again.",
+          ),
+        )
+        return
+      }
+      resolvePromise(code ?? (signal ? 1 : 0))
+    })
+  })
+}
+
+/** The version scriptc reports, or null when it does not start. @internal */
+function scriptcVersion(tool: Scriptc, env: NodeJS.ProcessEnv = process.env) {
+  const line = commandLine(tool, ["--version"])
+  const result = spawnSync(line.command, line.args, {
+    encoding: "utf8",
+    env,
+    timeout: 60000,
+    windowsVerbatimArguments: line.verbatim,
+  })
+  if (result.status !== 0) {
+    return null
+  }
+  return /(\d+\.\d+\.\d+)/.exec(`${result.stdout}${result.stderr}`)?.[1] ?? null
+}
+
+export {
+  CommandError,
+  commandLine,
+  findScriptc,
+  installHint,
+  materializedBinary,
+  onPath,
+  packageDirectories,
+  runScriptc,
+  SCRIPTC_VERSION,
+  scriptcEnv,
+  scriptcVersion,
+  shownPath,
+  type Scriptc,
+}

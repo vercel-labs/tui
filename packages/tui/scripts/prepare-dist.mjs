@@ -52,7 +52,8 @@ for await (const path of declarationFiles(dist)) {
   }
 }
 
-// scriptc compiles this copy of the sources; Node.js loads `dist`.
+// scriptc compiles this copy of the sources; Node.js loads `dist`. The command line is not part
+// of the library, so it stays out of this copy and out of the compiled app.
 // The contracts are local so the published package has no dependencies.
 await rm(scriptc, { recursive: true, force: true })
 await mkdir(scriptc, { recursive: true })
@@ -60,6 +61,9 @@ await writeFile(contracts, "export type NoThrow<T> = T\n")
 
 let sourceFiles = 0
 for await (const path of sources(src)) {
+  if (relative(src, path).startsWith(`cli${sep}`)) {
+    continue
+  }
   const to = join(scriptc, relative(src, path))
   await mkdir(dirname(to), { recursive: true })
   let specifier = relative(dirname(to), contracts).split(sep).join("/")

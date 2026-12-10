@@ -16,7 +16,7 @@ $ cd my-app
 $ npm install
 ```
 
-`init` writes `app.ts` and `package.json`, with `tui` and `scriptc` as dependencies. tui is a library you import; the `tui` command scaffolds projects and runs the examples, and it does not run your app. The generated `app.ts` draws a small screen with `runApp`.
+`init` writes `app.ts` and `package.json`, with `tui` as a dependency and a pinned `scriptc` for native builds. The `tui` command scaffolds projects, runs the examples, and builds and runs your app. The generated `app.ts` draws a small screen with `runApp`.
 
 Run it with Node.js:
 
@@ -97,6 +97,8 @@ Then build:
 $ npm run build
 $ ./app
 ```
+
+`npm run build` runs `tui build`. To typecheck the app and check that it compiles to native code first, run `npx tui check`. To build and run it in one step, run `npx tui run`.
 
 ### 4. Test without a terminal
 

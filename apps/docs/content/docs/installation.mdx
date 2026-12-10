@@ -4,7 +4,7 @@ description: Start a project with npx tui init, or install tui and scriptc in an
 type: guide
 ---
 
-tui is a library you import. It has no runtime dependencies and requires Node.js 24 or later. The `tui` command scaffolds projects and runs the repository's examples; it does not run your app.
+tui is a library you import. It has no runtime dependencies and requires Node.js 24 or later. The `tui` command scaffolds projects, runs the repository's examples, and builds and runs your app.
 
 ## Start a project
 
@@ -87,11 +87,11 @@ $ sudo apt-get install clang lld binutils libc6-dev
 Then build:
 
 ```console
-$ npx scriptc build app.ts -o app
+$ npx tui build
 $ ./app
 ```
 
-The output is a single executable. It runs the same code as the Node.js run, with the same terminal behavior, and starts in about 2 ms.
+The output is a single executable named after the entry, `./app` here. It runs the same code as the Node.js run, with the same terminal behavior, and starts in about 2 ms. `npx tui run` builds and starts it in one step, and `npx tui check` typechecks it and checks native compilation. `npx tui doctor` reports the compiler, the toolchain, and the project.
 
 ## Package exports
 

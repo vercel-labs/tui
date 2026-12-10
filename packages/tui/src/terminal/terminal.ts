@@ -780,6 +780,8 @@ type Terminal = ReturnType<typeof bindTerminal>
 export {
   base64,
   bindTerminal,
+  LEAVE,
+  MOUSE_OFF,
   type MouseOptions,
   pasteFramed,
   type PixelSize,
