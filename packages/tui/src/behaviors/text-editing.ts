@@ -234,16 +234,19 @@ function textRowOf(rows: readonly TextRow[], cursor: number) {
 
 /** The index in `row` nearest to `column`, without passing it. @experimental */
 function textIndexAt(value: string, row: TextRow, column: number) {
+  // A wrapped row's end is where the next row starts, so the cursor stops before it.
+  const wrapped = row.end < value.length && value.charCodeAt(row.end) !== 10
   let used = 0
   let at = row.start
   while (at < row.end) {
     const packed = clusterAt(value, at)
     const width = clusterWidth(packed)
-    if (used + width > column) {
+    const end = clusterEnd(packed)
+    if (used + width > column || (wrapped && end >= row.end)) {
       break
     }
     used += width
-    at = clusterEnd(packed)
+    at = end
   }
   return at
 }

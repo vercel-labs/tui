@@ -61,6 +61,21 @@ test("multiline editing moves across rows with a sticky goal column", () => {
   assert.equal(editing.edit({ value: text, cursor: 7, goal: -1 }, 80, key("down")), null)
 })
 
+test("Up and Down land on the wrapped row they target, not the one after it", () => {
+  const editing = createMultilineEditing()
+  const text = "abcdefghijklmno"
+  const up = editing.edit({ value: text, cursor: 15, goal: -1 }, 5, key("up"))
+  assert.deepEqual(up, { value: text, cursor: 9, goal: 5, reason: "cursor" })
+  const top = editing.edit({ value: text, cursor: 9, goal: 5 }, 5, key("up"))
+  assert.deepEqual(top, { value: text, cursor: 4, goal: 5, reason: "cursor" })
+  const down = editing.edit({ value: text, cursor: 4, goal: 5 }, 5, key("down"))
+  assert.deepEqual(down, { value: text, cursor: 9, goal: 5, reason: "cursor" })
+  const rows = wrapTextRows("hello world", 6)
+  assert.equal(textIndexAt("hello world", rows[0] ?? { start: 0, end: 6 }, 6), 5)
+  assert.equal(textIndexAt("hello world", rows[1] ?? { start: 6, end: 11 }, 9), 11)
+  assert.equal(textIndexAt("one\ntwo", { start: 0, end: 3 }, 9), 3)
+})
+
 test("the arrows and Backspace and Delete cross a line break", () => {
   const editing = createMultilineEditing()
   const text = "one\ntwo"
