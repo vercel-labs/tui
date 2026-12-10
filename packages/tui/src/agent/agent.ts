@@ -1,4 +1,5 @@
 import type { Frame } from "../app/frame.ts"
+import { installFocusTransaction } from "./focus-transaction.ts"
 import { cellText } from "../cells/cells.ts"
 import {
   type AgentChange,
@@ -206,6 +207,7 @@ function describe(entry: AgentEntry, focused: string): AgentComponent {
  * @experimental
  */
 function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => boolean } = {}) {
+  installFocusTransaction(app.frame)
   function entries() {
     app.settle()
     return app.frame.agents

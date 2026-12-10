@@ -275,11 +275,33 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   frame.animate = () => {
     frame.animating = true
   }
+  frame.focusHooks = {
+    getHeard: () => focusHeard,
+    reason: () => focusReason,
+    setHeard: (part: Focusable | null) => {
+      focusHeard = part
+    },
+    setReason: (reason: string) => {
+      focusReason = reason
+    },
+    deliver: deliverFocus,
+    compose,
+    snapshot: () => ({
+      layers: openLayers.slice(),
+      saved: new Map(savedFocus),
+    }),
+    restore: (snapshot: { layers: import("./frame.ts").Layer[]; saved: Map<string, string> }) => {
+      openLayers.length = 0
+      for (const layer of snapshot.layers) {
+        openLayers.push(layer)
+      }
+      savedFocus.clear()
+      snapshot.saved.forEach((saved: string, id: string) => savedFocus.set(id, saved))
+    },
+  }
 
   frame.focus = focus
   frame.focusComponent = focusComponent
-  frame.beginFocusTransaction = beginFocusTransaction
-  frame.endFocusTransaction = endFocusTransaction
 
   function draw() {
     const now = clock()
@@ -297,9 +319,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
 
   // Why the focus last moved, for the next `onFocus` and `onBlur`.
   let focusReason = "auto"
-  // Whether focus callbacks wait for `flushFocus`: an agent's focus step holds them until it
-  // knows the receiver.
-  let focusHeld = false
   // The part whose `onFocus` last heard about it, kept for its `onBlur` after it goes.
   let focusHeard: Focusable | null = null
   // The focus saved for each open layer, by its id: where it goes back when it closes.
@@ -307,30 +326,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   // The component whose mouse handler is running, so a capture knows which one took the press.
   // The layers drawn in the frame before.
   const openLayers: Layer[] = []
-
-  interface FocusEvent {
-    /** The part that takes the focus, or null when the focus goes. */
-    part: Focusable | null
-    root: string
-    /** Why the focus changed: `tab`, `shift-tab`, `click`, `restore`, `auto`... */
-    reason: string
-    /** How many callback redirects led here from the step's own focus change. */
-    chain: number
-  }
-
-  interface FocusTransaction {
-    focused: string
-    heard: string
-    layers: Layer[]
-    saved: Map<string, string>
-    /** The focus callbacks the step would have delivered, in order. */
-    queue: FocusEvent[]
-    /** The focused id the queue last saw. */
-    last: string
-    recording: boolean
-  }
-
-  let transaction: FocusTransaction | null = null
 
   /** The layer drawn last, which is on top, or null when there's none. */
   function topLayer() {
@@ -442,138 +437,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     focusHeard = next
     focusReason = "auto"
     return true
-  }
-
-  /** Records the focus callback a draw would have delivered, for the open transaction. */
-  function recordFocus() {
-    const tx = transaction
-    if (!tx || !tx.recording || frame.focused === tx.last) {
-      return
-    }
-    tx.last = frame.focused
-    const part = frame.focusables.find((item) => item.id === frame.focused) ?? null
-    tx.queue.push({ part, root: part ? part.root : "", reason: focusReason, chain: 0 })
-  }
-
-  function beginFocusTransaction() {
-    transaction = {
-      focused: frame.focused,
-      heard: focusHeard ? focusHeard.id : "",
-      layers: openLayers.slice(),
-      saved: new Map(savedFocus),
-      queue: [],
-      last: frame.focused,
-      recording: true,
-    }
-    focusHeld = true
-  }
-
-  /** Puts the focus and the layer stack back, redraws behind the gate, and drops the queue. */
-  function rollbackFocusTransaction(tx: FocusTransaction, settle: () => void) {
-    tx.recording = false
-    openLayers.length = 0
-    for (const layer of tx.layers) {
-      openLayers.push(layer)
-    }
-    savedFocus.clear()
-    tx.saved.forEach((saved, id) => savedFocus.set(id, saved))
-    frame.focused = tx.focused
-    focusHeard = tx.heard ? (frame.focusables.find((item) => item.id === tx.heard) ?? null) : null
-    frame.redraw()
-    settle()
-    // A view that changed during the step, such as an opened dialog, may insist on another part:
-    // let it take the focus without callbacks, so the next draw stays silent.
-    focusHeard = frame.focusables.find((item) => item.id === frame.focused) ?? null
-    focusReason = "auto"
-    transaction = null
-    focusHeld = false
-  }
-
-  function endFocusTransaction(allowed: (root: string) => boolean, settle: () => void) {
-    const tx = transaction
-    if (!tx) {
-      return false
-    }
-    try {
-      settle()
-      const checked = new Map<string, boolean>()
-      const check = (root: string) => {
-        if (!root) {
-          return true
-        }
-        const known = checked.get(root)
-        if (known !== undefined) {
-          return known
-        }
-        const allowedRoot = allowed(root)
-        checked.set(root, allowedRoot)
-        return allowedRoot
-      }
-      const firstHeard = tx.heard
-        ? (frame.focusables.find((item) => item.id === tx.heard) ?? null)
-        : null
-      for (const event of tx.queue) {
-        if (event.part && !check(event.root)) {
-          rollbackFocusTransaction(tx, settle)
-          return false
-        }
-      }
-      let heard = firstHeard
-      let index = 0
-      while (index < tx.queue.length) {
-        const event = tx.queue[index]
-        index++
-        const queued = tx.queue.length
-        if (event.part) {
-          if (!check(event.root)) {
-            rollbackFocusTransaction(tx, settle)
-            return false
-          }
-          if ((heard?.id ?? "") !== event.part.id) {
-            // An outgoing component the policy denies gets no blur; the step still moves focus.
-            if (heard && check(heard.root)) {
-              heard.onBlur?.({ id: heard.root, part: heard.id, reason: event.reason })
-            }
-            event.part.onFocus?.({
-              id: event.part.root,
-              part: event.part.id,
-              reason: event.reason,
-            })
-            heard = event.part
-          }
-        } else if (heard) {
-          if (check(heard.root)) {
-            heard.onBlur?.({ id: heard.root, part: heard.id, reason: event.reason })
-          }
-          heard = null
-        }
-        settle()
-        const chain = event.chain + 1
-        for (let added = queued; added < tx.queue.length; added++) {
-          tx.queue[added].chain = Math.max(tx.queue[added].chain, chain)
-          if (tx.queue[added].chain >= FOCUS_HOPS) {
-            rollbackFocusTransaction(tx, settle)
-            return false
-          }
-        }
-      }
-      focusHeard = heard
-      focusReason = "auto"
-      transaction = null
-      focusHeld = false
-      return true
-    } catch (failure) {
-      // A callback threw after moving the focus: put the snapshot back behind the gate before
-      // opening it, so the next draw cannot deliver a callback to an unchecked receiver.
-      try {
-        rollbackFocusTransaction(tx, settle)
-      } catch {
-        // The original failure is the one to report.
-      }
-      transaction = null
-      focusHeld = false
-      throw failure
-    }
   }
 
   function compose() {
@@ -715,9 +578,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       compose()
       return
     }
-    if (transaction) {
-      recordFocus()
-    } else if (!focusHeld) {
+    if (!frame.focusTransaction?.record()) {
       deliverFocus()
     }
   }

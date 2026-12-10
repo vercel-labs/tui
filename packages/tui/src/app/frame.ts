@@ -6,6 +6,7 @@ import type { PixelSize } from "../terminal/terminal.ts"
 import { defaultGlyphs, type Glyphs } from "./glyphs.ts"
 import { defaultSpacing, type Spacing } from "./spacing.ts"
 import { defaultTheme, type Theme } from "./theme.ts"
+import type { FocusHooks, FocusTransactionApi } from "../agent/focus-transaction.ts"
 
 /**
  * Where the focus went and why, for `onFocus` and `onBlur`.
@@ -276,6 +277,10 @@ interface Frame {
    * permits, or restores the focus snapshot behind the gate. False when it rolled back.
    */
   endFocusTransaction: (allowed: (root: string) => boolean, settle: () => void) => boolean
+  /** @internal What the agent focus transaction reads and writes, set by the app loop. */
+  focusHooks?: FocusHooks
+  /** @internal The agent focus transaction, installed only when an agent uses the app. */
+  focusTransaction?: FocusTransactionApi
 }
 
 let serials = 0
@@ -288,7 +293,7 @@ function createFrame(
   glyphs: Glyphs = defaultGlyphs,
   spacing: Spacing = defaultSpacing,
 ): Frame {
-  return {
+  const frame: Frame = {
     cells,
     styles,
     theme,
@@ -335,9 +340,10 @@ function createFrame(
     redraw,
     focus: () => false,
     focusComponent: () => false,
-    beginFocusTransaction: () => {},
-    endFocusTransaction: () => false,
+    beginFocusTransaction: () => frame.focusTransaction?.begin(),
+    endFocusTransaction: (allowed, settle) => frame.focusTransaction?.end(allowed, settle) ?? false,
   }
+  return frame
 }
 
 /**
