@@ -103,6 +103,24 @@ test("values are clamped and sorted, and the nearest thumb is found", () => {
   assert.equal(run.range.nearestThumb(90), 2)
 })
 
+test("thumbs stacked on one value take the direction of travel", () => {
+  const run = harness([50, 50])
+  assert.equal(run.range.nearestThumb(80), 1, "a value past the stack takes the highest thumb")
+  assert.equal(run.range.nearestThumb(20), 0, "a value before the stack takes the lowest thumb")
+  assert.equal(run.range.nearestThumb(50), 0, "a value on the stack keeps the lowest thumb")
+  run.range.setThumb(run.range.nearestThumb(80), 80, "item-drag", null)
+  assert.deepEqual(run.values, [50, 80], "a rightward drag moves the highest thumb")
+  const back = harness([50, 50])
+  back.range.setThumb(back.range.nearestThumb(20), 20, "item-drag", null)
+  assert.deepEqual(back.values, [20, 50], "a leftward drag moves the lowest thumb")
+})
+
+test("three thumbs stacked on one value split the same way", () => {
+  const run = harness([40, 40, 40])
+  assert.equal(run.range.nearestThumb(70), 2)
+  assert.equal(run.range.nearestThumb(10), 0)
+})
+
 test("a fractional step and a fractional origin stay on the same grid", () => {
   assert.equal(snapToStep(0.35, 0.05, 1, 0.1), 0.35)
   assert.equal(snapToStep(0.44, 0.05, 1, 0.1), 0.45)
