@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
+          # No pnpm cache: the restored store loses the execute bit scriptc's
+          # TypeScript server needs.
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
