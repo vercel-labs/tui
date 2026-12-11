@@ -49,6 +49,80 @@ test("a query without a capital ignores case; one with a capital matches it", ()
   assert.equal(findMatch("abc", ""), -1)
 })
 
+/** Whether `query` matches `value` at `at`, ignoring the case of ASCII letters. */
+function matchesAt(value: string, at: number, query: string) {
+  for (let index = 0; index < query.length; index++) {
+    let code = value.charCodeAt(at + index)
+    if (code >= 0x41 && code <= 0x5a) {
+      code += 0x20
+    }
+    if (code !== query.charCodeAt(index)) {
+      return false
+    }
+  }
+  return true
+}
+
+/** What `findMatch` answered before it resumed: a scan that tried every start in turn. */
+function scannedMatch(value: string, query: string, from: number = 0) {
+  if (!query) {
+    return -1
+  }
+  if (/[A-Z]/.test(query)) {
+    return value.indexOf(query, from)
+  }
+  for (let at = Math.max(0, from); at + query.length <= value.length; at++) {
+    if (matchesAt(value, at, query)) {
+      return at
+    }
+  }
+  return -1
+}
+
+test("a resumed search finds what a scan restarted at every position finds", () => {
+  const alphabet = "aAbB *_~.-/éÉ日本😀\t01"
+  let state = 13
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+  const text = (count: number) => {
+    let out = ""
+    for (let index = 0; index < count; index++) {
+      out += alphabet[Math.floor(random() * alphabet.length)]
+    }
+    return out
+  }
+  for (let taken = 0; taken < 20_000; taken++) {
+    const value = text(Math.floor(random() * 80))
+    const query = text(1 + Math.floor(random() * 30))
+    const from = Math.floor(random() * (value.length + 3)) - 2
+    assert.equal(
+      findMatch(value, query, from),
+      scannedMatch(value, query, from),
+      `${value} ${query}`,
+    )
+  }
+  // Long prefixes that keep almost matching, so the resumed path itself is compared.
+  for (const unit of ["a", "ab", "*", "é", "😀"]) {
+    for (let taken = 0; taken < 200; taken++) {
+      const value = unit.repeat(20 + Math.floor(random() * 200))
+      const query = unit.repeat(1 + Math.floor(random() * 40)) + "z"
+      assert.equal(findMatch(value, query), scannedMatch(value, query), `${unit} ${query}`)
+      assert.equal(findMatch(value + "z", query), scannedMatch(value + "z", query), query)
+    }
+  }
+})
+
+test("a long line and a long query take time in proportion to their length", () => {
+  const value = "a".repeat(300_000)
+  const query = "a".repeat(3_000) + "b"
+  const start = performance.now()
+  assert.equal(findMatch(value, query), -1)
+  const took = performance.now() - start
+  assert.ok(took < 1000, `took ${Math.round(took)}ms`)
+})
+
 test("a filter finds every match however its work is split, as the list grows and the query changes", () => {
   const lines = linesOf(5000)
   const filter = createFilter()

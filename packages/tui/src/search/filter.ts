@@ -6,6 +6,10 @@ import { clusterEnd, clusterWidth, scan } from "../text/text.ts"
 // Lines tested between looks at the clock.
 const BATCH = 1024
 
+// Characters of one start position a query may match before the search resumes with a failure
+// table. Matching that many is rare, so a usual query keeps the plain scan's speed.
+const RESUME = 24
+
 /** Whether a query has a capital letter: then it matches case, and otherwise it ignores it. */
 function matchesCase(query: string) {
   for (let index = 0; index < query.length; index++) {
@@ -17,9 +21,60 @@ function matchesCase(query: string) {
   return false
 }
 
+// The last query that needed a failure table, and its table: a filter tests a line with the
+// same query, so only the first line to resume builds it.
+let failureQuery = ""
+let failureTable = new Int32Array(0)
+
+/** Where a mismatch after `index` characters of `query` resumes: the longest border of that prefix. */
+function failureOf(query: string) {
+  if (query === failureQuery) {
+    return failureTable
+  }
+  const table = new Int32Array(query.length)
+  for (let index = 1, length = 0; index < query.length; index++) {
+    const code = query.charCodeAt(index)
+    while (length > 0 && code !== query.charCodeAt(length)) {
+      length = table[length - 1] ?? 0
+    }
+    if (code === query.charCodeAt(length)) {
+      length++
+    }
+    table[index] = length
+  }
+  failureQuery = query
+  failureTable = table
+  return table
+}
+
+/**
+ * Where a case-insensitive `query` is first found in `value` at or after `at`, or -1, resuming
+ * the scan a failure table at a time: what already matched at a position is kept, not retested.
+ */
+function resumeMatch(value: string, query: string, at: number) {
+  const table = failureOf(query)
+  const length = query.length
+  let matched = 0
+  for (; at < value.length; at++) {
+    let code = value.charCodeAt(at)
+    if (code >= 0x41 && code <= 0x5a) {
+      code += 0x20
+    }
+    while (matched > 0 && code !== query.charCodeAt(matched)) {
+      matched = table[matched - 1] ?? 0
+    }
+    if (code === query.charCodeAt(matched) && ++matched === length) {
+      return at - length + 1
+    }
+  }
+  return -1
+}
+
 /**
  * Where `query` is first found in `value` at or after `from`, or -1. A query without a capital
- * letter ignores the case of ASCII letters; one with a capital matches it exactly.
+ * letter ignores the case of ASCII letters; one with a capital matches it exactly. A query that
+ * keeps matching a long prefix at every position resumes the scan with a failure table, so a
+ * hostile line and query still take time in proportion to their length, not their product.
  * @experimental
  */
 function findMatch(value: string, query: string, from: number = 0) {
@@ -32,6 +87,8 @@ function findMatch(value: string, query: string, from: number = 0) {
   const length = query.length
   const first = query.charCodeAt(0)
   const last = value.length - length
+  // A short query is compared whole, as it always was; a long one only up to RESUME.
+  const window = length < RESUME ? length : RESUME
   for (let at = Math.max(0, from); at <= last; at++) {
     let code = value.charCodeAt(at)
     if (code >= 0x41 && code <= 0x5a) {
@@ -41,7 +98,7 @@ function findMatch(value: string, query: string, from: number = 0) {
       continue
     }
     let index = 1
-    while (index < length) {
+    while (index < window) {
       let next = value.charCodeAt(at + index)
       if (next >= 0x41 && next <= 0x5a) {
         next += 0x20
@@ -53,6 +110,9 @@ function findMatch(value: string, query: string, from: number = 0) {
     }
     if (index === length) {
       return at
+    }
+    if (index === window) {
+      return resumeMatch(value, query, at)
     }
   }
   return -1
