@@ -165,6 +165,58 @@ test("hostile link openers are scanned once", () => {
   }
 })
 
+test("emphasis closes at the markers it always did", () => {
+  const cases: [string, string[]][] = [
+    ["*a", ["*a"]],
+    ["a * b", ["a * b"]],
+    ["*a* *b*", ["a b"]],
+    ["**a*", ["**a*"]],
+    ["*a**", ["a*"]],
+    ["***a***", ["a"]],
+    ["******", ["─".repeat(80)]],
+    ["*******", ["─".repeat(80)]],
+    ["*a *b *c*", ["a *b *c"]],
+    ["_a_b", ["_a_b"]],
+    ["snake_case_name", ["snake_case_name"]],
+    ["*_a_*", ["a"]],
+    ["*a **b** c*", ["a *b** c*"]],
+    ["~~a", ["~~a"]],
+    ["~a~", ["~a~"]],
+    ["*a\\*b*", ["a\\b*"]],
+    ["*a`b`*", ["ab"]],
+    ["**a _b_ c**", ["a b c"]],
+    ["x *a *b *c", ["x *a *b *c"]],
+    ["*日本* and **😀**", ["日本 and 😀"]],
+    ["*a\nb*", ["a b"]],
+    ["* *a* *", ["• a *"]],
+    ["a ** b ** c", ["a ** b ** c"]],
+    ["__a_ _b__", ["a_ _b"]],
+    ["*a ** b*", ["a * b*"]],
+    ["***a** b*", ["***a** b*"]],
+    ["*a* _b_ ~~c~~", ["a b c"]],
+  ]
+  for (const [source, expected] of cases) {
+    assert.deepEqual(render(source, 80), expected, JSON.stringify(source))
+  }
+})
+
+test("an opener that cannot close does not rescan the text after it", () => {
+  const shapes = [
+    // 48 KB of openers, none of which a closer follows.
+    "*a ".repeat(16_000),
+    "_a ".repeat(16_000),
+    "**a ".repeat(12_000),
+    // Every opener scans to the same distant closer.
+    "*a ".repeat(16_000) + "b*",
+  ]
+  for (const source of shapes) {
+    const start = performance.now()
+    markdown.lines(source, 80)
+    const took = performance.now() - start
+    assert.ok(took < 1000, `${JSON.stringify(source.slice(0, 4))} took ${Math.round(took)}ms`)
+  }
+})
+
 test("lists nest and hang their lines; tasks show their state; quotes have a bar", () => {
   assert.deepEqual(
     render(

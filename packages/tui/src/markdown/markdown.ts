@@ -629,6 +629,77 @@ function inline(source: string, flags: number, out: Piece[]) {
       plain = ""
     }
   }
+  // Where the search for each marker's closer stopped: `*`, `_` and `~`, with a run of one,
+  // two or three. Openers come in order, so a search resumes at its cursor instead of
+  // retesting the candidates that couldn't close; an opener that can't close leaves its
+  // cursor at the end, where every opener after it looks and stops. Without this, an unclosed
+  // opener rescans the rest of the text, and many of them take squared time.
+  let starOne = 0
+  let starTwo = 0
+  let starThree = 0
+  let underOne = 0
+  let underTwo = 0
+  let underThree = 0
+  let tildeTwo = 0
+
+  /**
+   * Where `char` repeated `run` times closes first at or after `from`, or -1: a closer follows
+   * text, not a space, and for `_` doesn't follow a letter or digit. The search resumes at the
+   * cursor for that marker, so no character is tested for the same marker twice.
+   */
+  function closerOf(char: string, run: number, from: number) {
+    let found = 0
+    if (char === "*") {
+      found = run === 1 ? starOne : run === 2 ? starTwo : starThree
+    } else if (char === "_") {
+      found = run === 1 ? underOne : run === 2 ? underTwo : underThree
+    } else {
+      found = tildeTwo
+    }
+    let scan = found > from ? found : from
+    const code = char.charCodeAt(0)
+    const last = source.length - run
+    let close = -1
+    for (; scan <= last; scan++) {
+      let matched = 0
+      while (matched < run && source.charCodeAt(scan + matched) === code) {
+        matched++
+      }
+      if (matched < run || (source[scan - 1] ?? "").trim() === "") {
+        continue
+      }
+      if (
+        (char === "_" && isAlphanumeric(source[scan + run] ?? " ")) ||
+        source[scan + run] === char
+      ) {
+        continue
+      }
+      close = scan
+      break
+    }
+    const at = close < 0 ? source.length : close + 1
+    if (char === "*") {
+      if (run === 1) {
+        starOne = at
+      } else if (run === 2) {
+        starTwo = at
+      } else {
+        starThree = at
+      }
+    } else if (char === "_") {
+      if (run === 1) {
+        underOne = at
+      } else if (run === 2) {
+        underTwo = at
+      } else {
+        underThree = at
+      }
+    } else {
+      tildeTwo = at
+    }
+    return close
+  }
+
   let index = 0
   while (index < source.length) {
     const char = source[index] ?? ""
@@ -671,20 +742,7 @@ function inline(source: string, flags: number, out: Piece[]) {
         !(char === "_" && isAlphanumeric(before)) &&
         !(char === "~" && run !== 2)
       if (opens) {
-        const marker = char.repeat(run)
-        let close = source.indexOf(marker, index + run)
-        while (close > 0) {
-          const inside = source[close - 1]
-          const next = source[close + run] ?? " "
-          const closes =
-            inside.trim() !== "" &&
-            !(char === "_" && isAlphanumeric(next)) &&
-            source[close + run] !== char
-          if (closes) {
-            break
-          }
-          close = source.indexOf(marker, close + 1)
-        }
+        const close = closerOf(char, run, index + run)
         if (close > 0) {
           flush()
           const added =
