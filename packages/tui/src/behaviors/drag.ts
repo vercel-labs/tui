@@ -140,6 +140,9 @@ function createDrag(options: DragOptions) {
             return false
           }
           if (now.action === "release") {
+            if (now.button !== button) {
+              return true
+            }
             update(next, now.x, now.y)
             finish(false)
             return true
@@ -151,6 +154,7 @@ function createDrag(options: DragOptions) {
         },
         {
           cancelOnEscape: options.cancelOnEscape === true,
+          button,
           onCancel: () => finish(true),
         },
       )
