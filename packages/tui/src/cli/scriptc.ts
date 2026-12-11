@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { totalmem } from "node:os"
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
@@ -98,28 +98,43 @@ function binShim(cwd: string) {
 }
 
 /**
- * A command on PATH, or null. Only absolute entries are used, and the project directory is
- * skipped: a downloaded project must not be able to answer a tool lookup by planting a file.
+ * Whether a path is a directory or inside it. Both are real paths. @internal
+ */
+function isInside(root: string, path: string) {
+  const inside = relative(root, path)
+  return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))
+}
+
+/**
+ * A command on PATH, or null. Only absolute entries are used, and entries that resolve inside
+ * the project are skipped: a downloaded project must not be able to answer a tool lookup by
+ * planting a file.
  * @internal
  */
 function onPath(name: string, env: NodeJS.ProcessEnv, cwd = process.cwd()) {
   const names = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name]
-  const project = resolve(cwd)
+  let project: string
+  try {
+    project = realpathSync(cwd)
+  } catch {
+    project = resolve(cwd)
+  }
   for (const entry of (env.PATH ?? "").split(delimiter)) {
     const directory = entry.replace(/^"|"$/g, "")
     if (!directory || !isAbsolute(directory)) {
       continue
     }
-    const resolved = resolve(directory)
-    if (
-      process.platform === "win32"
-        ? resolved.toLowerCase() === project.toLowerCase()
-        : resolved === project
-    ) {
+    let real: string
+    try {
+      real = realpathSync(resolve(directory))
+    } catch {
+      continue
+    }
+    if (isInside(project, real)) {
       continue
     }
     for (const candidate of names) {
-      const path = join(resolved, candidate)
+      const path = join(real, candidate)
       if (existsSync(path)) {
         return path
       }
@@ -252,7 +267,11 @@ async function runScriptc(
   })
 }
 
-/** The version scriptc reports, or null when it does not start. @internal */
+/**
+ * Runs scriptc with `--version`. `ran` is false when the file exists but cannot start, such as
+ * without the execute bit, with a bad interpreter, or when it is not an executable at all.
+ * @internal
+ */
 function scriptcVersion(tool: Scriptc, env: NodeJS.ProcessEnv = process.env) {
   const line = commandLine(tool, ["--version"])
   const result = spawnSync(line.command, line.args, {
@@ -262,9 +281,12 @@ function scriptcVersion(tool: Scriptc, env: NodeJS.ProcessEnv = process.env) {
     windowsVerbatimArguments: line.verbatim,
   })
   if (result.status !== 0) {
-    return null
+    return { ran: false, version: null }
   }
-  return /(\d+\.\d+\.\d+)/.exec(`${result.stdout}${result.stderr}`)?.[1] ?? null
+  return {
+    ran: true,
+    version: /(\d+\.\d+\.\d+)/.exec(`${result.stdout}${result.stderr}`)?.[1] ?? null,
+  }
 }
 
 export {
@@ -272,6 +294,7 @@ export {
   commandLine,
   findScriptc,
   installHint,
+  isInside,
   materializedBinary,
   onPath,
   packageDirectories,

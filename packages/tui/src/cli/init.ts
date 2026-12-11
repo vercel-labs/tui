@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs"
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { existsSync, lstatSync } from "node:fs"
+import { readdir, readFile, writeFile } from "node:fs/promises"
+import { basename, join, resolve } from "node:path"
+import { fileInside, projectRoot } from "./contain.ts"
 import { exampleFile } from "./examples.ts"
 import { examplesDirectory, packageVersion, toPackageImports } from "./files.ts"
 import { SCRIPTC_VERSION } from "./scriptc.ts"
@@ -39,6 +40,16 @@ function packageJson(name: string) {
     null,
     2,
   )}\n`
+}
+
+/** Whether a path exists, including a dangling symbolic link. @internal */
+function pathExists(path: string) {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** A package name from a directory, in lowercase with only the characters npm allows. @internal */
@@ -94,15 +105,14 @@ async function scaffold(directory: string, options: { example?: string } = {}) {
   }
   files.set("package.json", packageJson(nameOf(target)))
 
-  const existing = [...files.keys()].filter((path) => existsSync(join(target, path)))
+  const existing = [...files.keys()].filter((path) => pathExists(join(target, path)))
   if (existing.length > 0) {
     throw new Error(`refusing to overwrite ${existing.join(", ")}`)
   }
+  const root = projectRoot(target)
   await Promise.all(
     [...files].map(async ([path, text]) => {
-      const to = join(target, path)
-      await mkdir(dirname(to), { recursive: true })
-      await writeFile(to, text)
+      await writeFile(fileInside(root, path), text)
     }),
   )
   return [...files.keys()]

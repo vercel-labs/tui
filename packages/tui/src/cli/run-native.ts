@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, realpathSync } from "node:fs"
+import { join, relative } from "node:path"
 import { LEAVE, MOUSE_OFF } from "../terminal/terminal.ts"
 import {
   encodeDefine,
@@ -10,6 +10,7 @@ import {
   windowsOutput,
   withNodeEnv,
 } from "./build.ts"
+import { directoryInside, refuseSymbolicLink } from "./contain.ts"
 import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
 import { CommandError } from "./scriptc.ts"
 
@@ -155,8 +156,12 @@ async function runNativeCommand(args: readonly string[]) {
   requireModuleType(cwd)
   const entry = findEntry(cwd, options.positional[0])
   const name = entryName(entry)
-  const out = windowsOutput(join(".tui", "run", name), process.platform)
-  mkdirSync(join(cwd, ".tui", "run"), { recursive: true })
+  const root = realpathSync(cwd)
+  const runDirectory = directoryInside(root, [".tui", "run"])
+  const file = windowsOutput(name, process.platform)
+  const out = join(relative(root, runDirectory) || ".", file)
+  const binary = join(runDirectory, file)
+  refuseSymbolicLink(binary)
   const code = await executeBuild(
     {
       entry: entryArgument(cwd, entry),
@@ -176,7 +181,6 @@ async function runNativeCommand(args: readonly string[]) {
   if (code !== 0) {
     return code
   }
-  const binary = join(cwd, out)
   if (!existsSync(binary)) {
     throw new CommandError(`the build did not write ${out}`)
   }

@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -316,6 +317,37 @@ test("typecheckCommand never returns a shell command", { skip: !posix }, () => {
   assert.doesNotMatch(command.command, /cmd\.exe/i)
 })
 
+test("init refuses an example whose shared directory leaves the project", { skip: !posix }, () => {
+  const directory = join(root, "init-symlink")
+  const outside = join(root, "outside-init")
+  mkdirSync(directory, { recursive: true })
+  mkdirSync(outside, { recursive: true })
+  symlinkSync(outside, join(directory, "shared"), "dir")
+
+  const result = cli(["init", ".", "--example", "koi"], { cwd: directory })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /refusing/)
+  assert.deepEqual(readdirSync(outside), [])
+})
+
+test("run refuses a .tui directory that leaves the project", { skip: !posix }, () => {
+  const directory = project("run-symlink")
+  const outside = join(root, "outside-run")
+  mkdirSync(outside, { recursive: true })
+  symlinkSync(outside, join(directory, ".tui"), "dir")
+  const callsBefore = existsSync(fake.log) ? calls(fake.log).length : 0
+
+  const result = cli(["run", "app.ts"], {
+    cwd: directory,
+    env: { ...fakeEnv, FAKE_SCRIPTC_OUT: "1" },
+  })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /refusing/)
+  assert.deepEqual(readdirSync(outside), [])
+  const callsAfter = existsSync(fake.log) ? calls(fake.log).length : 0
+  assert.equal(callsAfter, callsBefore, "the build ran before the symlink was refused")
+})
+
 test("run builds a dev executable and forwards program arguments", { skip: !posix }, () => {
   const directory = project("run")
   const result = cli(["run", "app.ts", "--", "alpha", "beta"], {
@@ -419,6 +451,15 @@ test("doctor never runs a tool planted in the project directory", { skip: !posix
   const planted = join(directory, "clang")
   writeFileSync(planted, `#!/bin/sh\necho yes > '${marker}'\necho "clang version 9.9.9"\n`)
   chmodSync(planted, 0o755)
+  const insideTools = join(directory, "tools")
+  mkdirSync(insideTools, { recursive: true })
+  const insideMarker = join(directory, "inside-clang-ran")
+  const insidePlanted = join(insideTools, "clang")
+  writeFileSync(
+    insidePlanted,
+    `#!/bin/sh\necho yes > '${insideMarker}'\necho "clang version 8.8.8"\n`,
+  )
+  chmodSync(insidePlanted, 0o755)
 
   const tools = join(root, "doctor-tools")
   mkdirSync(tools, { recursive: true })
@@ -432,12 +473,32 @@ test("doctor never runs a tool planted in the project directory", { skip: !posix
   }
   const env = environment({
     TUI_SCRIPTC: fake.file,
-    PATH: [directory, tools, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
+    PATH: [directory, insideTools, tools, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
   })
   const report = doctorReport(directory, env)
   assert.equal(existsSync(marker), false, "doctor ran the planted clang")
+  assert.equal(existsSync(insideMarker), false, "doctor ran a tool inside the project")
   assert.match(report.toolchain.clang ?? "", /clang 18\.1\.0/)
   assert.equal(report.ok, true)
+})
+
+test("doctor rejects a compiler that cannot run", { skip: !posix }, () => {
+  const directory = project("doctor-broken")
+  const cases = [
+    ["mode 0644", "#!/bin/sh\necho 0.5.2\n", 0o644],
+    ["bad interpreter", "#!/nonexistent/interpreter\n", 0o755],
+    ["garbage", "this is not an executable\n", 0o755],
+  ] as const
+  for (const [index, [label, content, mode]] of cases.entries()) {
+    const path = join(directory, `broken-scriptc-${index}`)
+    writeFileSync(path, content)
+    chmodSync(path, mode)
+    const report = doctorReport(directory, environment({ TUI_SCRIPTC: path }))
+    const check = report.checks.find((candidate) => candidate.name === "scriptc")
+    assert.equal(check?.ok, false, `doctor accepted a compiler with ${label}`)
+    assert.match(check?.detail ?? "", /did not run/)
+    assert.equal(report.ok, false)
+  }
 })
 
 test("zig reports its version with the version command", { skip: !posix }, () => {

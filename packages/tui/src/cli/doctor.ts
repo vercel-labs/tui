@@ -120,17 +120,21 @@ function doctorReport(cwd: string, env: NodeJS.ProcessEnv) {
   }
   try {
     const tool = findScriptc({ cwd, env })
+    const reported = scriptcVersion(tool, env)
     scriptc = {
       ...scriptc,
-      installed: tool.version ?? scriptcVersion(tool, env),
+      installed: reported.version ?? tool.version,
       path: tool.command,
+      error: reported.ran
+        ? null
+        : `scriptc at ${tool.command} did not run. Check that it is executable, or reinstall scriptc.`,
     }
   } catch (error) {
     scriptc = { ...scriptc, error: error instanceof Error ? error.message : String(error) }
   }
   checks.push({
     name: "scriptc",
-    ok: scriptc.path !== null,
+    ok: scriptc.path !== null && scriptc.error === null,
     detail: scriptc.error,
   })
 
