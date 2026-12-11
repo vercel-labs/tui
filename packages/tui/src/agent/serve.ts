@@ -173,6 +173,11 @@ function listenForAgents(
     // Nothing was there.
   }
   server = createServer((socket) => {
+    // A client that hangs up before the answer is written fails its own socket: the app keeps
+    // running instead of taking the error down with it.
+    socket.on("error", () => {
+      socket.destroy()
+    })
     socket.on(
       "data",
       lines((line) => {
@@ -206,13 +211,23 @@ function listenForAgents(
   return stop
 }
 
+// A listed socket can be gone by the time it's read: a file removed as it's found sorts last
+// rather than throwing out of the listing.
+function socketMtime(path: string) {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
 /** Asks the newest running instance, and clears out the sockets of ones that quit. */
 function ask(name: string, request: string) {
   const directory = directoryOf(name)
   const sockets = readdirSync(directory)
     .filter((file) => file.endsWith(".sock"))
     .map((file) => join(directory, file))
-    .toSorted((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+    .toSorted((a, b) => socketMtime(b) - socketMtime(a))
   return new Promise<string>((resolve) => {
     function next(index: number) {
       const path = sockets[index]
@@ -221,25 +236,41 @@ function ask(name: string, request: string) {
         return
       }
       const socket = createConnection(path)
-      let answered = false
-      socket.on(
-        "data",
-        lines((line) => {
-          answered = true
+      let settled = false
+      let connected = false
+      // One answer settles a socket: a line. A peer that quits first sends no data at all, so a
+      // close, an end, or an error settles it too, and the next socket gets the request.
+      function settle(answer: string | null) {
+        if (settled) {
+          return
+        }
+        settled = true
+        if (answer !== null) {
           socket.end()
-          resolve(line)
-        }),
-      )
-      socket.on("error", () => {
-        if (!answered) {
+          resolve(answer)
+          return
+        }
+        socket.destroy()
+        if (!connected) {
+          // Nobody accepted it: the file is left from an instance that quit.
           try {
             unlinkSync(path)
           } catch {
             // Already gone.
           }
-          next(index + 1)
         }
+        next(index + 1)
+      }
+      socket.on("connect", () => {
+        connected = true
       })
+      socket.on(
+        "data",
+        lines((line) => settle(line)),
+      )
+      socket.on("end", () => settle(null))
+      socket.on("close", () => settle(null))
+      socket.on("error", () => settle(null))
       socket.write(`${request}\n`)
     }
     next(0)
