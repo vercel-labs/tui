@@ -27,7 +27,7 @@ interface FocusTrapConfig {
  * @experimental
  */
 function createFocusTrap(options: FocusTrapOptions = {}) {
-  function config(): FocusTrapConfig {
+  function config() {
     return {
       get modal() {
         return options.modal?.() !== false

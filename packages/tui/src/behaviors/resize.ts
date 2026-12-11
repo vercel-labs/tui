@@ -142,20 +142,17 @@ function createResize(options: ResizeOptions) {
     }
     const previous = draft
     draft = next
-    let canceled = false
-    const details: ResizeDetails = {
+    const details = {
       reason,
       source,
       key,
+      canceled: false,
       cancel: () => {
-        canceled = true
-      },
-      get canceled() {
-        return canceled
+        details.canceled = true
       },
     }
     options.onChange(next, details)
-    if (canceled) {
+    if (details.canceled) {
       draft = previous
       return false
     }

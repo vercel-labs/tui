@@ -454,7 +454,21 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
  * with the agent's method of the same name.
  * @experimental
  */
-const agentTools = [
+interface ToolSchema {
+  type: string
+  properties?: Record<string, ToolSchema>
+  items?: ToolSchema
+  required?: readonly string[]
+  additionalProperties?: boolean
+}
+
+interface AgentTool {
+  name: string
+  description: string
+  inputSchema: ToolSchema
+}
+
+const agentTools: AgentTool[] = [
   {
     name: "snapshot",
     description:
