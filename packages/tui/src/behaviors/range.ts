@@ -211,11 +211,21 @@ function createRange(options: RangeOptions) {
     const high = max()
     return valueAtCellValue(x, y, track, low, high, step(), vertical)
   }
+  /**
+   * The thumb closest to a value. Thumbs stacked on one value split by the way the value lies:
+   * a value past the stack takes its highest thumb, one before it the lowest, so a drag that
+   * starts on a stack still moves.
+   */
   function nearestThumb(value: number) {
     const all = values()
     let nearest = 0
     for (let index = 1; index < all.length; index++) {
-      if (Math.abs((all[index] ?? 0) - value) < Math.abs((all[nearest] ?? 0) - value)) {
+      const here = all[index] ?? 0
+      const best = all[nearest] ?? 0
+      const distance = Math.abs(here - value)
+      const closest = Math.abs(best - value)
+      const stacked = here === best && value > best
+      if (distance < closest || (stacked && distance === closest)) {
         nearest = index
       }
     }
