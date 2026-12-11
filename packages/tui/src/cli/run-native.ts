@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
-import { existsSync, realpathSync } from "node:fs"
-import { join, relative } from "node:path"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { LEAVE, MOUSE_OFF } from "../terminal/terminal.ts"
 import {
   encodeDefine,
@@ -10,7 +11,6 @@ import {
   windowsOutput,
   withNodeEnv,
 } from "./build.ts"
-import { directoryInside, refuseSymbolicLink } from "./contain.ts"
 import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
 import { CommandError } from "./scriptc.ts"
 
@@ -156,36 +156,42 @@ async function runNativeCommand(args: readonly string[]) {
   requireModuleType(cwd)
   const entry = findEntry(cwd, options.positional[0])
   const name = entryName(entry)
-  const root = realpathSync(cwd)
-  const runDirectory = directoryInside(root, [".tui", "run"])
-  const file = windowsOutput(name, process.platform)
-  const out = join(relative(root, runDirectory) || ".", file)
-  const binary = join(runDirectory, file)
-  refuseSymbolicLink(binary)
-  const code = await executeBuild(
-    {
-      entry: entryArgument(cwd, entry),
-      out,
-      optimize: options.optimize,
-      strip: options.strip,
-      static: options.staticLink,
-      strict: options.strict,
-      defines: withNodeEnv(
-        options.defines.map(encodeDefine),
-        options.optimize === "dev" ? "development" : "production",
-      ),
-      json: false,
-    },
-    cwd,
-  )
-  if (code !== 0) {
-    return code
+  // The build output lives in a fresh private directory, so a project file cannot be swapped for
+  // a link between the build and the run.
+  const runDirectory = mkdtempSync(join(tmpdir(), "tui-run-"))
+  const out = join(runDirectory, windowsOutput(name, process.platform))
+  try {
+    const code = await executeBuild(
+      {
+        entry: entryArgument(cwd, entry),
+        out,
+        optimize: options.optimize,
+        strip: options.strip,
+        static: options.staticLink,
+        strict: options.strict,
+        defines: withNodeEnv(
+          options.defines.map(encodeDefine),
+          options.optimize === "dev" ? "development" : "production",
+        ),
+        json: false,
+      },
+      cwd,
+    )
+    if (code !== 0) {
+      return code
+    }
+    if (!existsSync(out)) {
+      throw new CommandError(`the build did not write ${out}`)
+    }
+    process.stderr.write(`Running ${out}\n`)
+    return await runProgram(out, options.program, cwd)
+  } finally {
+    try {
+      rmSync(runDirectory, { recursive: true, force: true })
+    } catch {
+      // The app may still hold the executable on Windows; the temporary directory is disposable.
+    }
   }
-  if (!existsSync(binary)) {
-    throw new CommandError(`the build did not write ${out}`)
-  }
-  process.stderr.write(`Running ${out}\n`)
-  return await runProgram(binary, options.program, cwd)
 }
 
 export { parseRunArguments, restoreTerminal, RUN_HELP, runNativeCommand, runProgram }

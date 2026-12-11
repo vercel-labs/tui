@@ -74,7 +74,7 @@ Compiles the entry to a native executable. The entry defaults to `app.ts`, then 
 $ npx tui run [entry] [options] [-- <args>]
 ```
 
-Builds the entry into `.tui/run/` and starts the executable in the current terminal. Arguments after `--` go to the app, so an app can take flags of its own. The build uses the development optimization by default, which is fast to produce and enough to run the app.
+Builds the entry into a private temporary directory and starts the executable in the current terminal. Arguments after `--` go to the app, so an app can take flags of its own. The build uses the development optimization by default, which is fast to produce and enough to run the app. The temporary directory is removed when the app exits.
 
 | Option                 | Description                                                     |
 | ---------------------- | --------------------------------------------------------------- |

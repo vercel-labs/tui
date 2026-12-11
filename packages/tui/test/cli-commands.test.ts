@@ -17,6 +17,7 @@ import { delimiter, dirname, join, resolve } from "node:path"
 import { after, test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { typecheckCommand } from "../src/cli/check.ts"
+import { scaffold } from "../src/cli/init.ts"
 import { doctorReport, programVersion } from "../src/cli/doctor.ts"
 import { findScriptc } from "../src/cli/scriptc.ts"
 
@@ -85,7 +86,7 @@ function fakeScriptc() {
   writeFileSync(
     file,
     `#!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 const args = process.argv.slice(2)
 const log = process.env.FAKE_SCRIPTC_LOG
@@ -101,6 +102,14 @@ if (log) {
 if (args[0] === "--version") {
   console.log("0.5.2")
   process.exit(0)
+}
+if (args[0] === "build" && process.env.FAKE_SCRIPTC_PLANT) {
+  const plant = process.env.FAKE_SCRIPTC_PLANT
+  mkdirSync(dirname(plant), { recursive: true })
+  try {
+    unlinkSync(plant)
+  } catch {}
+  symlinkSync(process.env.FAKE_SCRIPTC_PLANT_TARGET, plant)
 }
 if (args[0] === "build" && process.env.FAKE_SCRIPTC_OUT === "1") {
   const out = args[args.indexOf("-o") + 1]
@@ -330,22 +339,74 @@ test("init refuses an example whose shared directory leaves the project", { skip
   assert.deepEqual(readdirSync(outside), [])
 })
 
-test("run refuses a .tui directory that leaves the project", { skip: !posix }, () => {
-  const directory = project("run-symlink")
-  const outside = join(root, "outside-run")
-  mkdirSync(outside, { recursive: true })
-  symlinkSync(outside, join(directory, ".tui"), "dir")
-  const callsBefore = existsSync(fake.log) ? calls(fake.log).length : 0
+test(
+  "init never writes app.ts through a link that appears before the rename",
+  { skip: !posix },
+  async () => {
+    const outside = join(root, "init-race-outside")
+    mkdirSync(outside, { recursive: true })
+    const victim = join(outside, "victim")
+    writeFileSync(victim, "original")
 
-  const result = cli(["run", "app.ts"], {
-    cwd: directory,
-    env: { ...fakeEnv, FAKE_SCRIPTC_OUT: "1" },
-  })
-  assert.equal(result.status, 1)
-  assert.match(result.stderr, /refusing/)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const directory = join(root, `init-race-${attempt}`)
+      mkdirSync(directory, { recursive: true })
+      // oxlint-disable-next-line no-await-in-loop -- each attempt uses the same victim in turn
+      await scaffold(directory, {
+        beforeRename: (name) => {
+          if (name === "app.ts") {
+            symlinkSync(victim, join(directory, "app.ts"))
+          }
+        },
+      })
+      assert.equal(readFileSync(victim, "utf8"), "original", `attempt ${attempt} wrote the victim`)
+      assert.match(readFileSync(join(directory, "app.ts"), "utf8"), /runApp/)
+    }
+  },
+)
+
+test("init refuses a shared link that appears before the rename", { skip: !posix }, async () => {
+  const directory = join(root, "init-shared-race")
+  const outside = join(root, "init-shared-outside")
+  mkdirSync(directory, { recursive: true })
+  mkdirSync(outside, { recursive: true })
+
+  await assert.rejects(
+    scaffold(directory, {
+      example: "koi",
+      beforeRename: (name) => {
+        if (name === "shared") {
+          symlinkSync(outside, join(directory, "shared"), "dir")
+        }
+      },
+    }),
+    /refusing to overwrite shared/,
+  )
   assert.deepEqual(readdirSync(outside), [])
-  const callsAfter = existsSync(fake.log) ? calls(fake.log).length : 0
-  assert.equal(callsAfter, callsBefore, "the build ran before the symlink was refused")
+})
+
+test("run ignores a project output symlink planted during the build", { skip: !posix }, () => {
+  const directory = project("run-race")
+  const outside = join(root, "run-race-outside")
+  mkdirSync(outside, { recursive: true })
+  const victim = join(outside, "victim")
+  writeFileSync(victim, "original")
+  const plant = join(directory, ".tui", "run", "app")
+
+  const result = cli(["run", "app.ts", "--", "alpha"], {
+    cwd: directory,
+    env: {
+      ...fakeEnv,
+      FAKE_SCRIPTC_OUT: "1",
+      FAKE_SCRIPTC_PLANT: plant,
+      FAKE_SCRIPTC_PLANT_TARGET: victim,
+    },
+  })
+  assert.equal(result.status, 7, result.stderr)
+  assert.equal(result.stdout, "alpha\n")
+  assert.equal(readFileSync(victim, "utf8"), "original")
+  const args = calls(fake.log).at(-1)?.args ?? []
+  assert.match(args[args.indexOf("-o") + 1] ?? "", /tui-run-.*app$/)
 })
 
 test("run builds a dev executable and forwards program arguments", { skip: !posix }, () => {
@@ -358,9 +419,10 @@ test("run builds a dev executable and forwards program arguments", { skip: !posi
   assert.equal(result.stdout, "alpha\nbeta\n")
   const args = calls(fake.log).at(-1)?.args ?? []
   assert.equal(args[0], "build")
-  assert.equal(args[args.indexOf("-o") + 1], ".tui/run/app")
+  const out = args[args.indexOf("-o") + 1] ?? ""
+  assert.match(out, /tui-run-.*app$/)
+  assert.equal(existsSync(out), false, "the private run directory was not cleaned up")
   assert.equal(args[args.indexOf("--optimization") + 1], "dev")
-  assert.ok(existsSync(join(directory, ".tui", "run", "app")))
 })
 
 test("run stops before running when the build fails", { skip: !posix }, () => {
