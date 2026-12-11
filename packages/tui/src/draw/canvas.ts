@@ -10,9 +10,9 @@ import { type Rect, setCell } from "../cells/cells.ts"
 type CanvasMode = "blocks" | "braille"
 
 const EMPTY = -1
+const SPACE = 0x20
 const UPPER = 0x2580
 const LOWER = 0x2584
-const FULL = 0x2588
 const BRAILLE = 0x2800
 // The dot of each pixel in a braille cell, by row then column.
 const DOTS = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80]
@@ -196,7 +196,10 @@ function drawCanvas(frame: Frame, rect: Rect, canvas: Canvas) {
           continue
         }
         if (top === bottom) {
-          setCell(frame.cells, x, y, FULL, styles.colors(top, EMPTY))
+          // A space in the color as its background fills the whole cell: a full block in a
+          // foreground color leaves seams between rows in some terminals, macOS's Terminal.app
+          // above all.
+          setCell(frame.cells, x, y, SPACE, styles.colors(EMPTY, top))
         } else if (bottom === EMPTY) {
           setCell(frame.cells, x, y, UPPER, styles.colors(top, EMPTY))
         } else if (top === EMPTY) {

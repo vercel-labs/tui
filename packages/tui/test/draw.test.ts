@@ -37,13 +37,22 @@ test("a blocks canvas packs two pixels into each cell, and leaves empty cells as
       canvas.set(9, 0, RED)
       canvas.set(-1, 0, RED)
       drawCanvas(frame, { x: 0, y: 0, columns: 5, rows: 2 }, canvas)
-      styles = [frame.styles.colors(RED, -1), frame.styles.colors(RED, BLUE)]
+      styles = [
+        frame.styles.colors(RED, -1),
+        frame.styles.colors(RED, BLUE),
+        frame.styles.colors(-1, RED),
+      ]
       assert.equal(frame.cells.styles[0], styles[0])
+      // Both pixels the same color: a space filled with it, not a block glyph, which leaves
+      // seams between rows in some terminals.
+      assert.equal(frame.cells.chars[2], 0x20)
+      assert.equal(frame.cells.styles[2], styles[2])
       assert.equal(frame.cells.styles[3], styles[1])
     },
   })
-  assert.deepEqual(app.screen(), ["▀▄█▀.", "....."])
+  assert.deepEqual(app.screen(), ["▀▄ ▀.", "....."])
   assert.notEqual(styles[0], styles[1])
+  assert.notEqual(styles[2], styles[1])
 })
 
 test("a braille canvas packs 2 by 4 dots into each cell", () => {
