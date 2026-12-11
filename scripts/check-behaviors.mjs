@@ -16,15 +16,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const SNIPPETS = join(ROOT, "apps/docs/snippets")
 const SCRIPTC = join(ROOT, "node_modules/.bin/scriptc")
 
-// Sites that exist today and are being removed by their own changes. Each key
-// is "<path under packages/tui> <kind>"; remove an entry once it is gone.
-// Transitional: the resize getter, the focus trap and the press comparison
-// have their own changes in flight.
-const KNOWN = new Set([
-  "packages/tui/scriptc/behaviors/press.ts ScalarEq",
-  "packages/tui/scriptc/behaviors/resize.ts class",
-  "packages/tui/scriptc/behaviors/popup.ts class",
-])
+// Sites kept out of the static tier while their own change lands. Each key is
+// "<path under packages/tui> <kind>"; remove an entry once it is gone.
+// Empty: the press, resize, popup and focus-trap fixes have all landed.
+const KNOWN = new Set()
 
 function run(args) {
   return spawnSync(SCRIPTC, args, { cwd: ROOT, encoding: "utf8" })
