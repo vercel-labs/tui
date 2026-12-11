@@ -1,4 +1,4 @@
-import { createCollection, createList, runApp, text } from "tui"
+import { createCollection, createList, createSelection, createTypeahead, runApp, text } from "tui"
 
 const entries = [
   { value: "inbox", label: "Inbox" },
@@ -23,6 +23,8 @@ const list = createList({
     selected = values
     return true
   },
+  selection: createSelection,
+  typeahead: createTypeahead,
   loop: () => true,
 })
 
