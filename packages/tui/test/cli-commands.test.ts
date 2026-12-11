@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -324,6 +325,51 @@ test("typecheckCommand never returns a shell command", { skip: !posix }, () => {
   assert.equal(command.command, process.execPath)
   assert.equal(command.args[0], join(packageDirectory, "bin", "tsc"))
   assert.doesNotMatch(command.command, /cmd\.exe/i)
+})
+
+test(
+  "init keeps writing inside the target when its path is replaced",
+  { skip: !posix },
+  async () => {
+    const directory = join(root, "init-target-swap")
+    const moved = join(root, "init-target-swap-moved")
+    const outside = join(root, "init-target-swap-outside")
+    mkdirSync(directory, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+
+    await scaffold(directory, {
+      beforeRename: (name) => {
+        if (name === "app.ts") {
+          renameSync(directory, moved)
+          symlinkSync(outside, directory, "dir")
+        }
+      },
+    })
+    assert.deepEqual(readdirSync(outside), [])
+    assert.ok(existsSync(join(moved, "app.ts")))
+    assert.ok(existsSync(join(moved, "package.json")))
+  },
+)
+
+test("init writes into a real shared directory", { skip: !posix }, async () => {
+  const directory = join(root, "init-real-shared")
+  mkdirSync(join(directory, "shared"), { recursive: true })
+
+  await scaffold(directory, { example: "koi" })
+  assert.ok(existsSync(join(directory, "shared", "pixels.ts")))
+})
+
+test("init refuses an existing file inside a real shared directory", { skip: !posix }, async () => {
+  const directory = join(root, "init-real-shared-conflict")
+  const shared = join(directory, "shared")
+  mkdirSync(shared, { recursive: true })
+  writeFileSync(join(shared, "pixels.ts"), "keep")
+
+  await assert.rejects(
+    scaffold(directory, { example: "koi" }),
+    /refusing to overwrite shared\/pixels\.ts/,
+  )
+  assert.equal(readFileSync(join(shared, "pixels.ts"), "utf8"), "keep")
 })
 
 test("init refuses an example whose shared directory leaves the project", { skip: !posix }, () => {
