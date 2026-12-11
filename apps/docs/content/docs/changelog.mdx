@@ -4,6 +4,53 @@ description: What changed in each release of tui.
 type: reference
 ---
 
+## 0.5.0
+
+### New Features
+
+- **Command line**: `tui build`, `tui run`, `tui check` and `tui doctor` ship with the package. `build` compiles an entry to a native executable with release, dev and speed modes, strip and static options, a target triple, defines, strict findings and JSON diagnostics; `run` builds into a private temporary directory, starts the app, forwards the arguments after `--`, and handles Windows `.exe` outputs and `start` scripts; `check` type-checks and reports how much compiles statically; `doctor` checks the compiler, toolchain, Node.js and project. `tui init` writes a script for each command and pins scriptc, and the command finds scriptc in the project or beside the `tui` entry and explains blocked install scripts. The docs site adds a Command line reference.
+- **Behaviors**: the input, selection and drawing pieces the built-in components use are exported, so a component of your own gets the same behavior without the component around it. `createCollection` reads items, groups and separators in draw order; `createTreeCollection` reads a tree's visible rows, parents, children, ancestors and branches, and `treeFromPaths` builds the same items from slash-separated paths. `createListNavigation`, `createGridNavigation` and `createSelection` answer where a key moves and what it chooses, `createTypeahead` matches labels and skips disabled items, and `createList` composes a collection, a highlight and scrolling into a list, with selection and typeahead passed in as opt-in builders (`createSelection`, `createTypeahead`).
+- **Behaviors**: the layer and pointer pieces are exported too. `createPress` shares Enter, Space and left-click activation; `createDismiss` closes a layer on Escape or a press outside it; `createFocusTrap` says which part takes the focus when a modal layer opens, which part gets it when it closes, and whether the previous part gets it back. `positionRect` fits a popup beside its anchor and flips, slides and shrinks to stay inside its bounds, and `createPopup` composes open state, dismissal, focus and placement into one anchored layer.
+- **Behaviors**: `createRange` steps a slider's number or row of thumbs on a cell track with exact decimals and one commit per interaction. `createDrag` follows a press across the frame until release or Escape, and `createResize` resizes a box edge or split divider with the pointer and the arrows, clamped to its bounds and limits. `createScroll` keeps a row in view as content changes, and `createTextEditing`, `createMultilineEditing` and `createInputHistory` edit one line or wrapped text with the shell shortcuts and recall earlier entries. A callback that settles an interaction receives `CommitDetails` with its reason, source and key.
+- **Components**: `Form` draws labeled fields, validates on submit, draws each error under its field, and focuses the first invalid field. A field can be `required`, `readOnly`, `disabled`, have a `maxLength`, a description and a `validate(value, values)`. A form marked `agent: "secret"` or `"hidden"` applies that setting to every field, and a field's own stricter setting wins.
+- **Components**: `Input` and `Textarea` take `disabled`, `readOnly`, `error`, `description`, `required`, `maxLength` and `onKey`, and add a `Message` part that draws an error or a description in a row under the field.
+- **Components**: `Slider`, `CheckboxGroup`, `RadioGroup`, `Button`, `Switch`, `Listbox`, `Select` and `Tabs` are built on the behavior units, so they handle keys, disabled items, ranges, typeahead and the pointer the same way, and the key paths allocate nothing.
+- **Pointer**: `capturePointer(frame, handler, options)` gives a part every drag, move and release from a press until the release, wherever the pointer goes. The terminal losing focus ends the capture, and `cancelOnEscape` ends it before a dialog or the app sees Escape.
+- **Markdown**: tables are boxed by default with a rule under the header and between body rows, and the border fits the width the table is drawn in. Pass `{ tables: { border: "open" } }` to keep the earlier open style. Raw HTML shows its text: tags are dropped, `<br>` starts a new row, and an HTML block is laid out literally, following CommonMark's HTML block and inline HTML rules.
+- **Docs site**: a Behaviors section covers each unit with a type-checked example, and the components reference covers `Form`, the field props, `CommitDetails` and the layer options.
+
+### Improvements
+
+- **Selection**: `createSelection` adds `selectAll`, `toggleAll` and a `selectable(value)` rule that says which values a pick, toggle or range may include, and reports the selection in item order.
+- **Navigation**: `createListNavigation` takes an orientation and skips disabled items in the direction of travel, `createGridNavigation` keeps grid edges and page moves on enabled cells, and `createTypeahead` searches by index so a large collection needs no value array.
+- **Performance**: Markdown builds its patterns, and the image and canvas state is set up, on first use, so an app that never draws them pays nothing for them at startup. Collection rows are built with `pop` instead of a spread, a large table is read without spreading its arrays, and `Listbox`, `Select` and `Tabs` read an item directly when the highlight moves.
+- **Performance**: typing in a `Textarea` tests for breaking whitespace by code unit for ASCII lines instead of slicing the draft at every character.
+- **Performance**: Markdown finds long case-insensitive matches and parses unclosed emphasis in linear time, so a long query on a long line and unclosed markers no longer rescan the text.
+- **Size**: `createList` links selection and typeahead only when the caller passes those builders, and the agent tool schemas are typed, so an agent app compiles its snapshot schema statically.
+- **Builds**: the behavior units, the focus trap, `createResize`, and the press and popup adapters stay in scriptc's static tier, and focus transactions are installed on use, so an app that does not use agents links none of them.
+- **Text**: `wrap`, `Textarea` and Markdown break lines beside Chinese and Japanese characters, without breaking Korean or Latin words beside theirs.
+- **Theming**: overriding a theme role keeps the surface it inherited, and a focused `CheckboxGroup`, `RadioGroup`, `Select` or `Switch` draws its off mark in the highlight's colors instead of dimmed, so it stays readable.
+- **Builds**: tui builds with scriptc 0.5.2 and lists it as an optional peer package (`>=0.5.1 <0.6.0`); `tui init` pins the same version. The command line stays out of the library copy scriptc compiles, so a built app does not link it.
+
+### Fixes
+
+- **Input**: an escaped Escape or arrow arrives as an Alt-held key, an escaped Enter keeps its Alt, and a `modifyOtherKeys` sequence with no valid character is skipped instead of typed.
+- **Text**: a joined BMP emoji cluster takes two columns, as it draws.
+- **Layout**: `split` keeps each part at its minimum, and a clip clips what starts left of it.
+- **Markdown**: boxed tables keep wide characters aligned at narrow widths and fit their widths without a quadratic loop.
+- **Prompt**: a piped multiselect matches whole labels.
+- **Terminal**: the Rex terminal draws images with the kitty graphics protocol.
+- **Form**: secret values stay out of change events and agent results, hidden fields are blank in agent snapshots, a disabled form disables every field, messages are clipped to their rect, text stays at `maxLength`, and a non-focusable form's fields stay out of the focus order.
+- **Markdown**: link addresses keep balanced parentheses, angle brackets, escapes and every title form; images draw as links, and a link with empty text shows its address.
+- **Trees**: deep chains and wide branches are walked with their own stack, so very deep or very wide trees no longer overflow the call stack.
+- **Components**: a page key that lands on a disabled item continues to the last enabled one, Up and Down stay on the wrapped row they target, and a scrolled input's view starts at a character, so a wide character is never cut in half.
+- **Docs site**: switching examples keeps the last full frame until the next one draws.
+
+### Contributors
+
+- @fatwang2
+- @saieshshirodkar
+
 ## 0.4.1
 
 ### Improvements

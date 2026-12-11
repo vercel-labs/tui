@@ -23,6 +23,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 const packageRoot = resolve(here, "..")
 const repositoryRoot = resolve(packageRoot, "..", "..")
 const bin = join(packageRoot, "bin", "tui.js")
+const packageVersion = (
+  JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as { version: string }
+).version
 const root = mkdtempSync(join(tmpdir(), "tui-cli-"))
 
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -108,7 +111,7 @@ test("init writes app.ts and package.json", () => {
   assert.match(manifest.scripts?.build ?? "", /tui build/)
   assert.match(manifest.scripts?.check ?? "", /tui check/)
   assert.match(manifest.scripts?.start ?? "", /tui run/)
-  assert.match(manifest.dependencies?.tui ?? "", /^\^0\.4\.1$/)
+  assert.equal(manifest.dependencies?.tui, `^${packageVersion}`)
   assert.equal(manifest.devDependencies?.scriptc, "0.5.2")
   assert.match(result.stdout, /npm install/)
 })
