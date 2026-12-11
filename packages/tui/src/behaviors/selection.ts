@@ -53,6 +53,28 @@ function commit(
   return options.set(values, reason, key)
 }
 
+/** The selection operations `createSelection` returns. @experimental */
+interface Selection {
+  /** The selected values now. */
+  selected: () => readonly string[]
+  /** Whether a value is selected. */
+  has: (value: string) => boolean
+  /** Chooses one value and drops the rest. */
+  selectOnly: (value: string, key: Key | null) => boolean
+  /** Checks a value that is not selected, and unchecks one that is. */
+  toggle: (value: string, key: Key | null) => boolean
+  /** Extends the selection from the anchor to `value`. */
+  extendTo: (value: string, key: Key | null) => boolean
+  /** What a click does, by its modifiers. */
+  pick: (value: string, key: Key | null) => boolean
+  /** Selects every selectable value. Multiple mode only. */
+  selectAll: (key: Key | null) => boolean
+  /** Selects every selectable value, or clears the selection when they all are. */
+  toggleAll: (key: Key | null) => boolean
+  /** Drops every selected value. */
+  clear: (key: Key | null) => boolean
+}
+
 /** Chooses one value and drops the rest. @internal */
 function selectionSelectOnly(
   state: SelectionState,
@@ -259,6 +281,7 @@ function createSelection(options: SelectionOptions) {
 export {
   createSelection,
   createSelectionState,
+  type Selection,
   type SelectionMode,
   type SelectionOptions,
   type SelectionState,

@@ -3,8 +3,8 @@ import type { Key } from "../terminal/keys.ts"
 import { createCollection, type CollectionItem } from "./collection.ts"
 import { createListNavigation, type NavigationOrientation } from "./list-navigation.ts"
 import { createScroll, type ScrollAnchor, wheelKey } from "./scroll.ts"
-import { createSelection, type SelectionMode } from "./selection.ts"
-import { createTypeahead } from "./typeahead.ts"
+import type { Selection, SelectionMode, SelectionOptions } from "./selection.ts"
+import type { Typeahead } from "./typeahead.ts"
 
 /** @experimental */
 interface ListBehaviorOptions<Item extends CollectionItem = CollectionItem> {
@@ -26,8 +26,17 @@ interface ListBehaviorOptions<Item extends CollectionItem = CollectionItem> {
   orientation?: () => NavigationOrientation
   /** Whether moving past an end goes around. False unless set. */
   loop?: () => boolean
-  /** Whether typed letters move the highlight. True unless set. */
-  typeahead?: () => boolean
+  /**
+   * Builds the selection, such as `createSelection`. It receives the options this list reads
+   * from: the collection's values, the selected values, its setters, the current value, and
+   * which values are selectable. Nothing selects when unset.
+   */
+  selection?: (options: SelectionOptions) => Selection
+  /**
+   * Builds the typeahead, such as `createTypeahead`. Typed letters move the highlight when set,
+   * and do nothing when unset.
+   */
+  typeahead?: () => Typeahead
   /** Whether Space picks the highlighted item. True unless set. */
   spaceSelects?: () => boolean
   /** Whether Ctrl+A selects every enabled item in multiple mode. True unless set. */
@@ -47,9 +56,9 @@ interface ListBehaviorOptions<Item extends CollectionItem = CollectionItem> {
 }
 
 /**
- * The list engine shared by list-like components: a collection, a highlight, selection,
- * typeahead, navigation and scrolling. It reads keys and pointer reports, changes the caller's
- * state, and draws nothing.
+ * The list engine shared by list-like components: a collection, a highlight, navigation and
+ * scrolling, and the selection and typeahead it composes when the caller gives them. It reads
+ * keys and pointer reports, changes the caller's state, and draws nothing.
  * @experimental
  */
 function createList<Item extends CollectionItem = CollectionItem>(
@@ -60,7 +69,7 @@ function createList<Item extends CollectionItem = CollectionItem>(
     orientation: options.orientation ?? (() => "vertical"),
     loop: options.loop ?? (() => false),
   })
-  const typeahead = createTypeahead()
+  const typeahead = options.typeahead?.() ?? null
   let offset = 0
   const scroll = createScroll({
     total: () => collection.rows().length,
@@ -74,15 +83,16 @@ function createList<Item extends CollectionItem = CollectionItem>(
     anchor: options.anchor,
     wheelAsArrows: options.wheelAsArrows,
   })
-  const selection = createSelection({
-    mode: () => options.selectionMode?.() ?? "single",
-    values: () => collection.values(),
-    selected: options.selected,
-    has: options.hasSelected,
-    set: options.setSelected,
-    current: () => current(),
-    selectable: (value) => !collection.isDisabled(value),
-  })
+  const selection =
+    options.selection?.({
+      mode: () => options.selectionMode?.() ?? "single",
+      values: () => collection.values(),
+      selected: options.selected,
+      has: options.hasSelected,
+      set: options.setSelected,
+      current: () => current(),
+      selectable: (value) => !collection.isDisabled(value),
+    }) ?? null
   let lastCurrent = ""
   let lastRows = -1
   let revealNext = false
@@ -115,21 +125,21 @@ function createList<Item extends CollectionItem = CollectionItem>(
     return options.highlighted.set(value, key ? "item-press" : "imperative", key)
   }
   function select(value: string, key: Key | null = null) {
-    if (disabled() || collection.isDisabled(value)) {
+    if (selection === null || disabled() || collection.isDisabled(value)) {
       return false
     }
     options.highlighted.set(value, "item-press", key)
     return selection.selectOnly(value, key)
   }
   function toggle(value: string, key: Key | null = null) {
-    if (disabled() || collection.isDisabled(value)) {
+    if (selection === null || disabled() || collection.isDisabled(value)) {
       return false
     }
     options.highlighted.set(value, "item-press", key)
     return selection.toggle(value, key)
   }
   function pick(value: string, key: Key | null = null) {
-    if (disabled() || collection.isDisabled(value)) {
+    if (selection === null || disabled() || collection.isDisabled(value)) {
       return false
     }
     if (mode() === "multiple" && key?.shift) {
@@ -156,6 +166,7 @@ function createList<Item extends CollectionItem = CollectionItem>(
     const values = collection.values()
     const at = current()
     if (
+      selection !== null &&
       key.ctrl &&
       !key.alt &&
       !key.shift &&
@@ -168,17 +179,17 @@ function createList<Item extends CollectionItem = CollectionItem>(
     }
     const moved = navigation.move(values, at, key, (value) => collection.isDisabled(value))
     if (moved !== null) {
-      if (key.shift && mode() === "multiple") {
+      if (selection !== null && key.shift && mode() === "multiple") {
         selection.extendTo(moved, key)
       }
       const highlighted = options.highlighted.set(moved, "list-navigation", key)
       revealNext = true
-      if (highlighted && automatic() && mode() === "single") {
+      if (selection !== null && highlighted && automatic() && mode() === "single") {
         options.setSelected([moved], "list-navigation", key)
       }
       return true
     }
-    if (options.typeahead?.() !== false) {
+    if (typeahead !== null) {
       const found = typeahead.find(
         values,
         (value) => collection.labelOf(value),
@@ -189,7 +200,7 @@ function createList<Item extends CollectionItem = CollectionItem>(
       if (found !== null) {
         const highlighted = options.highlighted.set(found, "list-navigation", key)
         revealNext = true
-        if (highlighted && automatic() && mode() === "single") {
+        if (selection !== null && highlighted && automatic() && mode() === "single") {
           options.setSelected([found], "list-navigation", key)
         }
         return true
@@ -210,6 +221,9 @@ function createList<Item extends CollectionItem = CollectionItem>(
     }
     if (options.onItemPress?.(at, key) === true) {
       return true
+    }
+    if (selection === null) {
+      return false
     }
     if (mode() === "multiple") {
       toggle(at, key)

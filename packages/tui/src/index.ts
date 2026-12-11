@@ -239,6 +239,7 @@ export {
 // selection
 export {
   createSelection,
+  type Selection,
   type SelectionMode,
   type SelectionOptions,
 } from "./behaviors/selection.ts"
@@ -257,7 +258,7 @@ export {
 } from "./behaviors/text-editing.ts"
 
 // typeahead
-export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
+export { createTypeahead, type Typeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
 
 // tree-collection
 export {

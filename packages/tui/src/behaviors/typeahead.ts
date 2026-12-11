@@ -155,6 +155,30 @@ function typeaheadReset(state: TypeaheadState) {
   state.last = 0
 }
 
+/** The typeahead operations `createTypeahead` returns. @experimental */
+interface Typeahead {
+  /** The value whose label starts with the typed query, or null. */
+  find: (
+    values: readonly string[],
+    labelOf: (value: string) => string,
+    current: string,
+    key: Key,
+    isDisabled?: (value: string) => boolean,
+  ) => string | null
+  /** The index whose label starts with the typed query, or null. */
+  findIndex: (
+    count: number,
+    labelAt: (index: number) => string,
+    at: number,
+    key: Key,
+    isDisabled?: (index: number) => boolean,
+  ) => number | null
+  /** Whether a query of more than one letter is still within the timeout. */
+  isTyping: () => boolean
+  /** Forgets the query, so the next key starts it. */
+  reset: () => void
+}
+
 /**
  * Finds an item by typing the start of its label. Keys typed within `timeout` milliseconds of
  * each other add up; one letter typed again cycles through the items it starts. Items that
@@ -190,6 +214,7 @@ function createTypeahead(options: TypeaheadOptions = {}) {
 export {
   createTypeahead,
   createTypeaheadState,
+  type Typeahead,
   type TypeaheadOptions,
   type TypeaheadState,
   typeaheadFind,

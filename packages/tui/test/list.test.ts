@@ -3,7 +3,9 @@ import { test } from "node:test"
 import {
   createCollection,
   createList,
+  createSelection,
   createTestApp,
+  createTypeahead,
   definePrimitive,
   type CollectionEntry,
   type Key,
@@ -80,6 +82,8 @@ function harness(
       return true
     },
     selectionMode: () => (options.multiple ? "multiple" : "single"),
+    selection: createSelection,
+    typeahead: createTypeahead,
     activation: () => options.activation ?? "manual",
     loop: () => options.loop ?? false,
     multipleClick: () => options.multipleClick ?? "replace",
@@ -253,6 +257,8 @@ test("a primitive can compose createList for keys, wheel, and drawing", () => {
           context.redraw()
           return true
         },
+        selection: createSelection,
+        typeahead: createTypeahead,
         loop: () => true,
       })
       return { list }
@@ -289,4 +295,54 @@ test("a primitive can compose createList for keys, wheel, and drawing", () => {
   app.press("d")
   app.press("enter")
   assert.deepEqual(selected, ["d"])
+})
+
+test("a plain list without a selection or typeahead only moves the highlight", () => {
+  const state = { highlighted: "" }
+  const collection = createCollection({ entries: () => entries })
+  const list = createList({
+    collection,
+    highlighted: {
+      get: () => state.highlighted,
+      set: (value) => {
+        state.highlighted = value
+        return true
+      },
+    },
+    selected: () => [],
+    setSelected: () => false,
+    activation: () => "automatic",
+  })
+  assert.equal(list.selection, null)
+  assert.equal(list.keys(key("down")), true)
+  assert.equal(state.highlighted, "c", "automatic activation does not select without a selection")
+  assert.equal(list.keys(key("char", { text: "d" })), false, "no typeahead")
+  assert.equal(state.highlighted, "c")
+  assert.equal(list.keys(key("enter")), false, "no selection")
+  assert.equal(list.keys(key("char", { text: " " })), false)
+  assert.equal(list.select("c"), false)
+  assert.equal(list.toggle("c"), false)
+  assert.equal(list.pick("c"), false)
+})
+
+test("a typeahead without a selection moves the highlight only", () => {
+  const state = { highlighted: "" }
+  const collection = createCollection({ entries: () => entries })
+  const list = createList({
+    collection,
+    highlighted: {
+      get: () => state.highlighted,
+      set: (value) => {
+        state.highlighted = value
+        return true
+      },
+    },
+    selected: () => [],
+    setSelected: () => false,
+    typeahead: createTypeahead,
+  })
+  assert.equal(list.selection, null)
+  assert.equal(list.keys(key("char", { text: "d" })), true)
+  assert.equal(state.highlighted, "d")
+  assert.equal(list.keys(key("enter")), false, "no selection")
 })
