@@ -4,7 +4,7 @@ description: Read items, groups, and separators as rows with values, labels, and
 type: reference
 ---
 
-`createCollection` reads the things a list draws, in draw order: items, groups of items, and separators. It returns every drawable row once, with group headings and separators between the items, and it answers an item's index, label, and whether it is disabled without building a value array on each keypress. Values and rows are held in arrays it reuses, so a keypress or a draw that reads them again allocates nothing.
+`createCollection` reads the things a list draws, in draw order: items, groups of items, and separators. It returns every drawable row once, with group headings and separators between the items, and it answers an item's index, label, and whether it is disabled without building a value array on each keypress. A plain items array is read where it is: `itemAt`, `labelAt`, `isDisabledAt`, `count`, and `firstEnabled` index the caller's array, and its values, rows, and value index are built only when something asks for them, then reused.
 
 ```ts
 import { createCollection, type CollectionEntry, runApp, text } from "tui"
@@ -45,10 +45,11 @@ runApp({
 
 ## Options
 
-| Option         | What it does                                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `entries()`    | The items, groups, and separators to read, in draw order. Group `items` are read where the group is.                    |
-| `generation()` | A counter that changes when `entries()` is changed in place. Without it, a new `entries()` array refreshes the indexes. |
+| Option         | What it does                                                                                                                        |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `items()`      | The plain items to read, in order, for a collection without groups or separators. The array is read where it is, not copied.        |
+| `entries()`    | The items, groups, and separators to read, in draw order. Group `items` are read where the group is. Give one of `items()` or this. |
+| `generation()` | A counter that changes when the inputs are changed in place. Without it, a new array refreshes the indexes.                         |
 
 An item has a `value`, a `label` drawn and matched by typeahead, an optional `disabled` flag, and optional `keywords` for search. A group has `type: "group"`, a `label`, and its `items`. A separator has `type: "separator"`.
 
@@ -73,4 +74,4 @@ A row says what it is with `kind` (`"item"`, `"group"`, or `"separator"`), has t
 
 ## Where it fits
 
-A list behavior reads a collection for the values that navigation, typeahead, selection, and scrolling work over, then draws `rows()` with its own cell layout. The `items` array the collection reads can be the same one the app passes to the list; a controlled or stored item change is seen on the next read, and an in-place change is seen when `generation()` moves.
+A list behavior reads a collection for the values that navigation, typeahead, selection, and scrolling work over, then draws `rows()` with its own cell layout. For a list that draws no groups or separators, give `items()` alone: the app's items array is the one read, so startup and updates copy no items. For entries, a controlled or stored change is seen on the next read, and an in-place change is seen when `generation()` moves.

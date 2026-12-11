@@ -4,10 +4,10 @@ description: Compose a collection, a highlight, selection, typeahead, navigation
 type: reference
 ---
 
-`createList` is the engine behind list-like components. It reads a `createCollection`, keeps a highlight, and handles the arrows, Home and End, the page keys, and the wheel. Selection and typeahead are opt-in: pass `createSelection` and `createTypeahead` when the list selects, types ahead, or both, and they add Enter and Space, Shift ranges, Ctrl+A, clicks, and typed letters. It changes the caller's state and draws nothing, so the caller decides the rows and their look.
+`createList` is the engine behind list-like components. It reads a `createCollection`, keeps a highlight and a selection, and handles the arrows, Home and End, the page keys, typeahead, Enter and Space, Shift ranges, Ctrl+A, clicks, and the wheel. It changes the caller's state and draws nothing, so the caller decides the rows and their look.
 
 ```ts
-import { createCollection, createList, createSelection, createTypeahead, runApp, text } from "tui"
+import { createCollection, createList, runApp, text } from "tui"
 
 const entries = [
   { value: "inbox", label: "Inbox" },
@@ -17,7 +17,7 @@ const entries = [
 ]
 let highlighted = ""
 let selected: readonly string[] = []
-const collection = createCollection({ entries: () => entries })
+const collection = createCollection({ items: () => entries })
 const list = createList({
   collection,
   highlighted: {
@@ -32,8 +32,6 @@ const list = createList({
     selected = values
     return true
   },
-  selection: createSelection,
-  typeahead: createTypeahead,
   loop: () => true,
 })
 
@@ -71,8 +69,7 @@ runApp({
 | `activation()`    | `"automatic"` selects as the keys move; `"manual"` (default) waits for Enter or Space.  |
 | `orientation()`   | `"vertical"` (default), `"horizontal"`, or `"both"`.                                    |
 | `loop()`          | Whether moving past an end wraps. False unless set.                                     |
-| `selection`       | Builds the selection, such as `createSelection`. Nothing selects when unset.            |
-| `typeahead`       | Builds the typeahead, such as `createTypeahead`. Typed letters do nothing when unset.   |
+| `typeahead()`     | Whether typed letters move the highlight, skipping disabled items. True unless set.     |
 | `spaceSelects()`  | Whether Space picks. True unless set.                                                   |
 | `selectAll()`     | Whether Ctrl+A toggles every enabled item in multiple mode. True unless set.            |
 | `disabled()`      | Whether the list takes nothing. False unless set.                                       |
@@ -84,19 +81,19 @@ runApp({
 
 ## What it returns
 
-| Member                                   | What it does                                                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `collection`                             | The collection it reads.                                                                                                              |
-| `selection`                              | The `createSelection` it composes when given, for `selectOnly`, `toggle`, `extendTo`, `selectAll`, `toggleAll`; null when it was not. |
-| `scroll`                                 | The `createScroll` it composes.                                                                                                       |
-| `current()`                              | The highlighted item, the selected one, or the first enabled item.                                                                    |
-| `highlight()`                            | Moves the highlight to an enabled item.                                                                                               |
-| `select()`                               | Selects one item and drops the rest, when given a selection.                                                                          |
-| `toggle()`                               | Toggles one item, when given a selection.                                                                                             |
-| `pick()`                                 | What a click with its Shift and Ctrl does, when given a selection.                                                                    |
-| `keys(key)`                              | Handles navigation, and typeahead, Enter, Space, Shift ranges, and Ctrl+A when given them. True when it took the key.                 |
-| `wheel(key, viewportRows, fallbackStep)` | Scrolls the view, or moves the highlight with `wheelAsArrows`.                                                                        |
-| `settle(viewportRows)`                   | Settles the view for that height and returns the first row in view.                                                                   |
+| Member                                   | What it does                                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `collection`                             | The collection it reads.                                                                             |
+| `selection`                              | The `createSelection` it composes, for `selectOnly`, `toggle`, `extendTo`, `selectAll`, `toggleAll`. |
+| `scroll`                                 | The `createScroll` it composes.                                                                      |
+| `current()`                              | The highlighted item, the selected one, or the first enabled item.                                   |
+| `highlight()`                            | Moves the highlight to an enabled item.                                                              |
+| `select()`                               | Selects one item and drops the rest.                                                                 |
+| `toggle()`                               | Toggles one item.                                                                                    |
+| `pick()`                                 | What a click with its Shift and Ctrl does.                                                           |
+| `keys(key)`                              | Handles navigation, typeahead, Enter, Space, Shift ranges, and Ctrl+A. True when it took the key.    |
+| `wheel(key, viewportRows, fallbackStep)` | Scrolls the view, or moves the highlight with `wheelAsArrows`.                                       |
+| `settle(viewportRows)`                   | Settles the view for that height and returns the first row in view.                                  |
 
 ## Built-in components
 

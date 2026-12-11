@@ -63,17 +63,238 @@ interface CollectionRow<Item extends CollectionItem = CollectionItem> {
 }
 
 /**
+ * A plain items array's cached reads. Nothing here holds a copy of the items: the array is the
+ * caller's. Its values, rows, and value index are built from it when something asks for them,
+ * or once up front for a list too short to pay for the separate passes.
+ */
+interface PlainState<Item extends CollectionItem> {
+  entries: readonly Item[]
+  count: number
+  values: string[] | null
+  valuesReady: boolean
+  index: Map<string, number> | null
+  indexReady: boolean
+  firstEnabled: string
+  firstReady: boolean
+  rowsReady: boolean
+}
+
+// Below this many items the copied structures cost less than the lazy plain reads.
+const PLAIN_MIN = 8
+
+/** Whether the cached rows still describe these plain items, so a new frame can keep them. */
+function samePlainEntries<Item extends CollectionItem>(
+  rows: readonly CollectionRow<Item>[],
+  state: PlainState<Item>,
+  entries: readonly Item[],
+) {
+  if (entries.length !== state.count || !state.rowsReady) {
+    return false
+  }
+  for (let index = 0; index < entries.length; index++) {
+    const row = rows[index]
+    const item = entries[index]
+    if (
+      row === undefined ||
+      row.kind !== "item" ||
+      row.value !== item.value ||
+      row.label !== (item.label || item.value) ||
+      row.disabled !== (item.disabled === true) ||
+      row.item !== item
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Finds the first enabled plain item, once, when something asks for it. */
+function ensurePlainFirstEnabled<Item extends CollectionItem>(state: PlainState<Item>) {
+  if (state.firstReady) {
+    return
+  }
+  state.firstReady = true
+  state.firstEnabled = ""
+  const entries = state.entries
+  for (let at = 0; at < state.count; at++) {
+    const item = entries[at]
+    if (item.disabled !== true) {
+      state.firstEnabled = item.value
+      return
+    }
+  }
+}
+
+/** Builds the plain values, once, when something asks for them. */
+function ensurePlainValues<Item extends CollectionItem>(state: PlainState<Item>) {
+  if (state.values === null) {
+    state.values = []
+  }
+  if (state.valuesReady) {
+    return
+  }
+  const next = state.values
+  const entries = state.entries
+  for (let at = 0; at < state.count; at++) {
+    if (at < next.length) {
+      next[at] = entries[at].value
+    } else {
+      next.push(entries[at].value)
+    }
+  }
+  while (next.length > state.count) {
+    next.pop()
+  }
+  state.valuesReady = true
+}
+
+/** Builds the plain value index, once, when a lookup asks for it. */
+function ensurePlainIndex<Item extends CollectionItem>(state: PlainState<Item>) {
+  if (state.indexReady) {
+    return
+  }
+  ensurePlainValues(state)
+  if (state.index === null) {
+    state.index = new Map()
+  }
+  const index = state.index
+  index.clear()
+  const entries = state.entries
+  for (let at = 0; at < state.count; at++) {
+    index.set(entries[at].value, at)
+  }
+  state.indexReady = true
+}
+
+/** Rebuilds the plain reads that were made before, in one pass over the caller's array. */
+function refreshPlain<Item extends CollectionItem>(
+  rows: CollectionRow<Item>[],
+  state: PlainState<Item>,
+  wantRows: boolean,
+  wantValues: boolean,
+  wantIndex: boolean,
+  wantFirst: boolean,
+) {
+  const entries = state.entries
+  const count = state.count
+  const needValues = wantValues || wantIndex
+  if (needValues && state.values === null) {
+    state.values = []
+  }
+  if (wantIndex && state.index === null) {
+    state.index = new Map()
+  }
+  const values = needValues ? state.values : null
+  const index = wantIndex ? state.index : null
+  const previousCount = values === null ? 0 : values.length
+  let rowCount = 0
+  let found = false
+  if (wantFirst) {
+    state.firstEnabled = ""
+  }
+  for (let at = 0; at < count; at++) {
+    const item = entries[at]
+    if (index !== null && values !== null) {
+      const previous = at < previousCount ? values[at] : undefined
+      if (previous !== undefined && previous !== item.value && index.get(previous) === at) {
+        index.delete(previous)
+      }
+      index.set(item.value, at)
+    }
+    if (wantRows) {
+      const row = rows[at]
+      if (row === undefined) {
+        rows.push({
+          kind: "item",
+          value: item.value,
+          label: item.label || item.value,
+          disabled: item.disabled === true,
+          itemIndex: at,
+          item,
+        })
+      } else {
+        row.kind = "item"
+        row.value = item.value
+        row.label = item.label || item.value
+        row.disabled = item.disabled === true
+        row.itemIndex = at
+        row.item = item
+      }
+      rowCount++
+    }
+    if (values !== null) {
+      if (at < values.length) {
+        values[at] = item.value
+      } else {
+        values.push(item.value)
+      }
+    }
+    if (wantFirst && !found && item.disabled !== true) {
+      found = true
+      state.firstEnabled = item.value
+    }
+  }
+  if (index !== null && values !== null) {
+    for (let at = count; at < previousCount; at++) {
+      const previous = values[at]
+      if (previous !== undefined && index.get(previous) === at) {
+        index.delete(previous)
+      }
+    }
+  }
+  if (values !== null) {
+    while (values.length > count) {
+      values.pop()
+    }
+  }
+  if (wantRows) {
+    while (rows.length > rowCount) {
+      rows.pop()
+    }
+  }
+  if (wantRows) {
+    state.rowsReady = true
+  }
+  if (needValues) {
+    state.valuesReady = true
+  }
+  if (wantIndex) {
+    state.indexReady = true
+  }
+  if (wantFirst) {
+    state.firstReady = true
+  }
+}
+
+/** Builds the plain rows from the caller's array, reusing the row objects, and returns the count. */
+function buildPlainRows<Item extends CollectionItem>(
+  rows: CollectionRow<Item>[],
+  state: PlainState<Item>,
+) {
+  if (!state.rowsReady) {
+    refreshPlain(rows, state, true, false, false, false)
+  }
+  return state.count
+}
+
+/**
  * Reads items, groups, and separators as drawable rows, with the values, labels, and disabled
- * items indexed once. Values are held in reused arrays, so a keypress or a frame that reads
- * them again allocates nothing.
+ * items indexed once. A plain items array is read where it is: item queries index the caller's
+ * array, and its values and rows are built only when something asks for them. Values are held in
+ * reused arrays, so a keypress or a frame that reads them again allocates nothing.
  * @experimental
  */
 function createCollection<Item extends CollectionItem = CollectionItem>(options: {
-  /** The items, groups, and separators to read, in draw order. */
-  entries: () => readonly CollectionEntry<Item>[]
   /**
-   * A counter that changes when `entries()` is changed in place. A frame's generation is enough
-   * to refresh once a frame. Without it, a new `entries()` array is what refreshes the indexes.
+   * The plain items to read, in order. Give this instead of `entries()` when the collection has
+   * no groups or separators: the caller's array is read where it is, not copied.
+   */
+  items?: () => readonly Item[]
+  /** The items, groups, and separators to read, in draw order. Give one of this or `items()`. */
+  entries?: () => readonly CollectionEntry<Item>[]
+  /**
+   * A counter that changes when the items or entries are changed in place. A frame's generation
+   * is enough to refresh once a frame. Without it, a new array is what refreshes the indexes.
    */
   generation?: () => number
 }) {
@@ -86,9 +307,11 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
   let itemCount = 0
   let firstEnabled = ""
   let enabledFound = false
+  let cachedItems: readonly Item[] | null = null
   let cachedEntries: readonly CollectionEntry<Item>[] | null = null
   let cachedGeneration = -1
   let synced = false
+  let plainState: PlainState<Item> | null = null
 
   function rowAt(index: number) {
     const row = rows[index]
@@ -211,41 +434,30 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
     return rowIndex === rowCount && itemIndex === itemCount
   }
 
-  /** Rebuilds the rows and indexes when the entries or their generation changed. */
-  function sync() {
-    const entries = options.entries()
-    const generation = options.generation ? options.generation() : -1
-    if (synced && entries === cachedEntries && generation === cachedGeneration) {
+  /** Reads plain items where they are, without copying them into the grouped arrays. */
+  function adoptPlain(state: PlainState<Item>, current: readonly Item[], eager: boolean) {
+    const hadRows = state.rowsReady
+    const hadValues = state.valuesReady
+    const hadIndex = state.indexReady
+    const hadFirst = state.firstReady
+    state.entries = current
+    state.count = current.length
+    state.rowsReady = false
+    state.valuesReady = false
+    state.indexReady = false
+    state.firstReady = false
+    if (eager) {
+      // A short list is cheaper built in one pass than read lazily, pass by pass.
+      refreshPlain(rows, state, true, true, true, true)
       return
     }
-    if (synced && sameEntries(entries)) {
-      // The content is the same, though the generation moved: keep the rows and the indexes.
-      cachedEntries = entries
-      cachedGeneration = generation
-      return
+    if (hadRows || hadValues || hadIndex) {
+      refreshPlain(rows, state, hadRows, hadValues, hadIndex, hadFirst)
     }
-    cachedEntries = entries
-    cachedGeneration = generation
-    synced = true
-    const previousRowCount = rowCount
-    const previousItemCount = itemCount
-    rowCount = 0
-    itemCount = 0
-    enabledFound = false
-    firstEnabled = ""
-    for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index]
-      if ("type" in entry && entry.type === "group") {
-        writeRow("group", "", entry.label ?? "", false, -1, null)
-        for (let child = 0; child < entry.items.length; child++) {
-          writeItem(entry.items[child])
-        }
-      } else if ("type" in entry && entry.type === "separator") {
-        writeRow("separator", "", "", false, -1, null)
-      } else {
-        writeItem(entry)
-      }
-    }
+  }
+
+  /** Drops the maps and arrays past the rows and items that were just built. */
+  function finishRebuild(previousRowCount: number, previousItemCount: number) {
     // A refresh can replace every value, so drop entries whose value is no longer drawn. The
     // maps stay at most one entry per item instead of one per value ever seen.
     for (let at = itemCount; at < previousItemCount; at++) {
@@ -273,8 +485,98 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
     }
   }
 
+  /** Rebuilds the plain reads when the items or their generation changed. */
+  function syncItems(itemsOf: () => readonly Item[]) {
+    const current = itemsOf()
+    const generation = options.generation ? options.generation() : -1
+    if (synced && current === cachedItems && generation === cachedGeneration) {
+      return
+    }
+    if (synced && plainState !== null && samePlainEntries(rows, plainState, current)) {
+      // The plain content is the same, though the generation moved: keep the rows and indexes.
+      plainState.entries = current
+      cachedItems = current
+      cachedGeneration = generation
+      return
+    }
+    cachedItems = current
+    cachedGeneration = generation
+    synced = true
+    if (plainState === null) {
+      plainState = {
+        entries: current,
+        count: 0,
+        values: null,
+        valuesReady: false,
+        index: null,
+        indexReady: false,
+        firstEnabled: "",
+        firstReady: false,
+        rowsReady: false,
+      }
+    }
+    adoptPlain(plainState, current, current.length < PLAIN_MIN)
+  }
+
+  /** Builds the grouped rows, values, and indexes from entries that hold groups or separators. */
+  function rebuildGrouped(entries: readonly CollectionEntry<Item>[]) {
+    const previousRowCount = rowCount
+    const previousItemCount = itemCount
+    rowCount = 0
+    itemCount = 0
+    enabledFound = false
+    firstEnabled = ""
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index]
+      if ("type" in entry && entry.type === "group") {
+        writeRow("group", "", entry.label ?? "", false, -1, null)
+        for (let child = 0; child < entry.items.length; child++) {
+          writeItem(entry.items[child])
+        }
+      } else if ("type" in entry && entry.type === "separator") {
+        writeRow("separator", "", "", false, -1, null)
+      } else {
+        writeItem(entry)
+      }
+    }
+    finishRebuild(previousRowCount, previousItemCount)
+  }
+
+  /** Rebuilds the rows and indexes when the entries or their generation changed. */
+  function sync() {
+    if (options.items !== undefined) {
+      syncItems(options.items)
+      return
+    }
+    const entries: readonly CollectionEntry<Item>[] =
+      options.entries === undefined ? [] : options.entries()
+    const generation = options.generation ? options.generation() : -1
+    if (synced && entries === cachedEntries && generation === cachedGeneration) {
+      return
+    }
+    if (synced && plainState === null && sameEntries(entries)) {
+      // The content is the same, though the generation moved: keep the rows and the indexes.
+      cachedEntries = entries
+      cachedGeneration = generation
+      return
+    }
+    cachedEntries = entries
+    cachedGeneration = generation
+    synced = true
+    plainState = null
+    rebuildGrouped(entries)
+  }
+
   function indexOf(value: string) {
     sync()
+    if (plainState !== null) {
+      ensurePlainIndex(plainState)
+      const index = plainState.index === null ? undefined : plainState.index.get(value)
+      if (index === undefined || index < 0 || index >= plainState.count) {
+        return -1
+      }
+      return index
+    }
     const index = itemIndexByValue.get(value)
     if (index === undefined || index < 0 || index >= itemCount) {
       return -1
@@ -286,21 +588,31 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
     /** Every drawable row, including group headings and separators, in draw order. */
     rows() {
       sync()
+      if (plainState !== null) {
+        rowCount = buildPlainRows(rows, plainState)
+      }
       return rows as readonly CollectionRow<Item>[]
     },
     /** How many items there are, without group headings or separators. */
     count() {
       sync()
-      return itemCount
+      return plainState === null ? itemCount : plainState.count
     },
     /** The item values in order, in an array reused until the entries change. */
     values() {
       sync()
-      return values as readonly string[]
+      if (plainState === null) {
+        return values as readonly string[]
+      }
+      ensurePlainValues(plainState)
+      return plainState.values as readonly string[]
     },
     /** The item at an item index, or undefined. */
     itemAt(index: number) {
       sync()
+      if (plainState !== null) {
+        return index >= 0 && index < plainState.count ? plainState.entries[index] : undefined
+      }
       return items[index]
     },
     /** An item's index among items, or -1. */
@@ -315,33 +627,55 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
       if (index < 0) {
         return value
       }
-      const item = items[index]
+      const item = plainState === null ? items[index] : plainState.entries[index]
       return item === undefined ? value : item.label || value
     },
     /** The label of the item at an item index; empty when there is none. */
     labelAt(index: number) {
       sync()
-      const item = items[index]
+      const item =
+        plainState === null
+          ? items[index]
+          : index >= 0 && index < plainState.count
+            ? plainState.entries[index]
+            : undefined
       return item === undefined ? "" : item.label || item.value
     },
     /** Whether an item is disabled; false when it is not in the collection. */
     isDisabled(value: string) {
       const index = indexOf(value)
-      return index >= 0 && items[index]?.disabled === true
+      if (index < 0) {
+        return false
+      }
+      const item = plainState === null ? items[index] : plainState.entries[index]
+      return item?.disabled === true
     },
     /** Whether the item at an item index is disabled. */
     isDisabledAt(index: number) {
       sync()
+      if (plainState !== null) {
+        return (
+          index >= 0 && index < plainState.count && plainState.entries[index]?.disabled === true
+        )
+      }
       return items[index]?.disabled === true
     },
     /** The first item that is not disabled, or empty when every item is disabled. */
     firstEnabled() {
       sync()
-      return firstEnabled
+      if (plainState === null) {
+        return firstEnabled
+      }
+      ensurePlainFirstEnabled(plainState)
+      return plainState.firstEnabled
     },
     /** The visual row of an item in `rows()`, for scrolling it into view, or -1. */
     rowIndexOf(value: string) {
       sync()
+      if (plainState !== null) {
+        // A plain collection has one row per item, in item order.
+        return indexOf(value)
+      }
       const index = rowIndexByValue.get(value)
       if (index === undefined || index < 0 || index >= rowCount) {
         return -1
