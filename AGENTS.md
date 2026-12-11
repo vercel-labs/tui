@@ -15,6 +15,7 @@ TUI SDK is a TypeScript library for terminal interfaces, built to compile with s
 ## Commands
 
 - `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format`, `pnpm coverage`, `pnpm build:examples`, and `pnpm build:strict`: coverage can pass where a native build fails
+- `pnpm check:behaviors`: the docs behavior apps compile statically with scriptc (no `packages/tui` code in its dynamic tier)
 - `pnpm bench` for frames, `node benchmarks/start.ts` for start time (after `pnpm build:hello`)
 - `pnpm generate:width <ucd dir>` rebuilds the width tables from the Unicode Character Database
 

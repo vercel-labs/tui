@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "check:behaviors": "node scripts/check-behaviors.mjs",
     "check:skill": "node scripts/check-skill.mjs",
     "typecheck": "tsc -p packages/tui && node scripts/check-skill.mjs",
     "test": "node --test packages/tui/test/*.test.ts",
