@@ -293,6 +293,64 @@ function placeDirectory(
   }
 }
 
+/** Refuses a scaffold before it writes anything when a destination already exists. @internal */
+function assertPlaceableEntries(directory: string, label: string, entries: Map<string, string>) {
+  for (const path of entries.keys()) {
+    const segments = path.split(/[\\/]+/).filter(Boolean)
+    let current = directory
+    for (let index = 0; index < segments.length; index++) {
+      const segment = segments[index]
+      if (!segment) {
+        continue
+      }
+      const next = join(current, segment)
+      let stat
+      try {
+        stat = lstatSync(next, { bigint: true })
+      } catch {
+        break
+      }
+      const shown = `${label}/${segments.slice(0, index + 1).join("/")}`
+      if (stat.isSymbolicLink()) {
+        throw new Error(`refusing to write through ${shown}: it is a symbolic link`)
+      }
+      if (index === segments.length - 1) {
+        throw new Error(`refusing to overwrite ${shown}`)
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`refusing to overwrite ${shown}`)
+      }
+      current = next
+    }
+  }
+}
+
+/** Checks every scaffold destination before the first write. @internal */
+function assertPlaceable(target: string, groups: [string, Group][]) {
+  for (const [name, group] of groups) {
+    const destination = join(target, name)
+    if (!group.directory) {
+      if (pathExists(destination)) {
+        throw new Error(`refusing to overwrite ${name}`)
+      }
+      continue
+    }
+    let stat
+    try {
+      stat = lstatSync(destination, { bigint: true })
+    } catch {
+      continue
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`refusing to write through ${destination}: it is a symbolic link`)
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(`refusing to overwrite ${name}`)
+    }
+    assertPlaceableEntries(destination, name, group.entries)
+  }
+}
+
 /** A package name from a directory, in lowercase with only the characters npm allows. @internal */
 function nameOf(directory: string) {
   const name = basename(directory)
@@ -354,21 +412,7 @@ async function scaffold(
   files.set("package.json", packageJson(nameOf(target)))
 
   const groups = groupFiles(files)
-  for (const [name, group] of groups) {
-    const destination = join(target, name)
-    let stat
-    try {
-      stat = lstatSync(destination, { bigint: true })
-    } catch {
-      continue
-    }
-    if (stat.isSymbolicLink()) {
-      throw new Error(`refusing to write through ${destination}: it is a symbolic link`)
-    }
-    if (!group.directory || !stat.isDirectory()) {
-      throw new Error(`refusing to overwrite ${name}`)
-    }
-  }
+  assertPlaceable(target, groups)
 
   mkdirSync(target, { recursive: true })
   const originalCwd = process.cwd()

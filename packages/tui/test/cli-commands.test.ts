@@ -398,6 +398,8 @@ test("init refuses an existing file inside a real shared directory", { skip: !po
     /refusing to overwrite shared\/pixels\.ts/,
   )
   assert.equal(readFileSync(join(shared, "pixels.ts"), "utf8"), "keep")
+  assert.equal(existsSync(join(directory, "app.ts")), false)
+  assert.equal(existsSync(join(directory, "package.json")), false)
 })
 
 test("init refuses an example whose shared directory leaves the project", { skip: !posix }, () => {
