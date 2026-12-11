@@ -26,7 +26,8 @@ function createPress(options: PressOptions) {
     if (disabled()) {
       return false
     }
-    return options.onPress(key) !== false
+    const result = options.onPress(key)
+    return !(typeof result === "boolean" && result === false)
   }
   function keys(key: Key) {
     if (disabled() || !key.alone) {

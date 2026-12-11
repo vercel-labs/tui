@@ -97,15 +97,19 @@ function createPopup(options: PopupOptions) {
     },
   ) {
     const settings = trap.config()
+    const modal = settings.modal
+    const initialFocus = settings.initialFocus
+    const finalFocus = settings.finalFocus
+    const restoreFocus = settings.restoreFocus
     return dismiss.register(frame, {
       id: config.id,
       owner: config.owner,
       rect: config.rect,
-      modal: settings.modal,
+      modal,
       contains: config.contains,
-      initialFocus: settings.initialFocus,
-      finalFocus: settings.finalFocus,
-      restoreFocus: settings.restoreFocus,
+      initialFocus,
+      finalFocus,
+      restoreFocus,
     })
   }
   return { isOpen, open, close, toggle, place, trap: trapOptions, register }
