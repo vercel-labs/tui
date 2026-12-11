@@ -11,6 +11,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -326,6 +327,33 @@ test("typecheckCommand never returns a shell command", { skip: !posix }, () => {
   assert.equal(command.args[0], join(packageDirectory, "bin", "tsc"))
   assert.doesNotMatch(command.command, /cmd\.exe/i)
 })
+
+test(
+  "init does not write through a temporary entry swapped during placement",
+  { skip: !posix },
+  async () => {
+    const directory = join(root, "init-temp-swap")
+    const outside = join(root, "init-temp-swap-outside")
+    mkdirSync(directory, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    const victim = join(outside, "victim")
+    writeFileSync(victim, "original")
+
+    await assert.rejects(
+      scaffold(directory, {
+        beforeRename: (name, temp) => {
+          if (name === "app.ts") {
+            unlinkSync(join(directory, temp))
+            symlinkSync(victim, join(directory, temp))
+          }
+        },
+      }),
+      /refusing to write through app\.ts/,
+    )
+    assert.equal(readFileSync(victim, "utf8"), "original")
+    assert.equal(existsSync(join(directory, "app.ts")), false)
+  },
+)
 
 test(
   "init keeps writing inside the target when its path is replaced",

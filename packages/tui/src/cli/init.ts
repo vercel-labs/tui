@@ -5,15 +5,15 @@ import {
   fstatSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
-  readdirSync,
   renameSync,
-  rmSync,
   statSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs"
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { randomBytes } from "node:crypto"
+import { readdir, readFile } from "node:fs/promises"
+import { basename, join, resolve } from "node:path"
 import { exampleFile } from "./examples.ts"
 import { examplesDirectory, packageVersion, toPackageImports } from "./files.ts"
 import { SCRIPTC_VERSION } from "./scriptc.ts"
@@ -108,83 +108,171 @@ function pathExists(path: string) {
   }
 }
 
-/** The staged entries and whether each is a directory. @internal */
-function stagedEntries(files: Map<string, string>) {
-  const entries = new Map<string, boolean>()
-  for (const path of files.keys()) {
-    const parts = path.split(/[\\/]+/)
-    const name = parts[0] ?? path
-    entries.set(name, (entries.get(name) ?? false) || parts.length > 1)
+/** A group of files under one top-level name. @internal */
+type Group = { directory: boolean; text: string; entries: Map<string, string> }
+
+/** Groups scaffold files by their top-level entry. @internal */
+function groupFiles(files: Map<string, string>) {
+  const groups = new Map<string, Group>()
+  for (const [path, text] of files) {
+    const parts = path.split(/[\\/]+/).filter(Boolean)
+    const name = parts[0]
+    if (!name) {
+      continue
+    }
+    const group = groups.get(name) ?? { directory: false, text: "", entries: new Map() }
+    if (parts.length === 1) {
+      group.text = text
+    } else {
+      group.directory = true
+      group.entries.set(parts.slice(1).join("/"), text)
+    }
+    groups.set(name, group)
   }
-  return [...entries]
+  return [...groups]
 }
 
-/** Moves a staged file into the held directory. @internal */
-function placeFile(staging: string, name: string, beforeRename?: (name: string) => void) {
-  if (pathExists(name)) {
-    throw new Error(`refusing to overwrite ${name}`)
-  }
-  beforeRename?.(name)
-  try {
-    renameSync(join(staging, name), name)
-  } catch (error) {
-    if (pathExists(name)) {
-      throw new Error(`refusing to overwrite ${name}`, { cause: error })
+/**
+ * Creates a temporary file in the current directory and writes the content through its handle.
+ * The identity returned is what placement checks the final entry against.
+ * @internal
+ */
+function writeTempFile(text: string) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const name = `.tui-${randomBytes(8).toString("hex")}.tmp`
+    let fd: number
+    try {
+      fd = openSync(
+        name,
+        constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_EXCL |
+          ((constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0),
+        0o600,
+      )
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        continue
+      }
+      throw error
     }
+    try {
+      writeFileSync(fd, text, "utf8")
+      const stat = fstatSync(fd, { bigint: true })
+      closeSync(fd)
+      return { name, dev: stat.dev, ino: stat.ino }
+    } catch (error) {
+      try {
+        closeSync(fd)
+      } catch {}
+      try {
+        unlinkSync(name)
+      } catch {}
+      throw error
+    }
+  }
+  throw new Error("could not create a temporary file")
+}
+
+/**
+ * Writes one file into the current directory. The content goes through an exclusively created
+ * handle, the entry is renamed into place, and its identity is checked afterwards. A symlink that
+ * appears in the window is replaced by the rename or removed by the check, never followed.
+ * @internal
+ */
+function placeText(
+  name: string,
+  text: string,
+  beforeRename?: (name: string, temp: string) => void,
+  label = name,
+) {
+  const temp = writeTempFile(text)
+  try {
+    if (pathExists(name)) {
+      throw new Error(`refusing to overwrite ${label}`)
+    }
+    beforeRename?.(name, temp.name)
+    renameSync(temp.name, name)
+    let placed
+    try {
+      placed = lstatSync(name, { bigint: true })
+    } catch {
+      throw new Error(`refusing to write through ${name}: it changed`)
+    }
+    if (
+      placed.isSymbolicLink() ||
+      !placed.isFile() ||
+      !sameIdentity({ dev: placed.dev, ino: placed.ino }, temp)
+    ) {
+      try {
+        unlinkSync(name)
+      } catch {}
+      throw new Error(`refusing to write through ${name}: it changed`)
+    }
+  } catch (error) {
+    try {
+      unlinkSync(temp.name)
+    } catch {}
     throw error
   }
 }
 
-/** Copies staged files into a real directory that is already inside the project. @internal */
-function mergeContents(source: string, label: string) {
-  for (const entry of readdirSync(source, { withFileTypes: true })) {
-    const from = join(source, entry.name)
-    const to = entry.name
-    if (entry.isDirectory()) {
-      let stat
-      try {
-        stat = lstatSync(to, { bigint: true })
-      } catch {
-        mkdirSync(to)
-        stat = lstatSync(to, { bigint: true })
-      }
-      if (stat.isSymbolicLink() || !stat.isDirectory()) {
-        throw new Error(`refusing to overwrite ${label}/${entry.name}`)
-      }
-      const held = holdDirectory(to)
-      process.chdir(to)
-      try {
-        if (!sameIdentity(currentIdentity(), held.identity)) {
-          throw new Error(`refusing to write through "${label}/${entry.name}": it changed`)
+/** Writes grouped files into the current directory, creating real subdirectories as needed. @internal */
+function placeEntries(
+  entries: Map<string, string>,
+  beforeRename?: (name: string, temp: string) => void,
+  label = "",
+) {
+  for (const [path, text] of entries) {
+    const segments = path.split(/[\\/]+/).filter(Boolean)
+    const name = segments.pop()
+    if (!name) {
+      continue
+    }
+    let depth = 0
+    try {
+      for (const segment of segments) {
+        let stat
+        try {
+          stat = lstatSync(segment, { bigint: true })
+        } catch {
+          mkdirSync(segment)
+          stat = lstatSync(segment, { bigint: true })
         }
-        mergeContents(join("..", from), `${label}/${entry.name}`)
-      } finally {
-        process.chdir("..")
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new Error(`refusing to overwrite ${segment}`)
+        }
+        const held = holdDirectory(segment)
+        process.chdir(segment)
+        depth++
         closeSync(held.fd)
+        if (!sameIdentity(currentIdentity(), held.identity)) {
+          throw new Error(`refusing to write through "${segment}": it changed`)
+        }
       }
-    } else {
-      if (pathExists(to)) {
-        throw new Error(`refusing to overwrite ${label}/${entry.name}`)
+      placeText(name, text, beforeRename, label ? `${label}/${path}` : name)
+    } finally {
+      for (let index = 0; index < depth; index++) {
+        process.chdir("..")
       }
-      renameSync(from, to)
     }
   }
 }
 
-/** Places a staged directory, merging into a real directory already inside the project. @internal */
+/** Places a top-level directory, writing into it when it is a real directory. @internal */
 function placeDirectory(
-  staging: string,
   name: string,
+  entries: Map<string, string>,
   target: Identity,
-  beforeRename?: (name: string) => void,
+  beforeRename?: (name: string, temp: string) => void,
 ) {
-  beforeRename?.(name)
+  beforeRename?.(name, "")
   let stat
   try {
     stat = lstatSync(name, { bigint: true })
   } catch {
-    renameSync(join(staging, name), name)
-    return
+    mkdirSync(name)
+    stat = lstatSync(name, { bigint: true })
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error(`refusing to overwrite ${name}`)
@@ -195,7 +283,7 @@ function placeDirectory(
     if (!sameIdentity(currentIdentity(), held.identity)) {
       throw new Error(`refusing to write through "${name}": it changed`)
     }
-    mergeContents(join("..", staging, name), name)
+    placeEntries(entries, beforeRename, name)
   } finally {
     process.chdir("..")
     closeSync(held.fd)
@@ -247,7 +335,7 @@ async function scaffold(
   directory: string,
   options: {
     example?: string
-    beforeRename?: (name: string) => void
+    beforeRename?: (name: string, temp: string) => void
   } = {},
 ) {
   const target = resolve(directory)
@@ -265,8 +353,8 @@ async function scaffold(
   }
   files.set("package.json", packageJson(nameOf(target)))
 
-  const entries = stagedEntries(files)
-  for (const [name, isDirectory] of entries) {
+  const groups = groupFiles(files)
+  for (const [name, group] of groups) {
     const destination = join(target, name)
     let stat
     try {
@@ -277,14 +365,13 @@ async function scaffold(
     if (stat.isSymbolicLink()) {
       throw new Error(`refusing to write through ${destination}: it is a symbolic link`)
     }
-    if (!isDirectory || !stat.isDirectory()) {
+    if (!group.directory || !stat.isDirectory()) {
       throw new Error(`refusing to overwrite ${name}`)
     }
   }
 
   mkdirSync(target, { recursive: true })
   const originalCwd = process.cwd()
-  let staging: string | undefined
   let targetFd: number | undefined
   try {
     const held = holdDirectory(target)
@@ -293,30 +380,14 @@ async function scaffold(
     if (!sameIdentity(currentIdentity(), held.identity)) {
       throw new Error(`refusing to write through ${target}: it changed`)
     }
-    staging = mkdtempSync(".tui-init-")
-    const stagingDirectory = staging
-    await Promise.all(
-      [...files].map(async ([path, text]) => {
-        const to = join(stagingDirectory, path)
-        await mkdir(dirname(to), { recursive: true })
-        await writeFile(to, text)
-      }),
-    )
-    for (const [name, isDirectory] of entries) {
-      if (isDirectory) {
-        placeDirectory(stagingDirectory, name, held.identity, options.beforeRename)
+    for (const [name, group] of groups) {
+      if (group.directory) {
+        placeDirectory(name, group.entries, held.identity, options.beforeRename)
       } else {
-        placeFile(stagingDirectory, name, options.beforeRename)
+        placeText(name, group.text, options.beforeRename)
       }
     }
   } finally {
-    if (staging) {
-      try {
-        rmSync(staging, { recursive: true, force: true })
-      } catch {
-        // The staging directory is disposable.
-      }
-    }
     try {
       process.chdir(originalCwd)
     } catch {
