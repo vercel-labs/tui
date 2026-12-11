@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, test } from "node:test"
 import { createTestApp } from "../src/app/app.ts"
-import { createCells, write } from "../src/cells/cells.ts"
+import { createCells, rowText, write } from "../src/cells/cells.ts"
 import { createRenderer } from "../src/cells/renderer.ts"
 import { createStyles } from "../src/cells/style.ts"
 import { describe, listExamples } from "../src/cli/examples.ts"
@@ -600,6 +600,46 @@ test("a screen keeps what a renderer writes to a terminal", () => {
   write(cells, 0, 0, "Plane", 0)
   screen.write(renderer.render(cells, null))
   assert.equal(screen.row(0), "Plane text")
+})
+
+/** A ten-column screen that took `first` and then `second`, a cluster at either end whole. */
+function screenWritten(first: string, second: string) {
+  const screen = createScreen(10, 2)
+  screen.write(first)
+  screen.write(second)
+  screen.end()
+  return screen
+}
+
+test("a screen takes both halves of a wide character it writes over", () => {
+  // Writing over either half of 中 leaves a space where the other half was.
+  assert.equal(screenWritten("中B", "\x1b[1GA").row(0), "A B")
+  assert.equal(screenWritten("中B", "\x1b[1;2HA").row(0), " AB")
+  // Its cluster goes with it when the wide character is one of several code points.
+  assert.equal(screenWritten("👩‍💻B", "\x1b[1GA").row(0), "A B")
+  assert.equal(screenWritten("👩‍💻B", "\x1b[1;2HA").row(0), " AB")
+  // A wide character written over another's left half clears the right half too.
+  assert.equal(screenWritten("A中Z", "\x1b[1G中").row(0), "中 Z")
+
+  // Erasing one half erases the other: what's left never keeps half a character.
+  assert.equal(screenWritten("中B", "\x1b[1;2H\x1b[1X").row(0), "  B")
+  assert.equal(screenWritten("A中B", "\x1b[1;2H\x1b[1X").row(0), "A  B")
+  assert.equal(screenWritten("中中B", "\x1b[1;3H\x1b[1K").row(0), "    B")
+  assert.equal(screenWritten("中B", "\x1b[1;2H\x1b[K").row(0), "")
+
+  // The cells it draws to keep each character's width: a lone half leaves stale cells behind.
+  const cells = createCells(10, 2)
+  write(cells, 0, 0, "XXXXXXXXXX", 0)
+  screenWritten("中B", "\x1b[1;2HA").draw(cells, createStyles(), {
+    x: 0,
+    y: 0,
+    columns: 10,
+    rows: 2,
+  })
+  assert.deepEqual(
+    [rowText(cells, 0), Array.from(cells.widths.slice(0, 3))],
+    [" AB       ", [1, 1, 1]],
+  )
 })
 
 test("a screen moves, erases, wraps and scrolls as a terminal does", () => {

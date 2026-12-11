@@ -71,7 +71,25 @@ function createScreen(columns: number, rows: number) {
   let styled: Styles | null = null
   let ids: Map<number, number>[] = []
 
+  /** Blanks the other half of a wide character that writing over `at` breaks, as `cells` does. */
+  function release(at: number) {
+    const start = at - (at % width)
+    const code = chars[at] ?? SPACE
+    if (code === CONTINUATION && at > start) {
+      chars[at - 1] = SPACE
+      clusters.delete(at - 1)
+    } else if (code !== CONTINUATION && at + 1 < start + width && chars[at + 1] === CONTINUATION) {
+      chars[at + 1] = SPACE
+      clusters.delete(at + 1)
+    }
+  }
+
   function blank(from: number, to: number) {
+    if (to > from) {
+      // A wide character keeps both its cells or neither, at either end of what's erased.
+      release(from)
+      release(to - 1)
+    }
     if (bg !== DEFAULT && to > from) {
       painted = true
     }
@@ -126,8 +144,16 @@ function createScreen(columns: number, rows: number) {
     const at = y * width + x
     const first = text.codePointAt(start) ?? SPACE
     const single = start + (first > 0xffff ? 2 : 1) === end
+    // Each half of a wide character it writes over goes with the other.
+    release(at)
+    if (cellWidth === 2 && x + 1 < width) {
+      release(at + 1)
+    }
     if (clusters.size) {
       clusters.delete(at)
+      if (cellWidth === 2) {
+        clusters.delete(at + 1)
+      }
     }
     if (single) {
       chars[at] = first
