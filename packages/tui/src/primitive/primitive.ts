@@ -520,9 +520,12 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
   function Root(frame: Frame, props: Props, body: (root: Part<State, Api, Props>) => void) {
     const base = props.id ?? definition.name
     let id = base
-    for (let count = 2; frame.seen.has(id); count++) {
+    let count = frame.seenNext.get(base) ?? 2
+    while (frame.seen.has(id)) {
       id = `${base}#${count}`
+      count++
     }
+    frame.seenNext.set(base, count)
     frame.seen.add(id)
     const key = `${frame.serial}/${id}`
     let instance = instances.get(key)

@@ -246,6 +246,8 @@ interface Frame {
   generation: number
   /** @internal The components drawn this frame, by id. */
   seen: Set<string>
+  /** @internal The next dedup suffix to try for each id base drawn this frame. */
+  seenNext: Map<string, number>
   /** @internal */
   trapDepth: number
   /** @internal The ids of the open traps, outermost first. */
@@ -331,6 +333,7 @@ function createFrame(
     serial: serials++,
     generation: 0,
     seen: new Set(),
+    seenNext: new Map(),
     trapDepth: 0,
     trapIds: [],
     layers: [],

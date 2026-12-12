@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  Button,
   CheckboxGroup,
   type CommitDetails,
   createTestApp,
@@ -419,6 +420,50 @@ test("a disabled item takes no clicks or press, and the component can skip it", 
   assert.deepEqual(pressed, ["b"], "a click on a disabled item does nothing")
   app.click(2, 1)
   assert.deepEqual(pressed, ["b", "b"], "a click on an enabled item presses it")
+})
+
+test("unnamed repeats of a component do not rescan the ids seen this frame", () => {
+  class CountingSet extends Set<string> {
+    probes = 0
+    has(value: string) {
+      this.probes++
+      return super.has(value)
+    }
+  }
+  const count = 120
+  const app = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame) => {
+      for (let index = 0; index < count; index++) {
+        Button.Root(frame, { label: "B" }, () => {})
+      }
+    },
+  })
+  const seen = new CountingSet()
+  app.frame.seen = seen
+  app.frame.redraw()
+  app.settle()
+  assert.ok(seen.probes < count * 3, `${seen.probes} seen probes for ${count} unnamed buttons`)
+  assert.equal(seen.size, count)
+  assert.ok(seen.has("button#120"), "the last button keeps its positional id")
+
+  const clash = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame) => {
+      Button.Root(frame, { id: "button#2", label: "B" }, () => {})
+      for (let index = 0; index < 3; index++) {
+        Button.Root(frame, { label: "B" }, () => {})
+      }
+    },
+  })
+  clash.screen()
+  assert.deepEqual(
+    [...clash.frame.seen].toSorted(),
+    ["button", "button#2", "button#3", "button#4"],
+    "an explicit button#2 is skipped by the unnamed sequence",
+  )
 })
 
 test("CommitDetails names a settled change, with no way to cancel it", () => {
