@@ -173,6 +173,11 @@ function listenForAgents(
     // Nothing was there.
   }
   server = createServer((socket) => {
+    // A client that hangs up before the answer is written fails its own socket: the app keeps
+    // running instead of taking the error down with it.
+    socket.on("error", () => {
+      socket.destroy()
+    })
     socket.on(
       "data",
       lines((line) => {
@@ -206,40 +211,94 @@ function listenForAgents(
   return stop
 }
 
-/** Asks the newest running instance, and clears out the sockets of ones that quit. */
+// A listed socket can be gone by the time it's read: a file removed as it's found sorts last
+// rather than throwing out of the listing.
+function socketMtime(path: string) {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+// Whether a request changes the app: running it twice is not the same as running it once.
+function changesApp(request: string) {
+  try {
+    return stringOf(objectOf(parseJson(request))?.tool) === "act"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What an ask found: the answer, and whether a request that changes the app went out without one.
+ * An empty answer with `unknown` set means the app may have taken the request.
+ */
+type AskOutcome = {
+  answer: string
+  unknown: boolean
+}
+
+/**
+ * Asks the newest running instance, and clears out the sockets of ones that quit. A snapshot can
+ * go to the next instance when this one hangs up; an act can't, since running it again could
+ * apply it twice.
+ */
 function ask(name: string, request: string) {
   const directory = directoryOf(name)
+  const changes = changesApp(request)
   const sockets = readdirSync(directory)
     .filter((file) => file.endsWith(".sock"))
     .map((file) => join(directory, file))
-    .toSorted((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-  return new Promise<string>((resolve) => {
+    .toSorted((a, b) => socketMtime(b) - socketMtime(a))
+  return new Promise<AskOutcome>((resolve) => {
     function next(index: number) {
       const path = sockets[index]
       if (!path) {
-        resolve("")
+        resolve({ answer: "", unknown: false })
         return
       }
       const socket = createConnection(path)
-      let answered = false
-      socket.on(
-        "data",
-        lines((line) => {
-          answered = true
+      let settled = false
+      let connected = false
+      // One answer settles a socket: a line. A peer that quits first sends no data at all, so a
+      // close, an end, or an error settles it too, and the next socket gets the request.
+      function settle(answer: string | null) {
+        if (settled) {
+          return
+        }
+        settled = true
+        if (answer !== null) {
           socket.end()
-          resolve(line)
-        }),
-      )
-      socket.on("error", () => {
-        if (!answered) {
+          resolve({ answer, unknown: false })
+          return
+        }
+        socket.destroy()
+        if (!connected) {
+          // Nobody accepted it: the file is left from an instance that quit.
           try {
             unlinkSync(path)
           } catch {
             // Already gone.
           }
-          next(index + 1)
+        } else if (changes) {
+          // A peer took the request and quit before answering it: whether it ran is unknown, and
+          // the next instance must not run it again.
+          resolve({ answer: "", unknown: true })
+          return
         }
+        next(index + 1)
+      }
+      socket.on("connect", () => {
+        connected = true
       })
+      socket.on(
+        "data",
+        lines((line) => settle(line)),
+      )
+      socket.on("end", () => settle(null))
+      socket.on("close", () => settle(null))
+      socket.on("error", () => settle(null))
       socket.write(`${request}\n`)
     }
     next(0)
@@ -280,15 +339,25 @@ function serveMcp(name: string) {
       fail(id, -32602, `no tool "${tool}"`)
       return
     }
-    const answer = await ask(name, JSON.stringify({ tool, input }))
-    if (!answer) {
+    const outcome = await ask(name, JSON.stringify({ tool, input }))
+    if (outcome.unknown) {
+      reply(
+        id,
+        text(
+          `${name} quit before answering the act, so whether it ran is unknown. Take a snapshot once it's running again to see what changed.`,
+          true,
+        ),
+      )
+      return
+    }
+    if (!outcome.answer) {
       reply(
         id,
         text(`${name} isn't running. Start it in a terminal, then call ${tool} again.`, true),
       )
       return
     }
-    reply(id, text(answer, false))
+    reply(id, text(outcome.answer, false))
   }
 
   const read = lines((line) => {
