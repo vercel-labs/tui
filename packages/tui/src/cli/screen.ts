@@ -86,12 +86,17 @@ function createScreen(columns: number, rows: number) {
 
   function blank(from: number, to: number) {
     if (to > from) {
-      // A wide character keeps both its cells or neither, at either end of what's erased.
-      release(from)
-      release(to - 1)
-    }
-    if (bg !== DEFAULT && to > from) {
-      painted = true
+      // A wide character keeps both its cells or neither: erasing one half erases the other, and
+      // the styles of the half not named go with it.
+      if (chars[from] === CONTINUATION && from % width !== 0) {
+        from--
+      }
+      if (to < size && chars[to] === CONTINUATION && to % width !== 0) {
+        to++
+      }
+      if (bg !== DEFAULT) {
+        painted = true
+      }
     }
     chars.fill(SPACE, from, to)
     foregrounds.fill(DEFAULT, from, to)
@@ -151,7 +156,7 @@ function createScreen(columns: number, rows: number) {
     }
     if (clusters.size) {
       clusters.delete(at)
-      if (cellWidth === 2) {
+      if (cellWidth === 2 && x + 1 < width) {
         clusters.delete(at + 1)
       }
     }

@@ -642,6 +642,45 @@ test("a screen takes both halves of a wide character it writes over", () => {
   )
 })
 
+/** 中 in bold red, then `second`, drawn onto a row of unstyled cells: a style left behind shows. */
+function erasedInto(second: string) {
+  const cells = createCells(10, 2)
+  write(cells, 0, 0, "XXXXXXXXXX", 0)
+  screenWritten("\x1b[1;41m中\x1b[0mB", second).draw(cells, createStyles(), {
+    x: 0,
+    y: 0,
+    columns: 10,
+    rows: 2,
+  })
+  return { row: rowText(cells, 0), styles: Array.from(cells.styles.slice(0, 2)) }
+}
+
+test("a screen erases the styles of both halves of a wide character", () => {
+  // Either half erased is both: the half not named loses its bold red background with its text.
+  assert.deepEqual(erasedInto("\x1b[1;2H\x1b[1X"), { row: "  B       ", styles: [0, 0] })
+  assert.deepEqual(erasedInto("\x1b[1;1H\x1b[1X"), { row: "  B       ", styles: [0, 0] })
+
+  // The background the erasing happens in covers both cells, as it covers any other cell.
+  const blue = erasedInto("\x1b[1;2H\x1b[44m\x1b[1X")
+  assert.notEqual(blue.styles[0], 0, "the erase's own background is drawn")
+  assert.equal(blue.styles[1], blue.styles[0], "both halves are erased into it")
+})
+
+test("a wide character on a one-column screen keeps the cluster below it", () => {
+  // One column wide, a wide character always wraps, so it writes over the row below its own:
+  // the row after that keeps what it had.
+  const screen = createScreen(1, 3)
+  screen.write("\x1b[3;1He\u0301")
+  screen.end()
+  assert.equal(screen.row(2), "e\u0301", "the cluster is on the last row")
+  screen.write("\x1b[1;1H中")
+  screen.end()
+  assert.deepEqual(
+    [0, 1, 2].map((row) => screen.row(row)),
+    ["", "中", "e\u0301"],
+  )
+})
+
 test("a screen moves, erases, wraps and scrolls as a terminal does", () => {
   const screen = createScreen(10, 3)
   screen.write("one\ntwo\r\nthree")
