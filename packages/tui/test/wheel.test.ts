@@ -196,6 +196,55 @@ test("the wheel bubbles to the scrollable part around it at an end", () => {
   assert.deepEqual(offsets, ["inner 3", "outer 3", "outer 6"])
 })
 
+test("a controlled scroll area takes the wheel and its keys, not the parts around it", () => {
+  let inner = 0
+  let outer = 0
+  const appKeys: string[] = []
+  const app = createTestApp({
+    mouse: true,
+    columns: 10,
+    rows: 6,
+    keys: (key) => {
+      appKeys.push(key.name)
+      return false
+    },
+    view: (frame) =>
+      ScrollArea.Root(
+        frame,
+        { id: "outer", total: 30, offset: outer, onOffsetChange: (value) => (outer = value) },
+        (outerRoot) =>
+          ScrollArea.Viewport(outerRoot, frame.rect, () => {
+            ScrollArea.Root(
+              frame,
+              {
+                id: "inner",
+                lines: Array.from({ length: 10 }, (_, index) => `line ${index}`),
+                offset: inner,
+                onOffsetChange: (value) => (inner = value),
+              },
+              (innerRoot) => ScrollArea.Viewport(innerRoot, { x: 0, y: 0, columns: 10, rows: 3 }),
+            )
+          }),
+      ),
+  })
+  assert.equal(app.focused(), "outer/viewport")
+  app.wheel(1, 1, "down")
+  assert.equal(inner, 3)
+  assert.equal(outer, 0, "only the inner view scrolled")
+  assert.deepEqual(text(app.screen()).slice(0, 3), ["line 3", "line 4", "line 5"])
+  assert.deepEqual(appKeys, [], "the wheel reached no further than the inner view")
+  app.wheel(1, 1, "down")
+  app.wheel(1, 1, "down")
+  assert.equal(inner, 7, "the inner view is at its end")
+  app.wheel(1, 1, "down")
+  assert.equal(inner, 7)
+  assert.equal(outer, 3, "the report went on to the view around it")
+  assert.deepEqual(appKeys, [])
+  app.press("down")
+  assert.equal(outer, 4, "the focused view took the key")
+  assert.deepEqual(appKeys, [], "the key reached no further than the focused view")
+})
+
 test("a component that opts in takes the wheel as arrow keys", () => {
   const highlighted: string[] = []
   const app = createTestApp({

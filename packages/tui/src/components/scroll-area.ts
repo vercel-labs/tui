@@ -155,17 +155,23 @@ function createScrollArea() {
         const before = current()
         const limit = most()
         const next = Math.max(0, Math.min(limit, offset))
-        const stored = state.offset.get()
-        if (next !== stored && !state.offset.set(next, reason, key)) {
-          return false
+        if (next !== before) {
+          // The row drawn is the reference, not the stored offset: `stickToEnd` draws the end
+          // without storing it. A canceled change leaves the view where it is, and the event
+          // goes on to what's around it.
+          if (!state.offset.set(next, reason, key)) {
+            return false
+          }
+          // A controlled offset waits for its owner to pass the new row back, but the event is
+          // taken either way: it was this view's to handle.
+          if (state.offset.get() !== next) {
+            return true
+          }
         }
-        // A controlled offset waits for its owner to pass the new row back.
-        if (next === stored || state.offset.get() === next) {
-          state.shown = next
-          state.reported = next
-          state.shownTotal = total()
-          state.sticking = next >= limit
-        }
+        state.shown = next
+        state.reported = next
+        state.shownTotal = total()
+        state.sticking = next >= limit
         return current() !== before
       }
       return {

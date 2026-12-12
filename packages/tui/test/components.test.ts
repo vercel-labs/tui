@@ -439,6 +439,31 @@ test("a scroll area scrolls by row, by page and to either end, with a bar", () =
   assert.equal(app.screen()[0], "line 1   ┃")
 })
 
+test("a scroll area that sticks to the end reports Home's row", () => {
+  const changes: string[] = []
+  const app = createTestApp({
+    columns: 10,
+    rows: 4,
+    view: (frame) =>
+      ScrollArea.Root(
+        frame,
+        {
+          id: "log",
+          lines: Array.from({ length: 20 }, (_, index) => `line ${index}`),
+          stickToEnd: true,
+          onOffsetChange: (offset, details) => changes.push(`${offset} ${details.reason}`),
+        },
+        (root) => ScrollArea.Viewport(root, frame.rect),
+      ),
+  })
+  assert.deepEqual(app.screen(), ["line 16", "line 17", "line 18", "line 19  ┃"])
+  app.press("home")
+  assert.deepEqual(changes, ["0 keyboard"])
+  assert.deepEqual(app.screen(), ["line 0   ┃", "line 1", "line 2", "line 3"])
+  app.press("home")
+  assert.deepEqual(changes, ["0 keyboard"])
+})
+
 test("state lasts while a component is drawn, and resets after it isn't", () => {
   let shown = true
   const app = createTestApp({
