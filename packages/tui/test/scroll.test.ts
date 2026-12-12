@@ -1,6 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createScroll, type Key, type KeyName, type MouseAction } from "../src/index.ts"
+import {
+  controllable,
+  createScroll,
+  type Key,
+  type KeyName,
+  type MouseAction,
+  type PrimitiveContext,
+} from "../src/index.ts"
 
 function key(
   name: KeyName,
@@ -52,6 +59,33 @@ function held(initial = 0) {
   }
 }
 
+/** An offset a controlled component holds: each change is heard before it lands. */
+function owned(row: number, cancel: boolean, answer?: number) {
+  const given: { offset?: number } = { offset: row }
+  const context = {
+    id: "log",
+    props: () => given,
+    redraw: () => {},
+  } as unknown as PrimitiveContext<{ offset?: number }>
+  const changes: { next: number; reason: string }[] = []
+  const offset = controllable(
+    context,
+    "offset",
+    (props) => props.offset,
+    row,
+    (_props, next, details) => {
+      changes.push({ next, reason: details.reason })
+      if (cancel) {
+        details.cancel()
+      }
+      if (answer !== undefined) {
+        given.offset = answer
+      }
+    },
+  )
+  return { offset, changes }
+}
+
 test("a view settles its offset and clamps it to the content", () => {
   let total = 20
   const state = held()
@@ -86,6 +120,78 @@ test("stickToEnd follows new rows while the view is at the end", () => {
   assert.equal(scroll.scrollToEnd(), true)
   total = 35
   assert.equal(scroll.settle(4), 31)
+})
+
+test("scrolling away from the end reports the row stickToEnd drew", () => {
+  let value = 0
+  const writes: { next: number; reason: string }[] = []
+  const scroll = createScroll({
+    total: () => 20,
+    offset: {
+      get: () => value,
+      set: (next, reason) => {
+        const changed = next !== value
+        value = next
+        writes.push({ next, reason })
+        return changed
+      },
+    },
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.settle(5), 15, "the end is drawn without storing it")
+  assert.deepEqual(writes, [])
+  assert.equal(scroll.scrollToStart(), true)
+  assert.deepEqual(writes, [{ next: 0, reason: "imperative" }])
+  assert.equal(scroll.offset(), 0)
+  assert.equal(scroll.settle(5), 0, "the view stays at the start")
+  assert.equal(scroll.keys(key("home")), false)
+  assert.deepEqual(
+    writes,
+    [{ next: 0, reason: "imperative" }],
+    "a key at the start reports nothing",
+  )
+})
+
+test("scrollToStart takes the row stickToEnd drew when its owner accepts it", () => {
+  const owner = owned(0, false)
+  const scroll = createScroll({
+    total: () => 20,
+    offset: owner.offset,
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.settle(5), 15, "the end is drawn without storing it")
+  assert.equal(scroll.scrollToStart(), true, "the drawn row moves though the stored row didn't")
+  assert.deepEqual(owner.changes, [{ next: 0, reason: "imperative" }])
+  assert.equal(scroll.offset(), 0)
+})
+
+test("a vetoed scrollToStart leaves the row stickToEnd drew in view", () => {
+  const owner = owned(0, true)
+  const scroll = createScroll({
+    total: () => 20,
+    offset: owner.offset,
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.settle(5), 15, "the end is drawn without storing it")
+  assert.equal(scroll.scrollToStart(), false, "the owner canceled the change")
+  assert.deepEqual(owner.changes, [{ next: 0, reason: "imperative" }], "the veto is heard once")
+  assert.equal(owner.offset.get(), 0)
+  assert.equal(scroll.offset(), 15, "the view stays where it was drawn")
+})
+
+test("scrollToStart follows the row its owner answers with", () => {
+  const owner = owned(0, false, 2)
+  const scroll = createScroll({
+    total: () => 20,
+    offset: owner.offset,
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.settle(5), 15, "the end is drawn without storing it")
+  assert.equal(scroll.scrollToStart(), true)
+  assert.deepEqual(owner.changes, [{ next: 0, reason: "imperative" }])
+  assert.equal(owner.offset.get(), 2)
+  assert.equal(scroll.offset(), 2, "the view shows the owner's row, not the one asked for")
+  assert.equal(scroll.settle(5), 2, "settling keeps the owner's row")
 })
 
 test("reveal and scrollToIndex show an item", () => {

@@ -252,17 +252,28 @@ function createScroll(options: ScrollOptions) {
     const limit = limitOf(total)
     const next = Math.max(0, Math.min(limit, offset))
     const stored = options.offset.get()
-    if (next !== stored && !options.offset.set(next, reason, key)) {
-      return false
+    // `stickToEnd` draws the end row without storing it, so the row drawn can be ahead of the
+    // stored offset: report the target whenever either one moves. Writing the row it already
+    // holds returns false without a veto, and a veto leaves the view where it is.
+    if (next !== before || next !== stored) {
+      const changed = options.offset.set(next, reason, key)
+      if (options.offset.canceled?.() === true) {
+        return false
+      }
+      if (!changed && next !== stored) {
+        return false
+      }
     }
-    if (next === stored || options.offset.get() === next) {
+    // The owner can answer with a row of its own: leave `given` behind so settling follows it.
+    const after = options.offset.get()
+    if (after === next) {
       shown = next
       reported = next
       shownTotal = total
       sticking = next >= limit
+      given = after
     }
     revealAt = -1
-    given = options.offset.get()
     return current() !== before
   }
 
