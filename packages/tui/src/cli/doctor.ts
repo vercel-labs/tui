@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path"
 import { findEntry } from "./entry.ts"
 import { packageVersion } from "./files.ts"
 import { findScriptc, onPath, SCRIPTC_VERSION, scriptcVersion, shownPath } from "./scriptc.ts"
+import { printable } from "./text.ts"
 
 const DOCTOR_HELP = `Check the compiler, the native toolchain, the project, and the terminal.
 
@@ -219,9 +220,9 @@ function printReport(report: ReturnType<typeof doctorReport>) {
   lines.push(["tui", report.tui.version || "unknown"])
   const scriptcVersionText =
     report.scriptc.installed ?? (report.scriptc.path ? "unknown" : "not found")
-  lines.push(["scriptc", `${scriptcVersionText} (pinned ${report.scriptc.expected})`])
+  lines.push(["scriptc", `${printable(scriptcVersionText)} (pinned ${report.scriptc.expected})`])
   if (report.scriptc.path) {
-    lines.push(["", report.scriptc.path])
+    lines.push(["", printable(report.scriptc.path)])
   }
   lines.push(["Node.js", report.node.version])
   const toolchain = [report.toolchain.clang, report.toolchain.linker, report.toolchain.zig]
@@ -229,12 +230,12 @@ function printReport(report: ReturnType<typeof doctorReport>) {
     .join(", ")
   lines.push([
     "Toolchain",
-    `${toolchain || "missing"} (${report.toolchain.platform}-${report.toolchain.arch})`,
+    `${printable(toolchain) || "missing"} (${report.toolchain.platform}-${report.toolchain.arch})`,
   ])
   if (report.project.package) {
     const state = report.project.typeModule ? '"type": "module"' : 'missing "type": "module"'
-    const entry = report.project.entry ? `, entry: ${report.project.entry}` : ""
-    lines.push(["Project", `${report.project.name ?? "unnamed"} (${state}${entry})`])
+    const entry = report.project.entry ? `, entry: ${printable(report.project.entry)}` : ""
+    lines.push(["Project", `${printable(report.project.name ?? "unnamed")} (${state}${entry})`])
   }
   const size =
     report.terminal.columns && report.terminal.rows
@@ -276,7 +277,7 @@ async function doctorCommand(args: readonly string[]) {
     printReport(report)
     for (const check of report.checks) {
       if (!check.ok && check.detail) {
-        console.error(`tui: ${check.detail}`)
+        console.error(`tui: ${printable(check.detail)}`)
       }
     }
   }

@@ -13,6 +13,7 @@ import {
 } from "./build.ts"
 import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
 import { CommandError } from "./scriptc.ts"
+import { printable } from "./text.ts"
 
 const RUN_HELP = `Build the app and run the executable.
 
@@ -181,9 +182,9 @@ async function runNativeCommand(args: readonly string[]) {
       return code
     }
     if (!existsSync(out)) {
-      throw new CommandError(`the build did not write ${out}`)
+      throw new CommandError(`the build did not write ${printable(out)}`)
     }
-    process.stderr.write(`Running ${out}\n`)
+    process.stderr.write(`Running ${printable(out)}\n`)
     return await runProgram(out, options.program, cwd)
   } finally {
     try {

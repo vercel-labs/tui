@@ -8,6 +8,7 @@ import { scaffold } from "./init.ts"
 import { runLauncher } from "./launcher.ts"
 import { runNativeCommand } from "./run-native.ts"
 import { removeExamples, runExample } from "./run.ts"
+import { printable } from "./text.ts"
 
 const HELP = `tui runs its examples, scaffolds projects, and builds apps.
 
@@ -109,10 +110,10 @@ async function initCommand(args: readonly string[]) {
   const directory = positional[0] ?? "."
   const written = await scaffold(directory, { example })
   const shown = relative(process.cwd(), directory) || "."
-  console.log(`Created ${written.join(", ")} in ${shown}\n`)
+  console.log(`Created ${written.join(", ")} in ${printable(shown)}\n`)
   console.log("Next steps:")
   if (shown !== ".") {
-    console.log(`  cd ${shown}`)
+    console.log(`  cd ${printable(shown)}`)
   }
   console.log("  npm install")
   console.log("  npm run dev      # run on Node.js 24 or later")
@@ -126,7 +127,7 @@ async function runExampleCommand(name: string) {
   const examples = allExamples()
   const example = name.replace(/\.ts$/, "")
   if (!examples.some((candidate) => candidate.name === example)) {
-    console.error(`tui: no example named "${name}"`)
+    console.error(`tui: no example named "${printable(name)}"`)
     console.error("Run npx tui to list the examples.")
     return 1
   }
@@ -234,7 +235,7 @@ async function main(argv: readonly string[]) {
     }
     if (command === "dev" || command === "test") {
       console.error(
-        `tui: "${command}" arrives with the next compiler release. Run "node app.ts" to run your app now.`,
+        `tui: "${printable(command)}" arrives with the next compiler release. Run "node app.ts" to run your app now.`,
       )
       process.exitCode = 1
       return
@@ -247,15 +248,15 @@ async function main(argv: readonly string[]) {
     }
     const next = suggestion(command)
     if (next) {
-      console.error(`tui: unknown command "${command}". Did you mean "${next}"?`)
+      console.error(`tui: unknown command "${printable(command)}". Did you mean "${next}"?`)
     } else {
-      console.error(`tui: unknown command or example "${command}".`)
+      console.error(`tui: unknown command or example "${printable(command)}".`)
       console.error('Run "npx tui --help" or "npx tui examples".')
     }
     process.exitCode = 1
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    console.error(`tui: ${message}`)
+    console.error(`tui: ${printable(message)}`)
     const exitCode = (error as { exitCode?: unknown }).exitCode
     process.exitCode = typeof exitCode === "number" ? exitCode : 1
   }

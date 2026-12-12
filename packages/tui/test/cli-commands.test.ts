@@ -29,6 +29,7 @@ const repositoryRoot = resolve(packageRoot, "..", "..")
 const bin = join(packageRoot, "bin", "tui.js")
 const root = mkdtempSync(join(tmpdir(), "tui-commands-"))
 const posix = process.platform !== "win32"
+const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/
 
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -157,6 +158,15 @@ test("build maps to scriptc build with release defaults", { skip: !posix }, () =
     'process.env.NODE_ENV="production"',
   ])
   assert.match(call?.nodeOptions ?? "", /--max-old-space-size=\d+/)
+})
+
+test("build names a project entry without its control characters", { skip: !posix }, () => {
+  const directory = project("build-control")
+  writeFileSync(join(directory, "ap\u001bp.ts"), "export {}\n")
+  const result = cli(["build", "ap\u001bp.ts"], { cwd: directory, env: fakeEnv })
+  assert.equal(result.status, 0, result.stderr)
+  assert.doesNotMatch(result.stderr, CONTROL)
+  assert.match(result.stderr, /Building app\.ts to \.\/app\b/)
 })
 
 test("build passes dev, speed, size, strip, defines, and json", { skip: !posix }, () => {
@@ -501,6 +511,18 @@ test("run builds a dev executable and forwards program arguments", { skip: !posi
   assert.equal(args[args.indexOf("--optimization") + 1], "dev")
 })
 
+test("run names the built program without its control characters", { skip: !posix }, () => {
+  const directory = project("run-control")
+  writeFileSync(join(directory, "ap\u001bp.ts"), "export {}\n")
+  const result = cli(["run", "ap\u001bp.ts"], {
+    cwd: directory,
+    env: { ...fakeEnv, FAKE_SCRIPTC_OUT: "1" },
+  })
+  assert.equal(result.status, 7, result.stderr)
+  assert.doesNotMatch(result.stderr, CONTROL)
+  assert.match(result.stderr, /Running .*\/app\n/)
+})
+
 test("run stops before running when the build fails", { skip: !posix }, () => {
   const directory = project("run-build-fail")
   const result = cli(["run"], { cwd: directory, env: { ...fakeEnv, FAKE_SCRIPTC_EXIT: "4" } })
@@ -542,6 +564,19 @@ test("doctor --json reports the compiler, toolchain, and project", { skip: !posi
   assert.match(report.toolchain.linker, /ld\.lld 18\.1\.0/)
   assert.equal(report.project.typeModule, true)
   assert.equal(report.project.entry, "app.ts")
+})
+
+test("doctor prints a project name without its control characters", { skip: !posix }, () => {
+  const directory = join(root, "doctor-control")
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(
+    join(directory, "package.json"),
+    JSON.stringify({ name: "evil\u001b[31mred\u009b\u007f", type: "module" }),
+  )
+  writeFileSync(join(directory, "app.ts"), "export {}\n")
+  const result = cli(["doctor"], { cwd: directory, env: fakeEnv })
+  assert.doesNotMatch(result.stdout, CONTROL)
+  assert.match(result.stdout, /Project\s+evil\[31mred \("type": "module", entry: app\.ts\)/)
 })
 
 test("doctor fails when the compiler override is missing", { skip: !posix }, () => {
