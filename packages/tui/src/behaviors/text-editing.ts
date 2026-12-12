@@ -51,14 +51,22 @@ function wordAfter(text: string, index: number) {
 }
 
 function wordBefore(text: string, index: number) {
-  let at = index
-  while (at > 0 && !isWordChar(text[before(text, at)] ?? "")) {
-    at = before(text, at)
+  // One pass over the clusters to the cursor: rescanning from the start at every step back makes a long word quadratic.
+  let at = 0
+  let start = 0
+  let word = false
+  while (at < index && at < text.length) {
+    if (isWordChar(text[at] ?? "")) {
+      if (!word) {
+        start = at
+        word = true
+      }
+    } else {
+      word = false
+    }
+    at = clusterEnd(clusterAt(text, at))
   }
-  while (at > 0 && isWordChar(text[before(text, at)] ?? "")) {
-    at = before(text, at)
-  }
-  return at
+  return start
 }
 
 function editText(state: TextEditingState, key: Key) {

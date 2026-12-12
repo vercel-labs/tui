@@ -471,6 +471,27 @@ test("text editing moves by word and deletes by word", () => {
   assert.equal(edit({ value: "", cursor: 0 }, key("backspace")), null)
 })
 
+test("moving back over a long word reads the line once, not once per character", () => {
+  const { edit } = createTextEditing()
+  const value = "a".repeat(8000)
+  const original = String.prototype.charCodeAt
+  let scans = 0
+  // oxlint-disable-next-line no-extend-native -- counting reads during this one move, restored below
+  String.prototype.charCodeAt = function (at) {
+    scans++
+    return original.call(this, at)
+  }
+  let cursor = -1
+  try {
+    cursor = edit({ value, cursor: value.length }, key("char", "b", { alt: true }))?.cursor ?? -1
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restoring the original read
+    String.prototype.charCodeAt = original
+  }
+  assert.equal(cursor, 0)
+  assert.ok(scans < value.length * 4, `${scans} character reads to move back over one word`)
+})
+
 test("typeahead matches labels whatever the case of the keys", () => {
   const typeahead = createTypeahead({ now: () => 0 })
   const values = ["apple", "banana"]
