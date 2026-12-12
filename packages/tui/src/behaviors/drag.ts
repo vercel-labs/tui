@@ -45,66 +45,76 @@ interface DragOptions {
 function createDrag(options: DragOptions) {
   const threshold = Math.max(0, options.threshold ?? 0)
   const button: MouseButton = options.button ?? "left"
-  const sample: DragSample = {
-    x: 0,
-    y: 0,
-    startX: 0,
-    startY: 0,
-    dx: 0,
-    dy: 0,
-    stepX: 0,
-    stepY: 0,
-    key: null as unknown as Key,
-  }
+  // A sample always comes from a press, so the first press builds it with that key.
+  let sample: DragSample | null = null
   let active = false
   let started = false
   let activeFrame: Frame | null = null
   let lastX = 0
   let lastY = 0
 
-  function finish(canceled: boolean) {
-    if (!active) {
+  function sampleFor(key: Key) {
+    if (sample) {
+      return sample
+    }
+    const created: DragSample = {
+      x: 0,
+      y: 0,
+      startX: 0,
+      startY: 0,
+      dx: 0,
+      dy: 0,
+      stepX: 0,
+      stepY: 0,
+      key,
+    }
+    sample = created
+    return created
+  }
+
+  function finish(target: DragSample | null, canceled: boolean) {
+    if (!active || !target) {
       return
     }
     active = false
     if (started) {
       started = false
-      options.onEnd?.(sample, canceled)
+      options.onEnd?.(target, canceled)
     }
     activeFrame?.releasePointer?.()
     activeFrame = null
   }
 
-  function update(key: Key, x: number, y: number) {
-    sample.key = key
-    sample.x = x
-    sample.y = y
-    sample.dx = x - sample.startX
-    sample.dy = y - sample.startY
-    sample.stepX = x - lastX
-    sample.stepY = y - lastY
+  function update(target: DragSample, key: Key, x: number, y: number) {
+    target.key = key
+    target.x = x
+    target.y = y
+    target.dx = x - target.startX
+    target.dy = y - target.startY
+    target.stepX = x - lastX
+    target.stepY = y - lastY
     lastX = x
     lastY = y
   }
 
-  function move(key: Key, x: number, y: number) {
+  function move(target: DragSample, key: Key, x: number, y: number) {
     if (!active) {
       return false
     }
-    update(key, x, y)
+    update(target, key, x, y)
     if (!started) {
-      const distance = Math.max(Math.abs(sample.dx), Math.abs(sample.dy))
+      const distance = Math.max(Math.abs(target.dx), Math.abs(target.dy))
       if (distance < threshold) {
         return true
       }
       started = true
-      if (options.onStart?.(sample) === false) {
-        finish(true)
+      if (options.onStart?.(target) === false) {
+        finish(target, true)
         return true
       }
     }
     if (started) {
-      options.onMove(sample)
+      options.onMove(target)
     }
     return true
   }
@@ -118,20 +128,21 @@ function createDrag(options: DragOptions) {
       if (report.action !== "press" || report.button !== button) {
         return false
       }
+      const target = sampleFor(key)
       active = true
       activeFrame = frame
       started = threshold === 0
       lastX = report.x
       lastY = report.y
-      sample.x = report.x
-      sample.y = report.y
-      sample.startX = report.x
-      sample.startY = report.y
-      sample.dx = 0
-      sample.dy = 0
-      sample.stepX = 0
-      sample.stepY = 0
-      sample.key = key
+      target.x = report.x
+      target.y = report.y
+      target.startX = report.x
+      target.startY = report.y
+      target.dx = 0
+      target.dy = 0
+      target.stepX = 0
+      target.stepY = 0
+      target.key = key
       installPointerCapture(frame)
       frame.capturePointer?.(
         (next) => {
@@ -140,22 +151,22 @@ function createDrag(options: DragOptions) {
             return false
           }
           if (now.action === "release") {
-            update(next, now.x, now.y)
-            finish(false)
+            update(target, next, now.x, now.y)
+            finish(target, false)
             return true
           }
           if (now.action === "drag" || now.action === "move") {
-            return move(next, now.x, now.y)
+            return move(target, next, now.x, now.y)
           }
           return true
         },
         {
           cancelOnEscape: options.cancelOnEscape === true,
-          onCancel: () => finish(true),
+          onCancel: () => finish(target, true),
         },
       )
-      if (started && options.onStart?.(sample) === false) {
-        finish(true)
+      if (started && options.onStart?.(target) === false) {
+        finish(target, true)
       }
       return true
     }
@@ -168,7 +179,7 @@ function createDrag(options: DragOptions) {
     /** Whether a drag is active. */
     isDragging: () => active,
     /** Ends an active drag as canceled. */
-    cancel: () => finish(true),
+    cancel: () => finish(sample, true),
   }
 }
 
