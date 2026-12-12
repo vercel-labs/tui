@@ -571,9 +571,8 @@ function addressAt(source: string, start: number, hasClose: boolean) {
 }
 
 /** A link at `open`, a `[`: its text, its address, and the index of the `)` that ends it. */
-function linkAt(source: string, open: number, hasClose: boolean) {
+function linkAt(source: string, open: number, label: number, hasClose: boolean) {
   // The text runs to the first `]`, and only a `(` right after it makes the link.
-  const label = source.indexOf("]", open + 1)
   if (label < 0 || source[label + 1] !== "(") {
     return null
   }
@@ -641,6 +640,11 @@ function inline(source: string, flags: number, out: Piece[]) {
   let underTwo = 0
   let underThree = 0
   let tildeTwo = 0
+  // Where the search for a link label's `]` stopped, and the label whose address already
+  // failed: many `[` before one `]` reuse both instead of rescanning to the end for each.
+  let bracketFrom = -1
+  let bracketFound = -1
+  let failedLabel = -1
 
   /**
    * Where `char` repeated `run` times closes first at or after `from`, or -1: a closer follows
@@ -700,6 +704,34 @@ function inline(source: string, flags: number, out: Piece[]) {
     return close
   }
 
+  /**
+   * The first `]` at or after `open + 1`, or -1. Openers come in order, so the cached search
+   * answers while it started no later than this opener and its `]` is at or after it, or
+   * there is none to the end of the text.
+   */
+  function labelAt(open: number) {
+    const from = open + 1
+    if (bracketFrom >= 0 && bracketFrom <= from && (bracketFound < 0 || bracketFound >= from)) {
+      return bracketFound
+    }
+    bracketFrom = from
+    bracketFound = source.indexOf("]", from)
+    return bracketFound
+  }
+
+  /** The link at `open`, or null: a label whose address failed once fails for every `[` on it. */
+  function linkAtOpen(open: number) {
+    const label = labelAt(open)
+    if (label < 0 || source[label + 1] !== "(" || label === failedLabel) {
+      return null
+    }
+    const link = linkAt(source, open, label, hasClose)
+    if (link === null) {
+      failedLabel = label
+    }
+    return link
+  }
+
   let index = 0
   while (index < source.length) {
     const char = source[index] ?? ""
@@ -757,7 +789,7 @@ function inline(source: string, flags: number, out: Piece[]) {
       continue
     }
     if (char === "[" || (char === "!" && source[index + 1] === "[")) {
-      const link = linkAt(source, char === "[" ? index : index + 1, hasClose)
+      const link = linkAtOpen(char === "[" ? index : index + 1)
       if (link) {
         flush()
         emitLink(link, flags, out)

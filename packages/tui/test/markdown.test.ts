@@ -121,6 +121,50 @@ test("an image links its alt text to the address", () => {
   assert.deepEqual(render("![c]"), ["![c]"])
 })
 
+test("unclosed brackets do not rescan for a label close", () => {
+  const fresh = createMarkdown(styles)
+  const original = String.prototype.indexOf
+  let searches = 0
+  // oxlint-disable-next-line no-extend-native -- counting label searches during this one layout, restored below
+  String.prototype.indexOf = function (needle, at) {
+    if (needle === "]") {
+      searches++
+    }
+    return original.call(this, needle, at)
+  }
+  let lines: Line[] = []
+  try {
+    lines = fresh.lines("[".repeat(2000), 80)
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restoring the original search
+    String.prototype.indexOf = original
+  }
+  assert.ok(searches <= 2, `${searches} label searches for 2000 unclosed brackets`)
+  assert.equal(rows(lines).join(""), "[".repeat(2000))
+})
+
+test("a failed link address is not rescanned for every bracket before it", () => {
+  const fresh = createMarkdown(styles)
+  const original = String.prototype.indexOf
+  let searches = 0
+  // oxlint-disable-next-line no-extend-native -- counting address searches during this one layout, restored below
+  String.prototype.indexOf = function (needle, at) {
+    if (needle === ")") {
+      searches++
+    }
+    return original.call(this, needle, at)
+  }
+  let lines: Line[] = []
+  try {
+    lines = fresh.lines(") " + "[".repeat(200) + "](" + "a".repeat(2000), 80)
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restoring the original search
+    String.prototype.indexOf = original
+  }
+  assert.ok(searches <= 2, `${searches} address searches for 200 brackets sharing one address`)
+  assert.ok(rows(lines).join("").includes("aaaa"))
+})
+
 test("angled addresses fall back when text or a stray `>` follows", () => {
   assert.deepEqual(render("[a](<b> c)"), ["a (<b> c)"])
   assert.deepEqual(render("[a](<b) >"), ["a (<b) >"])
