@@ -262,6 +262,12 @@ const catalog: Record<
     "A first-person shooter, raycast per pixel. Walk with W, turn with A and D, fire with Space.",
     0,
   ],
+  twenty48: [
+    "Games",
+    "A sliding tile puzzle",
+    "2048: slide the tiles, merge equal numbers, and make a 2048 tile.",
+    0,
+  ],
 }
 
 /** An example, as the launcher and `init` list it. @internal */
