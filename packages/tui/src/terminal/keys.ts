@@ -413,6 +413,8 @@ function createKeyReader(options: KeyReaderOptions = {}) {
   const sequenceDelay = options.sequenceDelay ?? 250
   let pasting = false
   let pasted = ""
+  // An oversize reply being dropped until its terminator or the flush deadline: its introducer.
+  let discarding = ""
   let held = ""
   // How long the held prefix waits: `escapeDelay` for a lone Esc, otherwise `sequenceDelay`.
   let heldDelay = 0
@@ -454,6 +456,25 @@ function createKeyReader(options: KeyReaderOptions = {}) {
     heldAlone = false
     let index = 0
     while (index < chunk.length) {
+      if (discarding) {
+        const bell = discarding === REPLY_OSC ? chunk.indexOf("\x07", index) : -1
+        const st = chunk.indexOf("\x1b\\", index)
+        const close = bell < 0 ? st : st < 0 ? bell : Math.min(bell, st)
+        if (close < 0) {
+          // An ST can arrive split across reads: keep a trailing Esc whole for the next read,
+          // attached to the introducer so it never reads as a held lone Esc keystroke. Otherwise
+          // hold the introducer, which arms the deadline that ends the discard.
+          if (chunk.endsWith(ESC) && chunk.length - 1 >= index) {
+            holdFor(discarding + ESC, sequenceDelay)
+          } else {
+            holdFor(discarding, sequenceDelay)
+          }
+          break
+        }
+        discarding = ""
+        index = close + (close === bell ? 1 : 2)
+        continue
+      }
       if (pasting) {
         const close = chunk.indexOf(PASTE_END, index)
         if (close < 0) {
@@ -491,7 +512,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
             holdFor(chunk.slice(index), sequenceDelay)
             break
           }
-          index += 2
+          discarding = REPLY_APC
           continue
         }
         keys.push(key("reply", chunk.slice(index + 2, close)))
@@ -507,7 +528,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
             holdFor(chunk.slice(index), sequenceDelay)
             break
           }
-          index += 2
+          discarding = REPLY_OSC
           continue
         }
         keys.push(key("reply", chunk.slice(index + 2, close)))
@@ -636,7 +657,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
 
   /** How long to wait after a read before calling `flush`, or 0 when no deadline is running. */
   function flushDelay() {
-    return held ? heldDelay : 0
+    return held ? heldDelay : discarding ? sequenceDelay : 0
   }
 
   /**
@@ -644,7 +665,12 @@ function createKeyReader(options: KeyReaderOptions = {}) {
    * or APC prefix is discarded. A paste that's still arriving is left alone.
    */
   function flush() {
-    if (!held || pasting) {
+    if (pasting) {
+      return []
+    }
+    const dropping = discarding !== ""
+    discarding = ""
+    if (!held) {
       return []
     }
     const prefix = held
@@ -652,6 +678,9 @@ function createKeyReader(options: KeyReaderOptions = {}) {
     held = ""
     heldDelay = 0
     heldAlone = false
+    if (dropping) {
+      return []
+    }
     if (prefix === ESC) {
       const escape = key("escape")
       escape.alone = alone
