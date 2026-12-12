@@ -412,6 +412,34 @@ test("a plain frame is its rows as text, without escapes, styles or trailing spa
   assert.ok(!drawn.includes(escape))
 })
 
+test("a plain frame builds each row once", () => {
+  const styles = createStyles()
+  const renderer = createRenderer(styles, { plain: true })
+  const cells = createCells(80, 24)
+  for (let y = 0; y < 24; y++) {
+    write(cells, 0, y, "abcd")
+  }
+  const original = String.prototype.trimEnd
+  let calls = 0
+  // oxlint-disable-next-line no-extend-native -- counting trims during this one render, restored below
+  String.prototype.trimEnd = function () {
+    calls++
+    return original.call(this)
+  }
+  let drawn = ""
+  try {
+    drawn = new TextDecoder().decode(renderer.render(cells))
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restoring the original trim
+    String.prototype.trimEnd = original
+  }
+  assert.equal(drawn, "abcd\n".repeat(24))
+  assert.ok(calls <= 24, `${calls} row trims to draw 24 rows`)
+  const smaller = createCells(80, 2)
+  write(smaller, 0, 1, "end")
+  assert.equal(new TextDecoder().decode(renderer.render(smaller)), "\nend\n")
+})
+
 test("a fullscreen app off a terminal writes its last frame, as text", () => {
   const code = `
     import { runApp, text } from ${moduleUrl}

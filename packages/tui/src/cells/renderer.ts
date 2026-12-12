@@ -200,6 +200,8 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
   const inline = options.inline ?? false
   const plain = options.plain ?? false
   const out = createOutput()
+  // The plain scan's trimmed rows, reused as the write pass's rows instead of rebuilt.
+  const plainRows: string[] = []
   let previous: Cells | null = null
   let style = -1
   // The link the text written now is in, or "".
@@ -499,12 +501,14 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
     out.length = 0
     let last = -1
     for (let y = 0; y < next.rows; y++) {
-      if (rowText(next, y).trimEnd().length > 0) {
+      const trimmed = rowText(next, y).trimEnd()
+      plainRows[y] = trimmed
+      if (trimmed.length > 0) {
         last = y
       }
     }
     for (let y = 0; y <= last; y++) {
-      writeText(out, rowText(next, y).trimEnd())
+      writeText(out, plainRows[y] ?? "")
       writeAscii(out, "\n")
     }
     return out.bytes.subarray(0, out.length)
