@@ -53,29 +53,52 @@ interface SelectState {
   open: Controllable<boolean>
   highlighted: Controllable<string>
   offset: number
+  lookupGeneration: number
+  lookupItems: readonly ListboxItem[]
+  lookupLength: number
+  lookups: Map<string, number>
 }
 
 function itemsOf(props: SelectProps) {
   return props.items ?? NO_ITEMS
 }
 
-function isValid(items: readonly ListboxItem[], value: string) {
-  return items.some((item) => item.value === value)
+// Each distinct value is looked up once per frame: Content asks for the chosen and current
+// values, and every drawn row asks for both again. Like the tree's row cache, the lookups are
+// what the last draw saw: an in-place edit is picked up after a redraw, not between frames.
+function indexOfValue(
+  state: SelectState,
+  items: readonly ListboxItem[],
+  value: string,
+  generation: number,
+) {
+  if (
+    generation !== state.lookupGeneration ||
+    items !== state.lookupItems ||
+    items.length !== state.lookupLength
+  ) {
+    state.lookupGeneration = generation
+    state.lookupItems = items
+    state.lookupLength = items.length
+    state.lookups.clear()
+  }
+  const cached = state.lookups.get(value)
+  if (cached !== undefined) {
+    return cached
+  }
+  const index = items.findIndex((item) => item.value === value)
+  state.lookups.set(value, index)
+  return index
 }
 
-function labelOf(items: readonly ListboxItem[], value: string) {
-  const item = items.find((candidate) => candidate.value === value)
-  return item ? item.label || item.value : ""
-}
-
-function currentOf(state: SelectState, props: SelectProps) {
+function currentOf(state: SelectState, props: SelectProps, generation: number) {
   const items = itemsOf(props)
   const highlighted = state.highlighted.get()
-  if (isValid(items, highlighted)) {
+  if (indexOfValue(state, items, highlighted, generation) >= 0) {
     return highlighted
   }
   const chosen = state.value.get()
-  if (isValid(items, chosen)) {
+  if (indexOfValue(state, items, chosen, generation) >= 0) {
     return chosen
   }
   return items[0]?.value || ""
@@ -109,6 +132,10 @@ function createSelect() {
       ),
       /** The first row in view while the list is open. */
       offset: 0,
+      lookupGeneration: -1,
+      lookupItems: NO_ITEMS,
+      lookupLength: -1,
+      lookups: new Map(),
     }),
     api: (context, state) => {
       const navigation = createNavigationState({
@@ -119,11 +146,11 @@ function createSelect() {
         return itemsOf(context.props())
       }
       function current() {
-        return currentOf(state, context.props())
+        return currentOf(state, context.props(), context.generation())
       }
       function value() {
         const chosen = state.value.get()
-        return isValid(items(), chosen) ? chosen : ""
+        return indexOfValue(state, items(), chosen, context.generation()) >= 0 ? chosen : ""
       }
       function openList(key: Key | null = null) {
         if (context.props().disabled === true) {
@@ -160,7 +187,13 @@ function createSelect() {
         // Navigation and typeahead read the items themselves, so an edit anywhere
         // in an array changed in place is seen on the next key.
         const all = items()
-        const at = current()
+        const highlightedValue = state.highlighted.get()
+        const chosenValue = state.value.get()
+        const at = all.some((item) => item.value === highlightedValue)
+          ? highlightedValue
+          : all.some((item) => item.value === chosenValue)
+            ? chosenValue
+            : all[0]?.value || ""
         const from = all.findIndex((item) => item.value === at)
         const index = navigationMoveIndex(navigation, all.length, from, key)
         const moved = index === null ? null : (all[index]?.value ?? null)
@@ -318,9 +351,11 @@ function createSelect() {
         const theme = part.theme
         const disabled = part.props.disabled === true
         const items = itemsOf(part.props)
-        const chosen = isValid(items, part.state.value.get()) ? part.state.value.get() : ""
+        const chosenValue = part.state.value.get()
+        const chosenIndex = indexOfValue(part.state, items, chosenValue, part.frame.generation)
+        const chosen = chosenIndex >= 0 ? chosenValue : ""
         const open = !disabled && part.state.open.get()
-        const shown = chosen ? labelOf(items, chosen) : (part.props.placeholder ?? "")
+        const shown = chosen ? items[chosenIndex]?.label || chosen : (part.props.placeholder ?? "")
         const label = part.props.label ? `${part.props.label}: ` : ""
         const columns = Math.max(0, part.rect.columns)
         const arrow = open ? part.glyphs.selectOpen : part.glyphs.selectClosed
@@ -342,11 +377,8 @@ function createSelect() {
           return
         }
         const rows = Math.max(0, part.rect.rows - 1)
-        const at = currentOf(part.state, part.props)
-        const index = Math.max(
-          0,
-          items.findIndex((item) => item.value === at),
-        )
+        const at = currentOf(part.state, part.props, part.frame.generation)
+        const index = Math.max(0, indexOfValue(part.state, items, at, part.frame.generation))
         const offset = scrollIntoView(part.state.offset, index, rows, items.length)
         part.state.offset = offset
         for (let row = 0; row < rows && offset + row < items.length; row++) {
