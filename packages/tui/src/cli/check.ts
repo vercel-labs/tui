@@ -4,6 +4,7 @@ import { join, resolve } from "node:path"
 import { encodeDefine } from "./build.ts"
 import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
 import { CommandError, findScriptc, runScriptc } from "./scriptc.ts"
+import { outputWriter } from "./text.ts"
 
 const CHECK_HELP = `Typecheck the app and check that it compiles to native code.
 
@@ -76,18 +77,22 @@ function typecheckCommand(cwd: string, platform: NodeJS.Platform = process.platf
   return null
 }
 
-/** Runs a project's `tsc --noEmit`, with no shell. @internal */
+/** Runs a project's `tsc --noEmit`, with no shell, keeping control characters out of its output. @internal */
 async function runTsc(command: string, args: readonly string[], cwd: string) {
   const child = spawn(command, [...args, "--noEmit"], {
     cwd,
-    stdio: "inherit",
+    stdio: ["inherit", "pipe", "pipe"],
     shell: false,
   })
+  child.stdout?.setEncoding("utf8")
+  child.stderr?.setEncoding("utf8")
+  child.stdout?.on("data", outputWriter(process.stdout, Boolean(process.stdout.isTTY)))
+  child.stderr?.on("data", outputWriter(process.stderr, Boolean(process.stderr.isTTY)))
   return await new Promise<number>((resolvePromise, reject) => {
     child.on("error", (error: NodeJS.ErrnoException) => {
       reject(new CommandError(`cannot run tsc: ${error.message}`))
     })
-    child.on("exit", (code, signal) => resolvePromise(code ?? (signal ? 1 : 0)))
+    child.on("close", (code, signal) => resolvePromise(code ?? (signal ? 1 : 0)))
   })
 }
 

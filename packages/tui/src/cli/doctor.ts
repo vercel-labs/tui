@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path"
 import { findEntry } from "./entry.ts"
 import { packageVersion } from "./files.ts"
 import { findScriptc, onPath, SCRIPTC_VERSION, scriptcVersion, shownPath } from "./scriptc.ts"
-import { printable } from "./text.ts"
+import { jsonText, printable } from "./text.ts"
 
 const DOCTOR_HELP = `Check the compiler, the native toolchain, the project, and the terminal.
 
@@ -243,7 +243,7 @@ function printReport(report: ReturnType<typeof doctorReport>) {
       : ""
   lines.push([
     "Terminal",
-    `${report.terminal.term ?? "unknown"}${report.terminal.colorTerm ? `, ${report.terminal.colorTerm}` : ""}${size}${report.terminal.tty ? " (TTY)" : ""}`,
+    `${printable(report.terminal.term ?? "unknown")}${report.terminal.colorTerm ? `, ${printable(report.terminal.colorTerm)}` : ""}${size}${report.terminal.tty ? " (TTY)" : ""}`,
   ])
   const width = Math.max(...lines.map(([label]) => label.length))
   console.log("tui doctor\n")
@@ -266,13 +266,13 @@ async function doctorCommand(args: readonly string[]) {
     if (arg === "--json") {
       json = true
     } else if (arg.startsWith("-")) {
-      process.stderr.write(`tui: unknown option ${arg}\n`)
+      process.stderr.write(`tui: unknown option ${printable(arg)}\n`)
       return 1
     }
   }
   const report = doctorReport(process.cwd(), process.env)
   if (json) {
-    console.log(JSON.stringify(report, null, 2))
+    console.log(jsonText(report))
   } else {
     printReport(report)
     for (const check of report.checks) {
