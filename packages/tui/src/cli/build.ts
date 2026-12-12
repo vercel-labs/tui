@@ -147,7 +147,7 @@ async function executeBuild(settings: BuildSettings, cwd: string, status = true)
   if (status && !settings.json) {
     process.stderr.write(`Building ${printable(settings.entry)} to ${printable(settings.out)}\n`)
   }
-  return await runScriptc(tool, buildArguments(settings), { cwd, env })
+  return await runScriptc(tool, buildArguments(settings), { cwd, env, json: settings.json })
 }
 
 /** Reads the build flags shared by `tui build` and `tui run`. @internal */

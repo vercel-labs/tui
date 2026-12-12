@@ -184,10 +184,51 @@ test("build keeps control characters out of the compiler's output", { skip: !pos
     env: { ...fakeEnv, FAKE_SCRIPTC_ECHO: echoed },
   })
   assert.equal(result.status, 0)
-  assert.equal(result.stdout, "path ]8;;http://evillink]8;;2J\tdone\n")
+  assert.equal(result.stdout, "path link2J\tdone\n")
   assert.doesNotMatch(result.stderr, LINE_CONTROL)
   assert.match(result.stderr, /\tdone\n$/)
 })
+
+test(
+  "build --json keeps a compiler value's control characters as escapes",
+  { skip: !posix },
+  () => {
+    const directory = project("build-json-control")
+    const diagnostics = { file: "a\u009b.ts", message: "bad\u007fdel" }
+    const result = cli(["build", "app.ts", "--json"], {
+      cwd: directory,
+      env: { ...fakeEnv, FAKE_SCRIPTC_ECHO: `${JSON.stringify(diagnostics)}\n` },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stdout, LINE_CONTROL)
+    assert.deepEqual(JSON.parse(result.stdout), diagnostics)
+  },
+)
+
+test(
+  "build on a terminal keeps a filename's escape sequences out of the output",
+  { skip: !posix },
+  () => {
+    const directory = project("build-terminal-control")
+    const echoed = "hiding \u001b[8msecret\u001b[0m and \u001b[31mred\u001b[0m\n"
+    if (spawnSync("script", ["--version"]).status !== 0) {
+      return
+    }
+    const result = spawnSync(
+      "script",
+      ["-qec", `"${process.execPath}" "${bin}" build app.ts`, "/dev/null"],
+      {
+        cwd: directory,
+        env: environment({ ...fakeEnv, FAKE_SCRIPTC_ECHO: echoed }),
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stdout, /\u001b/)
+    assert.match(result.stdout, /hiding secret and red/)
+  },
+)
 
 test("build passes dev, speed, size, strip, defines, and json", { skip: !posix }, () => {
   const directory = project("build-flags")
@@ -314,6 +355,22 @@ test("check keeps control characters out of the compiler's output", { skip: !pos
   assert.equal(result.status, 0)
   assert.equal(result.stdout, "coverage red2J\n")
 })
+
+test(
+  "check --json keeps a compiler value's control characters as escapes",
+  { skip: !posix },
+  () => {
+    const directory = project("check-json-control")
+    const diagnostics = { file: "b\u009b.ts", message: "bad\u007fdel" }
+    const result = cli(["check", "app.ts", "--json"], {
+      cwd: directory,
+      env: { ...fakeEnv, FAKE_SCRIPTC_ECHO: `${JSON.stringify(diagnostics)}\n` },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stdout, LINE_CONTROL)
+    assert.deepEqual(JSON.parse(result.stdout), diagnostics)
+  },
+)
 
 test("check propagates a failing coverage result", { skip: !posix }, () => {
   const directory = project("check-fail")
@@ -651,7 +708,7 @@ test("doctor keeps control characters out of TERM and COLORTERM", { skip: !posix
   assert.match(result.stdout, /Terminal\s+xterm\]0;pwn, truecolor/)
 })
 
-test("the output writer keeps colour on a terminal and drops the rest", () => {
+test("the output writer drops escape sequences and keeps lines", () => {
   const written: string[] = []
   const target = {
     write(text: string) {
@@ -659,10 +716,10 @@ test("the output writer keeps colour on a terminal and drops the rest", () => {
       return true
     },
   }
-  outputWriter(target, true)("\u001b[31mred\u001b[0m\u001b]0;title\u0007\u009b2J\n")
-  outputWriter(target, false)("\u001b[31mred\u001b[0m\tok\n")
-  assert.equal(written[0], "\u001b[31mred\u001b[0m]0;title2J\n")
-  assert.equal(written[1], "red\tok\n")
+  outputWriter(target)(
+    "\u001b[8mhidden\u001b[0m \u001b[41mred\u001b[0m\u001b]0;title\u0007\u009b2J\tok\n",
+  )
+  assert.equal(written[0], "hidden red2J\tok\n")
 })
 
 test("doctor fails when the compiler override is missing", { skip: !posix }, () => {

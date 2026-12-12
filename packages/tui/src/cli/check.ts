@@ -86,8 +86,8 @@ async function runTsc(command: string, args: readonly string[], cwd: string) {
   })
   child.stdout?.setEncoding("utf8")
   child.stderr?.setEncoding("utf8")
-  child.stdout?.on("data", outputWriter(process.stdout, Boolean(process.stdout.isTTY)))
-  child.stderr?.on("data", outputWriter(process.stderr, Boolean(process.stderr.isTTY)))
+  child.stdout?.on("data", outputWriter(process.stdout))
+  child.stderr?.on("data", outputWriter(process.stderr))
   return await new Promise<number>((resolvePromise, reject) => {
     child.on("error", (error: NodeJS.ErrnoException) => {
       reject(new CommandError(`cannot run tsc: ${error.message}`))
@@ -160,7 +160,7 @@ async function checkCommand(args: readonly string[]) {
   if (json) {
     coverage.push("--print=diagnostics")
   }
-  const code = await runScriptc(tool, coverage, { cwd })
+  const code = await runScriptc(tool, coverage, { cwd, json })
   if (code !== 0 || json || noTsc) {
     return code
   }
