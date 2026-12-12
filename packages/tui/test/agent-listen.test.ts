@@ -70,6 +70,12 @@ function beside(path: string, pid: number) {
 }
 
 const SNAPSHOT = JSON.stringify({ tool: "snapshot", input: { steps: [] } })
+const ACT = JSON.stringify({
+  tool: "act",
+  input: { steps: [{ ref: "root", action: "press", args: ["enter"] }] },
+})
+// What a `within` that ran out of time gives back, in place of an ask that hasn't answered.
+const WAITING = { answer: "still waiting", unknown: false }
 
 // A peer that hangs up without an answer: it reads the request so its own end is seen, then ends
 // the connection without writing a line.
@@ -101,7 +107,7 @@ test(
         '{"ok":true}',
       )
       assert.equal(
-        await ask(LONG_NAME, JSON.stringify({ tool: "snapshot", input: { steps: [] } })),
+        (await ask(LONG_NAME, JSON.stringify({ tool: "snapshot", input: { steps: [] } }))).answer,
         '{"ok":true}',
         "the client's lookup reaches the same directory",
       )
@@ -153,9 +159,9 @@ test(
     const server = deafServer()
     await new Promise<void>((resolve) => server.listen(deaf, resolve))
     try {
-      assert.equal(
-        await within(ask(name, SNAPSHOT), "still waiting"),
-        "",
+      assert.deepEqual(
+        await within(ask(name, SNAPSHOT), WAITING),
+        { answer: "", unknown: false },
         "the ask ends with no answer once every socket is done",
       )
     } finally {
@@ -180,7 +186,7 @@ test(
     try {
       await listening(path)
       assert.equal(
-        await within(ask(name, SNAPSHOT), "still waiting"),
+        (await within(ask(name, SNAPSHOT), WAITING)).answer,
         '{"ok":true}',
         "the running app answers after the silent socket",
       )
@@ -206,9 +212,72 @@ test(
     try {
       await listening(path)
       assert.equal(
-        await within(ask(name, SNAPSHOT), "still waiting"),
+        (await within(ask(name, SNAPSHOT), WAITING)).answer,
         '{"ok":true}',
         "the app that is still running answers",
+      )
+    } finally {
+      stop()
+      rmSync(gone, { force: true })
+    }
+  },
+)
+
+test(
+  "an act a peer takes without answering is not run again on the next instance",
+  { skip: SKIP },
+  async () => {
+    const name = `taken-${process.pid}-${Date.now()}`
+    const path = agentSocketPath(name)
+    const deaf = beside(path, process.pid + 1)
+    const server = deafServer()
+    await new Promise<void>((resolve) => server.listen(deaf, resolve))
+    const asked: string[] = []
+    const stop = listenForAgents(name, (tool) => {
+      asked.push(tool)
+      return JSON.stringify({ ok: true })
+    })
+    // Newest, so the ask reaches the socket that takes the act before the app's own.
+    utimesSync(deaf, new Date(), new Date(Date.now() + 60_000))
+    try {
+      await listening(path)
+      assert.deepEqual(
+        await within(ask(name, ACT), WAITING),
+        { answer: "", unknown: true },
+        "the act comes back with its outcome unknown",
+      )
+      assert.deepEqual(asked, [], "the app that kept running never ran the act")
+      // A snapshot reads the app, so it still goes to the instance that answers.
+      assert.equal(
+        (await within(ask(name, SNAPSHOT), WAITING)).answer,
+        '{"ok":true}',
+        "a snapshot still reaches the instance that is running",
+      )
+      assert.deepEqual(asked, ["snapshot"], "the act was never replayed")
+    } finally {
+      stop()
+      await closeServer(server)
+      rmSync(deaf, { force: true })
+    }
+  },
+)
+
+test(
+  "an act still reaches the running app when the newest socket has nobody behind it",
+  { skip: SKIP },
+  async () => {
+    const name = `nobody-${process.pid}-${Date.now()}`
+    const path = agentSocketPath(name)
+    // Connected to nothing at all, so the ask never got as far as a peer taking it.
+    const gone = beside(path, process.pid + 3)
+    symlinkSync(join(dirname(path), "quit.sock"), gone)
+    const stop = listenForAgents(name, () => JSON.stringify({ ok: true }))
+    try {
+      await listening(path)
+      assert.deepEqual(
+        await within(ask(name, ACT), WAITING),
+        { answer: '{"ok":true}', unknown: false },
+        "the app that is running takes the act, as nothing else did",
       )
     } finally {
       stop()

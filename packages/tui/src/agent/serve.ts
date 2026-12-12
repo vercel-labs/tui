@@ -221,18 +221,41 @@ function socketMtime(path: string) {
   }
 }
 
-/** Asks the newest running instance, and clears out the sockets of ones that quit. */
+// Whether a request changes the app: running it twice is not the same as running it once.
+function changesApp(request: string) {
+  try {
+    return stringOf(objectOf(parseJson(request))?.tool) === "act"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What an ask found: the answer, and whether a request that changes the app went out without one.
+ * An empty answer with `unknown` set means the app may have taken the request.
+ */
+type AskOutcome = {
+  answer: string
+  unknown: boolean
+}
+
+/**
+ * Asks the newest running instance, and clears out the sockets of ones that quit. A snapshot can
+ * go to the next instance when this one hangs up; an act can't, since running it again could
+ * apply it twice.
+ */
 function ask(name: string, request: string) {
   const directory = directoryOf(name)
+  const changes = changesApp(request)
   const sockets = readdirSync(directory)
     .filter((file) => file.endsWith(".sock"))
     .map((file) => join(directory, file))
     .toSorted((a, b) => socketMtime(b) - socketMtime(a))
-  return new Promise<string>((resolve) => {
+  return new Promise<AskOutcome>((resolve) => {
     function next(index: number) {
       const path = sockets[index]
       if (!path) {
-        resolve("")
+        resolve({ answer: "", unknown: false })
         return
       }
       const socket = createConnection(path)
@@ -247,7 +270,7 @@ function ask(name: string, request: string) {
         settled = true
         if (answer !== null) {
           socket.end()
-          resolve(answer)
+          resolve({ answer, unknown: false })
           return
         }
         socket.destroy()
@@ -258,6 +281,11 @@ function ask(name: string, request: string) {
           } catch {
             // Already gone.
           }
+        } else if (changes) {
+          // A peer took the request and quit before answering it: whether it ran is unknown, and
+          // the next instance must not run it again.
+          resolve({ answer: "", unknown: true })
+          return
         }
         next(index + 1)
       }
@@ -311,15 +339,25 @@ function serveMcp(name: string) {
       fail(id, -32602, `no tool "${tool}"`)
       return
     }
-    const answer = await ask(name, JSON.stringify({ tool, input }))
-    if (!answer) {
+    const outcome = await ask(name, JSON.stringify({ tool, input }))
+    if (outcome.unknown) {
+      reply(
+        id,
+        text(
+          `${name} quit before answering the act, so whether it ran is unknown. Take a snapshot once it's running again to see what changed.`,
+          true,
+        ),
+      )
+      return
+    }
+    if (!outcome.answer) {
       reply(
         id,
         text(`${name} isn't running. Start it in a terminal, then call ${tool} again.`, true),
       )
       return
     }
-    reply(id, text(answer, false))
+    reply(id, text(outcome.answer, false))
   }
 
   const read = lines((line) => {
