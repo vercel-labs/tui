@@ -217,6 +217,33 @@ test("an opener that cannot close does not rescan the text after it", () => {
   }
 })
 
+test("backtick runs that cannot close do not rescan the suffix", () => {
+  const fresh = createMarkdown(styles)
+  let source = "a "
+  for (let run = 350; run >= 1; run--) {
+    source += "`".repeat(run) + "a"
+  }
+  const original = String.prototype.indexOf
+  let searches = 0
+  // oxlint-disable-next-line no-extend-native -- counting fence searches during this one layout, restored below
+  String.prototype.indexOf = function (needle, at) {
+    if (typeof needle === "string" && needle.length > 0 && /^`+$/.test(needle)) {
+      searches++
+    }
+    return original.call(this, needle, at)
+  }
+  let lines: Line[] = []
+  try {
+    lines = fresh.lines(source, 80)
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restoring the original search
+    String.prototype.indexOf = original
+  }
+  assert.ok(searches <= 2, `${searches} fence searches for 350 decreasing backtick runs`)
+  const ticks = rows(lines).join("").split("`").length - 1
+  assert.equal(ticks, (350 * 351) / 2, "every backtick is still text")
+})
+
 test("lists nest and hang their lines; tasks show their state; quotes have a bar", () => {
   assert.deepEqual(
     render(

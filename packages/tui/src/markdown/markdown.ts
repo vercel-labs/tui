@@ -641,6 +641,11 @@ function inline(source: string, flags: number, out: Piece[]) {
   let underTwo = 0
   let underThree = 0
   let tildeTwo = 0
+  // Backtick runs by start position, with the longest run at or after each: an opener longer
+  // than every later run cannot close, so it never searches the suffix for its fence.
+  let tickAts: number[] | null = null
+  let tickBest: number[] | null = null
+  let tickSeen = 0
 
   /**
    * Where `char` repeated `run` times closes first at or after `from`, or -1: a closer follows
@@ -713,8 +718,33 @@ function inline(source: string, flags: number, out: Piece[]) {
       while (source[index + run] === "`") {
         run++
       }
+      if (tickAts === null) {
+        const ats: number[] = []
+        const runs: number[] = []
+        for (let at = 0; at < source.length; at++) {
+          if (source[at] !== "`") {
+            continue
+          }
+          let length = 1
+          while (source[at + length] === "`") {
+            length++
+          }
+          ats.push(at)
+          runs.push(length)
+          at += length - 1
+        }
+        const best = runs.map(() => 0)
+        for (let tick = runs.length - 1; tick >= 0; tick--) {
+          best[tick] = Math.max(runs[tick] ?? 0, best[tick + 1] ?? 0)
+        }
+        tickAts = ats
+        tickBest = best
+      }
+      while (tickSeen < (tickAts?.length ?? 0) && (tickAts?.[tickSeen] ?? 0) <= index) {
+        tickSeen++
+      }
       const fence = "`".repeat(run)
-      const close = source.indexOf(fence, index + run)
+      const close = (tickBest?.[tickSeen] ?? 0) >= run ? source.indexOf(fence, index + run) : -1
       if (close > 0) {
         flush()
         let code = source.slice(index + run, close)
