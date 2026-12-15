@@ -305,6 +305,10 @@ function moveBody(map: Tilemap, body: Rect, dx: number, dy: number) {
   for (let axis = 0; axis < 2; axis++) {
     const across = axis === 0
     let left = across ? dx : dy
+    // A NaN delta (a zero vector normalized, say) has no step that reduces it: skip the axis.
+    if (Number.isNaN(left)) {
+      continue
+    }
     while (left !== 0) {
       const step = Math.max(-REACH, Math.min(REACH, left))
       left -= step

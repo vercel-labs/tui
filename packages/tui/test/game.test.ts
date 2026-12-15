@@ -121,6 +121,19 @@ test("a fast body doesn't pass through a thin wall", () => {
   assert.equal(body.x, 3)
 })
 
+test("a NaN delta does not move on that axis or hang", () => {
+  const map = createTilemap(ROOM, tiles)
+  const body = { x: 2, y: 2, columns: 1, rows: 1 }
+  assert.equal(moveBody(map, body, Number.NaN, 0), 0)
+  assert.deepEqual([body.x, body.y], [2, 2])
+  assert.equal(moveBody(map, body, 0, Number.NaN), 0)
+  assert.deepEqual([body.x, body.y], [2, 2])
+  assert.equal(moveBody(map, body, Number.NaN, 1), 0)
+  assert.deepEqual([body.x, body.y], [2, 3], "the finite axis still moves")
+  assert.equal(moveBody(map, body, Infinity, 0), Hit.right)
+  assert.equal(body.x, 5, "an infinite delta still stops at the wall")
+})
+
 test("a fixed step ticks at its rate whatever the frames, and keeps an app without fps drawing", () => {
   let ticks = 0
   let seconds = 0
