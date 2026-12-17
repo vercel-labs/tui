@@ -176,6 +176,24 @@ test("a cancel that captures again keeps that capture and stops the chain", () =
   assert.equal(run.capturing(), false)
 })
 
+test("a capture ends on its button's release and the frame takes the next one", () => {
+  const run = fakeFrame()
+  capturePointer(run.frame, () => true, { button: "left" })
+  assert.equal(run.move(mouseKey("release", 2, 2, "right")), true)
+  assert.equal(run.capturing(), true, "another button's release leaves the capture in force")
+  run.move(mouseKey("release", 3, 2, "left"))
+  assert.equal(run.capturing(), false, "its own button's release ends the capture")
+  let seen = 0
+  capturePointer(run.frame, () => {
+    seen++
+    return true
+  })
+  assert.equal(run.move(mouseKey("drag", 4, 2)), true, "the frame takes the capture that follows")
+  assert.equal(seen, 1)
+  run.move(mouseKey("release", 4, 2))
+  assert.equal(run.capturing(), false)
+})
+
 test("a second drag cancels the first, which can start again after the second ends", () => {
   const run = fakeFrame()
   const ended: string[] = []
@@ -322,6 +340,49 @@ test("a release from another button leaves a left drag active until left is rele
   app.input("\x1b[<0;5;1m")
   assert.equal(drags[0]?.isDragging(), false, "the left release ends the drag")
   assert.deepEqual(ends, [{ button: "left", canceled: false }])
+})
+
+test("a drag starts again on the same frame after it releases", () => {
+  const drags: Array<ReturnType<typeof createDrag>> = []
+  const ends: boolean[] = []
+  const DragAgain = definePrimitive({
+    name: "drag-again",
+    state: () => ({}),
+    api: () => {
+      const drag = createDrag({
+        onMove: () => {},
+        onEnd: (_sample, canceled) => ends.push(canceled),
+      })
+      drags.push(drag)
+      return { drag }
+    },
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        mouse: (key, part) => part.api.drag.mouse(key, part.frame),
+        draw: (part) => text(part.frame, part.rect.x, part.rect.y, "drag"),
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 2,
+    view: (frame) =>
+      DragAgain.Root(frame, { id: "again" }, (root) => DragAgain.Content(root, frame.rect)),
+  })
+  app.input("\x1b[<0;2;1M")
+  app.input("\x1b[<2;5;1m")
+  assert.equal(drags[0]?.isDragging(), true, "the right release leaves the first drag active")
+  app.input("\x1b[<0;6;1m")
+  assert.equal(drags[0]?.isDragging(), false, "the left release ends the first drag")
+  assert.deepEqual(ends, [false])
+  app.input("\x1b[<0;3;1M")
+  assert.equal(drags[0]?.isDragging(), true, "a second press captures on the same frame")
+  app.input("\x1b[<0;4;1m")
+  assert.equal(drags[0]?.isDragging(), false, "the second release ends the second drag")
+  assert.deepEqual(ends, [false, false])
 })
 
 test("a primitive can wire createDrag into a part's mouse handler", () => {
