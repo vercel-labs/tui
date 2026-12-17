@@ -71,9 +71,7 @@ interface Focusable {
   root: string
   /** Handles a key; true when it did. */
   keys: (key: Key) => boolean
-  /** Inside a dialog: while one is open, only its parts take keys. */
-  trapped: boolean
-  /** The id of the dialog it is inside, or "" outside them. */
+  /** The id of the modal layer it is inside, or "" outside every one of them. */
   trap: string
   /** Where it goes in Tab order, or undefined to follow draw order. Negative leaves it out. */
   tabIndex: number | undefined
@@ -107,7 +105,8 @@ interface Region {
   owner: string
   /** The component that drew it: an agent step's policy is judged by this one. */
   root: string
-  trapped: boolean
+  /** The id of the modal layer it is inside, or "" outside every one of them. */
+  trap: string
   /** Whether the part is disabled: it takes no clicks, and no wheel report. */
   disabled: boolean
   /** The part's own keys, for a wheel turned into arrows under it. */
@@ -223,6 +222,13 @@ interface Frame {
   capturePointer?: (handler: (key: Key) => boolean, options?: PointerCaptureOptions) => void
   /** Stops a capture without running its `onCancel`. Installed with `capturePointer`. */
   releasePointer?: () => void
+  /** @internal Ends the running capture as its `onCancel` asks. Set while one runs. */
+  cancelPointer?: () => void
+  /**
+   * @internal The modal layer the captured part was drawn inside, from the frame that took the
+   * press: a modal layer that opens elsewhere ends the capture.
+   */
+  captureTrap: string
   /**
    * @internal Runs a key through the active pointer capture: 0 when it leaves the key alone,
    * 1 when a component took it, 2 when the app did, 3 when the capture took the report but
@@ -242,6 +248,8 @@ interface Frame {
    * took the press.
    */
   pointerRoot: string
+  /** @internal The modal layer the part whose mouse handler is running was drawn inside, or "". */
+  pointerTrap: string
   /** @internal Whether this frame asked for another. */
   animating: boolean
   /** The cell the mouse was last at, in an app with `mouse`; -1 for both until it moves. */
@@ -280,10 +288,20 @@ interface Frame {
   seen: Set<string>
   /** @internal The next suffix to try for the ids of the components drawn without one. */
   suffixes: Map<string, number>
-  /** @internal */
-  trapDepth: number
-  /** @internal The ids of the open traps, outermost first. */
-  trapIds: string[]
+  /** @internal The id of the modal layer the part being drawn is inside, or "". */
+  trap: string
+  /**
+   * @internal What each primitive does when a frame starts: it moves the components it drew last
+   * frame into the map it looks them up in, and says how many it keeps.
+   */
+  primitiveSwaps: (() => number)[]
+  /**
+   * @internal How a primitive hands this frame the components it keeps for it, by the primitive's
+   * slot: the store lives on the frame, so it ends with the app.
+   */
+  primitiveLoaders: Map<number, () => void>
+  /** @internal How many components the primitives kept across the last frame. */
+  primitiveCount: number
   /** @internal The components drawn this frame that agents can see. */
   agents: AgentEntry[]
   /** @internal Where parts marked secret or hidden were drawn, for agent screens. */
@@ -291,8 +309,10 @@ interface Frame {
   /** @internal The layers drawn this frame, in draw order: the last is on top. */
   layers: Layer[]
   /**
-   * @internal While an agent step runs, whether the component that owns a keys-first part may
-   * take a key. Null for the user's own keys.
+   * @internal While an agent step runs, whether a component may receive what the step does: a key
+   * for the owner of a keys-first part, or the end of a capture it holds. It holds for the whole
+   * step, so a custom action and the modal cleanup the step causes are judged by the same policy.
+   * Null for the user's own keys.
    */
   keysFirstAllowed: ((root: string) => boolean) | null
   /** @internal */
@@ -350,7 +370,10 @@ function createFrame(
     captureKey: null,
     captureEnd: null,
     captureId: 0,
+    captureTrap: "",
+    cancelPointer: undefined,
     pointerRoot: "",
+    pointerTrap: "",
     animating: false,
     pointer: { x: -1, y: -1 },
     graphics: false,
@@ -368,8 +391,10 @@ function createFrame(
     generation: 0,
     seen: new Set(),
     suffixes: new Map(),
-    trapDepth: 0,
-    trapIds: [],
+    trap: "",
+    primitiveSwaps: [],
+    primitiveLoaders: new Map(),
+    primitiveCount: 0,
     layers: [],
     keysFirstAllowed: null,
     agents: [],
@@ -530,21 +555,35 @@ function numericSizes(sizes: SplitSizes) {
 function fixedAfter(sizes: SplitSizes, start: number) {
   for (let index = start; index < sizes.length; index++) {
     const later = sizes[index]
-    if (typeof later !== "number" || later < 0) {
+    if (typeof later !== "number" || (later < 0 && Number.isFinite(later))) {
       return false
     }
   }
   return true
 }
 
+/** A split size in whole cells: a share keeps its fraction, and anything that isn't a number is 0. */
+function splitCells(value: number) {
+  if (!Number.isFinite(value)) {
+    return 0
+  }
+  return value > 0 ? Math.floor(value) : value
+}
+
+/** A gap of whole cells: a positive number floored, and 0 for one that isn't. */
+function splitGap(gap: number) {
+  return Number.isFinite(gap) && gap > 0 ? Math.floor(gap) : 0
+}
+
 /** The numeric split as it was: a share of what's left, and the last share takes the rounding. */
 function splitNumbers(rect: Rect, direction: "rows" | "columns", sizes: SplitSizes, gap: number) {
   const total = direction === "rows" ? rect.rows : rect.columns
-  let fixed = gap * Math.max(0, sizes.length - 1)
+  const step = splitGap(gap)
+  let fixed = step * Math.max(0, sizes.length - 1)
   let shares = 0
   for (let index = 0; index < sizes.length; index++) {
     const value = sizes[index]
-    const size = typeof value === "number" ? value : 0
+    const size = typeof value === "number" ? splitCells(value) : 0
     if (size >= 0) {
       fixed += size
     } else {
@@ -557,7 +596,7 @@ function splitNumbers(rect: Rect, direction: "rows" | "columns", sizes: SplitSiz
   let given = 0
   for (let index = 0; index < sizes.length; index++) {
     const value = sizes[index]
-    const size = typeof value === "number" ? value : 0
+    const size = typeof value === "number" ? splitCells(value) : 0
     let length = size >= 0 ? size : Math.floor((left * -size) / Math.max(1, shares))
     if (size < 0) {
       given += length
@@ -565,13 +604,14 @@ function splitNumbers(rect: Rect, direction: "rows" | "columns", sizes: SplitSiz
         length += left - given
       }
     }
-    length = Math.max(0, Math.min(length, total - at))
+    const start = Math.min(at, total)
+    length = Math.max(0, Math.min(length, total - start))
     out.push(
       direction === "rows"
-        ? { x: rect.x, y: rect.y + at, columns: rect.columns, rows: length }
-        : { x: rect.x + at, y: rect.y, columns: length, rows: rect.rows },
+        ? { x: rect.x, y: rect.y + start, columns: rect.columns, rows: length }
+        : { x: rect.x + start, y: rect.y, columns: length, rows: rect.rows },
     )
-    at += length + gap
+    at = start + length + step
   }
   return out
 }
@@ -589,7 +629,8 @@ function split(rect: Rect, direction: "rows" | "columns", sizes: SplitSizes, gap
     return splitNumbers(rect, direction, sizes, gap)
   }
   const total = direction === "rows" ? rect.rows : rect.columns
-  const available = Math.max(0, total - gap * Math.max(0, sizes.length - 1))
+  const step = splitGap(gap)
+  const available = Math.max(0, total - step * Math.max(0, sizes.length - 1))
   const parts: SplitPart[] = []
   for (const size of sizes) {
     parts.push(resolveSize(size))
@@ -648,7 +689,7 @@ function split(rect: Rect, direction: "rows" | "columns", sizes: SplitSizes, gap
         ? { x: rect.x, y: rect.y + start, columns: rect.columns, rows: length }
         : { x: rect.x + start, y: rect.y, columns: length, rows: rect.rows },
     )
-    at = start + length + gap
+    at = start + length + step
   }
   return out
 }

@@ -315,6 +315,7 @@ function sameBytes(first: Uint8Array, second: Uint8Array) {
 
 // How long after a frame that asked for another, with `animate`, the next is drawn.
 const ANIMATION_INTERVAL = 1000 / 60
+const COMPOSE_PASSES = 3
 // Frames kept to measure `fps`: enough for 240 a second.
 const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
@@ -409,14 +410,41 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     return frame.layers.length ? (frame.layers[frame.layers.length - 1] ?? null) : null
   }
 
-  /** Whether a layer that blocks what's behind it is open. */
-  function modalOpen() {
-    for (let index = 0; index < frame.layers.length; index++) {
-      if (frame.layers[index]?.modal) {
-        return true
+  /** The layer drawn last that blocks what's behind it, or null when none does. */
+  function activeModal() {
+    for (let index = frame.layers.length - 1; index >= 0; index--) {
+      const layer = frame.layers[index]
+      if (layer?.modal) {
+        return layer
       }
     }
-    return false
+    return null
+  }
+
+  /** Whether a layer that blocks what's behind it is open. */
+  function modalOpen() {
+    return activeModal() !== null
+  }
+
+  /**
+   * Whether a part or a region tagged with `trap` takes the focus and the keys now: one inside
+   * the modal layer that is open, and never one behind it.
+   */
+  function reachable(trap: string) {
+    const modal = activeModal()
+    return modal === null || trap === modal.id
+  }
+
+  /**
+   * Ends the pointer capture when the modal layer open now doesn't hold the part that started
+   * it, as an inner dialog does, and returns the capture that still runs.
+   */
+  function endTrappedCapture() {
+    if (frame.captureKey !== null && !reachable(frame.captureTrap)) {
+      frame.cancelPointer?.()
+      frame.redraw()
+    }
+    return frame.captureKey
   }
 
   /**
@@ -429,7 +457,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
 
   /** While a modal layer is open, only the parts inside it take the focus, even when it has none. */
   function candidates() {
-    return modalOpen() ? frame.focusables.filter((item) => item.trapped) : frame.focusables
+    return modalOpen() ? frame.focusables.filter((item) => reachable(item.trap)) : frame.focusables
   }
 
   /** The parts that take the focus now: drawn, and not disabled. */
@@ -467,10 +495,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
 
   /** Moves the focus to a part; false when it takes none now. */
   function focusOn(target: Focusable | undefined, reason: string) {
-    if (!target || target.disabled) {
-      return false
-    }
-    if (modalOpen() && !target.trapped) {
+    if (!target || target.disabled || !reachable(target.trap)) {
       return false
     }
     if (frame.focused !== target.id) {
@@ -516,7 +541,33 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     return true
   }
 
+  /**
+   * Draws the view, and draws it again while the focus it just moved to wasn't known to the parts
+   * drawn. A view that never settles keeps its last frame and loses the focus rather than drawing
+   * on forever.
+   */
   function compose() {
+    let kept = 0
+    for (let index = 0; index < frame.primitiveSwaps.length; index++) {
+      kept += frame.primitiveSwaps[index]?.() ?? 0
+    }
+    frame.primitiveCount = kept
+    for (let pass = 0; pass < COMPOSE_PASSES; pass++) {
+      if (!paintFrame()) {
+        break
+      }
+      if (pass === COMPOSE_PASSES - 1) {
+        frame.focused = ""
+        focusReason = "removed"
+      }
+    }
+    if (!frame.focusTransaction?.record()) {
+      deliverFocus()
+    }
+  }
+
+  /** Draws one frame and settles the focus: true when the parts drawn have to see it again. */
+  function paintFrame() {
     dirty = false
     unpainted = true
     frame.surfaceUsed = false
@@ -526,9 +577,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.suffixes.clear()
     frame.generation++
     frame.cursor = null
-    frame.trapDepth = 0
+    frame.trap = ""
     frame.layers.length = 0
-    frame.trapIds.length = 0
     frame.agents.length = 0
     frame.privateParts.length = 0
     frame.regions.length = 0
@@ -539,6 +589,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.animating = false
     const before = frame.focused
     options.view(frame)
+    endTrappedCapture()
     const layers = frame.layers
     // A layer that closed gives the focus back to where it was when it opened, or to the part
     // it names. The outermost one that names a part wins.
@@ -606,7 +657,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     let refocus = false
     if (opened) {
       let next = opened.initialFocus ? layerTarget(opened.initialFocus) : undefined
-      if (next && modalOpen() && !next.trapped) {
+      if (next && !reachable(next.trap)) {
         next = undefined
       }
       if (!next && opened.modal) {
@@ -620,7 +671,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       }
     }
     let back = finalTarget ? layerTarget(finalTarget) : undefined
-    if (back && modalOpen() && !back.trapped) {
+    if (back && !reachable(back.trap)) {
       back = undefined
     }
     if (!back && restored) {
@@ -641,9 +692,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       const next = restoring ? order[0] : (order.find((item) => item.autoFocus) ?? order[0])
       frame.focused = next.id
       focusReason = restoring ? "restore" : "auto"
-      // What was drawn didn't know its focus yet.
-      compose()
-      return
+      return true
     }
     if (!order.length && frame.focused) {
       // Nothing can take the focus: the part that had it, disabled or gone, loses it.
@@ -651,14 +700,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       focusReason = "removed"
       refocus = true
     }
-    if (refocus) {
-      // Draw again so the parts that gained or lost the focus show it now.
-      compose()
-      return
-    }
-    if (!frame.focusTransaction?.record()) {
-      deliverFocus()
-    }
+    return refocus
   }
 
   /**
@@ -801,15 +843,17 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (mouse.action.startsWith("scroll-") && !options.wheelAsArrows) {
       for (let index = regions.length - 1; index >= 0; index--) {
         const region = regions[index]
-        if (!region || (trapping && !region.trapped) || !inside(region.rect, mouse.x, mouse.y)) {
+        if (!region || !reachable(region.trap) || !inside(region.rect, mouse.x, mouse.y)) {
           continue
         }
         if (region.disabled) {
           continue
         }
         frame.pointerRoot = region.root
+        frame.pointerTrap = region.trap
         const took = region.wheel?.(item) === true || region.mouse?.(item) === true
         frame.pointerRoot = ""
+        frame.pointerTrap = ""
         if (took) {
           frame.redraw()
           return COMPONENT
@@ -819,7 +863,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     }
     for (let index = regions.length - 1; index >= 0; index--) {
       const region = regions[index]
-      if (!region || (trapping && !region.trapped) || !inside(region.rect, mouse.x, mouse.y)) {
+      if (!region || !reachable(region.trap) || !inside(region.rect, mouse.x, mouse.y)) {
         continue
       }
       const click = mouse.action === "press" && mouse.button === "left"
@@ -829,8 +873,10 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       let tookMouse = false
       if (!region.disabled) {
         frame.pointerRoot = region.root
+        frame.pointerTrap = region.trap
         tookMouse = region.mouse?.(item) === true
         frame.pointerRoot = ""
+        frame.pointerTrap = ""
       }
       if (tookMouse) {
         frame.redraw()
@@ -838,8 +884,10 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       }
       if (click && !region.disabled && (region.owner || region.press)) {
         frame.pointerRoot = region.root
+        frame.pointerTrap = region.trap
         region.press?.(item)
         frame.pointerRoot = ""
+        frame.pointerTrap = ""
         frame.redraw()
         return COMPONENT
       }
@@ -869,10 +917,11 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       // The terminal's background: kept, and passed on for an app that asked for its own use.
       setBackground(backgroundFrom(item.text))
     }
-    if (frame.captureKey !== null) {
+    const capture = endTrappedCapture()
+    if (capture !== null) {
       // A capture only takes drags, moves and releases; a press or the wheel still reaches the
       // part under the pointer, so a scroll area keeps scrolling and a press still focuses.
-      const result = frame.captureKey(item)
+      const result = capture(item)
       if (result === 3) {
         return unhandledMouse(item)
       }

@@ -38,8 +38,10 @@ interface DragOptions {
 
 /**
  * A pointer drag over the whole frame, built on pointer capture: a press starts it, the pointer
- * keeps reporting after it leaves the part, and release or Escape ends it. It reuses one sample
- * object, so a move allocates nothing, and calls the caller's callbacks only.
+ * keeps reporting after it leaves the part, and release or Escape ends it. A modal that opens
+ * over the part cancels the drag via `onEnd`; an agent step whose policy doesn't reach the owner
+ * ends it without a callback and the drag forgets itself. It reuses one sample object, so a move
+ * allocates nothing, and calls the caller's callbacks only.
  * @experimental
  */
 function createDrag(options: DragOptions) {
@@ -92,6 +94,21 @@ function createDrag(options: DragOptions) {
     }
   }
 
+  /** Forgets a drag whose capture the frame ended without a callback. */
+  function sync() {
+    if (
+      active &&
+      ownedId !== 0 &&
+      activeFrame !== null &&
+      (activeFrame.captureId !== ownedId || activeFrame.captureKey === null)
+    ) {
+      active = false
+      started = false
+      activeFrame = null
+      ownedId = 0
+    }
+  }
+
   function update(target: DragSample, key: Key, x: number, y: number) {
     target.key = key
     target.x = x
@@ -127,6 +144,7 @@ function createDrag(options: DragOptions) {
   }
 
   function mouse(key: Key, frame: Frame) {
+    sync()
     const report = key.mouse
     if (!report) {
       return false
@@ -195,9 +213,15 @@ function createDrag(options: DragOptions) {
     /** Pass to a slot's `mouse` handler. Takes a press and the reports that follow it. */
     mouse,
     /** Whether a drag is active. */
-    isDragging: () => active,
+    isDragging: () => {
+      sync()
+      return active
+    },
     /** Ends an active drag as canceled. */
-    cancel: () => finish(sample, true, generation),
+    cancel: () => {
+      sync()
+      finish(sample, true, generation)
+    },
   }
 }
 
