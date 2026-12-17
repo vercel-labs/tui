@@ -11,7 +11,7 @@ import {
   windowsOutput,
   withNodeEnv,
 } from "./build.ts"
-import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
+import { entryArgument, findEntry, moduleTypeHint } from "./entry.ts"
 import { CommandError } from "./scriptc.ts"
 import { printable } from "./text.ts"
 
@@ -164,8 +164,11 @@ async function runNativeCommand(args: readonly string[]) {
     process.stdout.write(RUN_HELP)
     return 0
   }
-  requireModuleType(cwd)
   const entry = findEntry(cwd, options.positional[0])
+  const blocked = moduleTypeHint(cwd, entry)
+  if (blocked) {
+    throw new CommandError(blocked)
+  }
   const name = entryName(entry)
   // The build output lives in a fresh private directory, so a project file cannot be swapped for
   // a link between the build and the run.

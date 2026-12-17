@@ -124,6 +124,196 @@ test("createSelection keeps a selected value outside a range that it cannot sele
   assert.deepEqual(selected(), ["a", "b", "c", "d"])
 })
 
+/** An owner that keeps the values it is handed, and may reorder, ignore, or refuse them. */
+function controlled(values: readonly string[]) {
+  const owner = {
+    selected: [] as readonly string[],
+    emitted: [] as (readonly string[])[],
+    echo: (next: readonly string[]) => next,
+    applies: true,
+    accepts: true,
+    reads: 0,
+  }
+  const selection = createSelection({
+    mode: () => "multiple",
+    values: () => {
+      owner.reads++
+      return values
+    },
+    selected: () => owner.selected,
+    set: (next) => {
+      owner.emitted.push(next.slice())
+      if (!owner.accepts) {
+        return false
+      }
+      if (owner.applies) {
+        owner.selected = owner.echo(next)
+      }
+      return true
+    },
+    current: () => values[0] ?? "",
+  })
+  return { owner, selection }
+}
+
+test("createSelection draws a repeated value once for each time the values hold it", () => {
+  const { selection, selected } = selectionOf(["a", "b", "c", "b"])
+  selection.extendTo("b", null)
+  assert.deepEqual(selected(), ["a", "b", "b"])
+  selection.toggle("c", null)
+  assert.deepEqual(selected(), ["a", "b", "c", "b"])
+})
+
+test("createSelection shrinks a range whose owner echoes it in another order", () => {
+  const { owner, selection } = controlled(["c", "a", "e", "b", "d"])
+  owner.echo = (next) => next.toReversed()
+  selection.extendTo("a", null)
+  assert.deepEqual(owner.emitted.at(-1), ["c", "a"])
+  selection.extendTo("e", null)
+  assert.deepEqual(owner.emitted.at(-1), ["c", "a", "e"])
+  selection.extendTo("a", null)
+  assert.deepEqual(owner.emitted.at(-1), ["c", "a"])
+  owner.echo = (next) => next.toSorted()
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["c", "a", "e", "b"])
+  selection.extendTo("a", null)
+  assert.deepEqual(owner.emitted.at(-1), ["c", "a"])
+  assert.deepEqual(owner.selected, ["a", "c"])
+})
+
+test("createSelection treats an owner's new values as external to a range", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d", "e"])
+  selection.extendTo("c", null)
+  owner.selected = ["e"]
+  selection.extendTo("d", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "d", "e"])
+  selection.extendTo("c", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "e"])
+  owner.selected = ["a", "b", "d"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "d"])
+})
+
+test("createSelection keeps its base when an owner ignores or refuses a write", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d", "e"])
+  selection.extendTo("c", null)
+  owner.applies = false
+  selection.extendTo("d", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "d"])
+  assert.deepEqual(owner.selected, ["a", "b", "c"])
+  owner.accepts = false
+  assert.equal(selection.extendTo("e", null), false)
+  owner.accepts = true
+  owner.applies = true
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+  owner.selected = ["e"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "e"])
+  owner.selected = ["a", "b", "c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c"])
+})
+
+test("createSelection keeps the base when an owner echoes an earlier range proposal", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d"])
+  selection.selectOnly("a", null)
+  owner.applies = false
+  selection.extendTo("c", null)
+  selection.extendTo("d", null)
+  owner.selected = ["a", "b", "c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+  owner.selected = ["a", "b", "c", "d"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+  owner.selected = ["c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c"])
+  owner.selected = ["a", "b", "c", "d"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "d"])
+  selection.selectOnly("a", null)
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "d"])
+})
+
+test("createSelection consumes pending range proposals oldest first", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d"])
+  selection.selectOnly("a", null)
+  owner.applies = false
+  selection.extendTo("c", null)
+  selection.extendTo("d", null)
+  selection.extendTo("c", null)
+  owner.selected = ["a", "b", "c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+  owner.selected = ["a", "b", "c", "d"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+})
+
+test("createSelection keeps pending proposals while the owner echoes the confirmed selection", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d"])
+  selection.selectOnly("a", null)
+  owner.applies = false
+  selection.extendTo("c", null)
+  selection.extendTo("a", null)
+  selection.extendTo("a", null)
+  owner.selected = ["a", "b", "c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+})
+
+test("createSelection keeps pending proposals from the first async range extend", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d"])
+  owner.selected = ["a"]
+  owner.applies = false
+  selection.extendTo("c", null)
+  selection.extendTo("d", null)
+  owner.selected = ["a", "b", "c"]
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b"])
+})
+
+test("createSelection treats an owner's edit of the values it was handed as external", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d"])
+  selection.extendTo("b", null)
+  owner.echo = (next) => {
+    const edited = next as string[]
+    edited.splice(1, 1, "d")
+    return edited
+  }
+  selection.extendTo("c", null)
+  selection.extendTo("a", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "c", "d"])
+})
+
+test("createSelection notices in-place additions made to selected inside set", () => {
+  const { owner, selection } = controlled(["a", "b", "c", "d", "e"])
+  const held = ["a"]
+  owner.selected = held
+  owner.echo = (next) => {
+    held.splice(0, held.length, ...next, "e")
+    return held
+  }
+  selection.extendTo("c", null)
+  owner.echo = (next) => next.slice()
+  selection.extendTo("b", null)
+  assert.deepEqual(owner.emitted.at(-1), ["a", "b", "c", "e"])
+})
+
+test("createSelection draws a long range in its own order with one read", () => {
+  const values = Array.from({ length: 2000 }, (_, index) => `v${index}`)
+  const { owner, selection } = controlled(values)
+  owner.echo = (next) => next.toReversed()
+  selection.extendTo("v1900", null)
+  assert.deepEqual(owner.emitted.at(-1), values.slice(0, 1901))
+  assert.equal(owner.reads, 1)
+  selection.extendTo("v1500", null)
+  assert.deepEqual(owner.emitted.at(-1), values.slice(0, 1501))
+})
+
 test("createSelection selects and toggles every selectable value", () => {
   const values = ["a", "b", "c", "d"]
   const { selection, selected } = selectionOf(values, (value) => value !== "b")
@@ -524,6 +714,39 @@ test("selection stays while the focus moves to another part and back", () => {
   app.press("tab")
   assert.equal(app.focused(), "fruits/content")
   assert.equal(app.cell(1, 0).bold, true)
+})
+
+test("a Shift range keeps the values a controlled owner set from outside", () => {
+  let selected: readonly string[] = []
+  const changes: (readonly string[])[] = []
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      Listbox.Root(
+        frame,
+        {
+          id: "fruits",
+          items: fruits,
+          selectionMode: "multiple",
+          selectedValues: selected,
+          onSelectedValuesChange: (values) => {
+            selected = values
+            changes.push(values)
+          },
+        },
+        (root) => Listbox.Content(root, frame.rect),
+      ),
+  })
+  app.press("down")
+  app.press("space")
+  selected = ["cherry"]
+  app.frame.redraw()
+  app.settle()
+  app.press("shift+down")
+  assert.deepEqual(changes.at(-1), ["banana", "blueberry", "cherry"])
+  app.press("shift+up")
+  assert.deepEqual(changes.at(-1), ["banana", "cherry"])
 })
 
 test("an agent reads selectedValues and toggles rows", () => {

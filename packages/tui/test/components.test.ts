@@ -32,6 +32,22 @@ function appleLabel() {
   return "Apple"
 }
 
+function limitedInput(maxLength: number | undefined, initial = "") {
+  const state = { value: initial, api: null as { setValue: (value: string) => void } | null }
+  const app = createTestApp({
+    view: (frame: Frame) =>
+      Input.Root(
+        frame,
+        { value: state.value, maxLength, onValueChange: (value) => (state.value = value) },
+        (root) => {
+          state.api = root.api
+          Input.Field(root, frame.rect)
+        },
+      ),
+  })
+  return { app, state }
+}
+
 const fruits = [
   { value: "apple", label: "Apple" },
   { value: "banana", label: "Banana" },
@@ -155,6 +171,47 @@ test("a listbox reads a middle value changed in place on the next arrow", () => 
   assert.equal(highlighted, "changed")
 })
 
+test("a listbox keeps its hint as items move, and when its owner refuses the keys", () => {
+  let reads = 0
+  const items = Array.from({ length: 2000 }, (_, index) => ({
+    get value() {
+      reads++
+      return `item-${index}`
+    },
+    label: `Item ${index}`,
+  }))
+  let chosen = "item-1000"
+  let state: { highlightIndex: number } | undefined
+  const app = createTestApp({
+    columns: 20,
+    rows: 3,
+    view: (frame) =>
+      Listbox.Root(frame, { items, highlighted: chosen }, (root) => {
+        state = root.state
+        Listbox.Content(root, frame.rect)
+      }),
+  })
+  assert.deepEqual(app.screen(), [" Item 998", " Item 999", " Item 1000"])
+  reads = 0
+  app.frame.redraw()
+  app.settle()
+  assert.ok(reads < 50, "a draw off the hint reads the rows near it, not the list")
+  app.press("down")
+  assert.deepEqual(app.screen(), [" Item 998", " Item 999", " Item 1000"])
+  assert.equal(state?.highlightIndex, 1000, "a refused key leaves the hint on the highlight")
+  const moved = items[1000]!
+  items.splice(1000, 1)
+  items.unshift(moved)
+  app.frame.redraw()
+  app.settle()
+  assert.deepEqual(app.screen(), [" Item 1000", " Item 0", " Item 1"])
+  assert.equal(state?.highlightIndex, 0, "the hint follows the item a reorder moved")
+  chosen = "item-0"
+  app.frame.redraw()
+  app.settle()
+  assert.equal(state?.highlightIndex, 1, "the hint follows the item the owner picks")
+})
+
 test("a listbox reads loop from the current props", () => {
   let loop = true
   let highlighted = ""
@@ -218,6 +275,48 @@ test("an input's api clears its text", () => {
   app.settle()
   assert.deepEqual(app.screen(), [""])
   assert.equal(ref.api?.clear(), false)
+})
+
+test("an input's maxLength keeps whole characters, as a textarea does", () => {
+  const family = "👨‍👩‍👧‍👦"
+  const typed = limitedInput(1)
+  typed.app.type("😀")
+  assert.equal(typed.state.value, "")
+  const room = limitedInput(5)
+  room.app.type("abc")
+  room.app.input("\x1b[200~😀😀\x1b[201~")
+  assert.equal(room.state.value, "abc😀")
+  assert.doesNotMatch(room.state.value, /\p{Cs}/u)
+  for (const { maxLength, pasted } of [
+    { maxLength: 4, pasted: "🇺x" },
+    { maxLength: 4, pasted: "🇺" },
+    { maxLength: undefined, pasted: "🇺" },
+  ]) {
+    const joining = limitedInput(maxLength, "🇸")
+    joining.app.press("home")
+    joining.app.input(`\x1b[200~${pasted}\x1b[201~`)
+    assert.equal(joining.state.value, "🇺🇸", `${pasted} at ${maxLength ?? "no limit"}`)
+    assert.deepEqual(joining.app.frame.cursor, { x: 2, y: 0 })
+    joining.app.press("backspace")
+    assert.equal(joining.state.value, "")
+  }
+  const deleting = limitedInput(undefined, "🇺x🇸")
+  deleting.app.press("home")
+  deleting.app.press("right")
+  deleting.app.press("delete")
+  assert.equal(deleting.state.value, "🇺🇸")
+  assert.deepEqual(deleting.app.frame.cursor, { x: 2, y: 0 })
+  deleting.app.press("backspace")
+  assert.equal(deleting.state.value, "")
+  for (const { maxLength, given, value } of [
+    { maxLength: 10, given: family, value: "" },
+    { maxLength: 2.5, given: "abc", value: "ab" },
+  ]) {
+    const { app, state } = limitedInput(maxLength)
+    state.api?.setValue(given)
+    app.settle()
+    assert.equal(state.value, value, `${given} at ${maxLength}`)
+  }
 })
 
 test("a listbox wraps by default, and automatic activation picks as it moves", () => {

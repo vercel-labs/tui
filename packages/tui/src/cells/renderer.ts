@@ -77,24 +77,39 @@ function writeNumber(out: Output, value: number) {
   out.length = length
 }
 
+/**
+ * `value` when a terminal can draw it: a control code, a lone surrogate, and a number no code
+ * point has become U+FFFD, so a cell never sends the terminal a command instead of a character.
+ */
+function drawable(value: number) {
+  if (value > 0x1f && value < 0x7f) {
+    return value
+  }
+  if (value > 0x9f && (value < 0xd800 || (value > 0xdfff && value <= 0x10ffff))) {
+    return value
+  }
+  return 0xfffd
+}
+
 function writeCodePoint(out: Output, value: number) {
+  const point = drawable(value)
   room(out, 4)
   const bytes = out.bytes
   let length = out.length
-  if (value < 0x80) {
-    bytes[length++] = value
-  } else if (value < 0x800) {
-    bytes[length++] = 0xc0 | (value >> 6)
-    bytes[length++] = 0x80 | (value & 0x3f)
-  } else if (value < 0x10000) {
-    bytes[length++] = 0xe0 | (value >> 12)
-    bytes[length++] = 0x80 | ((value >> 6) & 0x3f)
-    bytes[length++] = 0x80 | (value & 0x3f)
+  if (point < 0x80) {
+    bytes[length++] = point
+  } else if (point < 0x800) {
+    bytes[length++] = 0xc0 | (point >> 6)
+    bytes[length++] = 0x80 | (point & 0x3f)
+  } else if (point < 0x10000) {
+    bytes[length++] = 0xe0 | (point >> 12)
+    bytes[length++] = 0x80 | ((point >> 6) & 0x3f)
+    bytes[length++] = 0x80 | (point & 0x3f)
   } else {
-    bytes[length++] = 0xf0 | (value >> 18)
-    bytes[length++] = 0x80 | ((value >> 12) & 0x3f)
-    bytes[length++] = 0x80 | ((value >> 6) & 0x3f)
-    bytes[length++] = 0x80 | (value & 0x3f)
+    bytes[length++] = 0xf0 | (point >> 18)
+    bytes[length++] = 0x80 | ((point >> 12) & 0x3f)
+    bytes[length++] = 0x80 | ((point >> 6) & 0x3f)
+    bytes[length++] = 0x80 | (point & 0x3f)
   }
   out.length = length
 }
@@ -105,6 +120,15 @@ function writeText(out: Output, value: string) {
     writeCodePoint(out, point)
     index += point > 0xffff ? 2 : 1
   }
+}
+
+/** `value` as a whole cursor coordinate inside `[0, limit]`, so a move always writes a number. */
+function clampCursor(value: number, limit: number) {
+  if (!Number.isFinite(value) || value <= 0 || limit <= 0) {
+    return 0
+  }
+  const whole = Math.floor(value)
+  return whole < limit ? whole : limit
 }
 
 const cube = [0, 95, 135, 175, 215, 255]
@@ -195,6 +219,45 @@ function lengthOf(cells: Cells, y: number) {
   return 0
 }
 
+/**
+ * Whether the row from `start` to `end` is as it was: one array at a time, so each loop is a
+ * straight compare the compiler can widen and stop at the first cell that differs.
+ */
+function unchanged(next: Cells, before: Cells, start: number, end: number) {
+  const chars = next.chars
+  const beforeChars = before.chars
+  for (let at = start; at < end; at++) {
+    if (chars[at] !== beforeChars[at]) {
+      return false
+    }
+  }
+  const cellStyles = next.styles
+  const beforeStyles = before.styles
+  for (let at = start; at < end; at++) {
+    if (cellStyles[at] !== beforeStyles[at]) {
+      return false
+    }
+  }
+  const widths = next.widths
+  const beforeWidths = before.widths
+  for (let at = start; at < end; at++) {
+    if (widths[at] !== beforeWidths[at]) {
+      return false
+    }
+  }
+  const clusters = next.clusters
+  const beforeClusters = before.clusters
+  for (let at = start; at < end; at++) {
+    if (
+      chars[at] >= CLUSTER &&
+      clusters[chars[at] - CLUSTER] !== beforeClusters[beforeChars[at] - CLUSTER]
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 /** A cursor's shape as the DECSCUSR number a terminal takes: 1 to 6, or 0 for the terminal's own. */
 function shapeOf(cursor: Cursor) {
   const named = cursor.shape
@@ -231,6 +294,8 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
   // cluster may have been drawn in a width of its own.
   let placed = false
   let cursorY = inline ? 0 : -1
+  let frameColumns = 0
+  let frameRows = 0
   // The styles' generation the last frame was drawn from.
   let generation = styles.generation()
   // The shape the terminal's cursor was last asked for, as a DECSCUSR number: 0 for its own.
@@ -379,120 +444,92 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
   }
 
   function moveTo(x: number, y: number) {
-    if (x === cursorX && y === cursorY && placed) {
+    const column = clampCursor(x, frameColumns - 1)
+    const line = clampCursor(y, frameRows - 1)
+    if (column === cursorX && line === cursorY && placed) {
       return
     }
     if (inline) {
       // Rows up or down from where the cursor is, then the column.
-      if (y < cursorY) {
+      if (line < cursorY) {
         writeAscii(out, "\x1b[")
-        writeNumber(out, cursorY - y)
+        writeNumber(out, cursorY - line)
         writeAscii(out, "A")
-      } else if (y > cursorY) {
+      } else if (line > cursorY) {
         writeAscii(out, "\x1b[")
-        writeNumber(out, y - cursorY)
+        writeNumber(out, line - cursorY)
         writeAscii(out, "B")
       }
       writeAscii(out, "\x1b[")
-      writeNumber(out, x + 1)
+      writeNumber(out, column + 1)
       writeAscii(out, "G")
-      cursorX = x
-      cursorY = y
+      cursorX = column
+      cursorY = line
       placed = true
       return
     }
     writeAscii(out, "\x1b[")
-    writeNumber(out, y + 1)
+    writeNumber(out, line + 1)
     writeAscii(out, ";")
-    writeNumber(out, x + 1)
+    writeNumber(out, column + 1)
     writeAscii(out, "H")
-    cursorX = x
-    cursorY = y
+    cursorX = column
+    cursorY = line
     placed = true
   }
 
-  function same(next: Cells, at: number) {
-    if (previous === null) {
-      return false
-    }
-    const char = next.chars[at]
-    const before = previous.chars[at]
-    if (next.styles[at] !== previous.styles[at] || next.widths[at] !== previous.widths[at]) {
-      return false
-    }
-    if (char >= CLUSTER && before >= CLUSTER) {
-      return next.clusters[char - CLUSTER] === previous.clusters[before - CLUSTER]
-    }
-    return char === before
-  }
-
-  /** Whether a row is as it was, compared whole: most rows of most frames are. */
-  function unchanged(next: Cells, start: number, end: number) {
-    if (previous === null) {
-      return false
-    }
-    const chars = next.chars
-    const before = previous.chars
-    // One array at a time: each loop is a straight compare the compiler can widen.
-    for (let at = start; at < end; at++) {
-      if (chars[at] !== before[at]) {
-        return false
-      }
-    }
-    const cellStyles = next.styles
-    const stylesBefore = previous.styles
-    for (let at = start; at < end; at++) {
-      if (cellStyles[at] !== stylesBefore[at]) {
-        return false
-      }
-    }
-    const widths = next.widths
-    const widthsBefore = previous.widths
-    for (let at = start; at < end; at++) {
-      if (widths[at] !== widthsBefore[at]) {
-        return false
-      }
-    }
-    for (let at = start; at < end; at++) {
-      if (
-        chars[at] >= CLUSTER &&
-        next.clusters[chars[at] - CLUSTER] !== previous.clusters[before[at] - CLUSTER]
-      ) {
-        return false
-      }
-    }
-    return true
-  }
-
+  /**
+   * Draws the row's cells that changed: whether it drew any. On a cleared screen a blank cell is
+   * already there, so it is left out, which also keeps each line as long as what's on it for a
+   * terminal that wraps lines again on a resize.
+   */
   function row(next: Cells, y: number) {
     const columns = next.columns
     const start = y * columns
-    if (unchanged(next, start, start + columns)) {
-      return
+    const before = previous
+    if (before !== null && unchanged(next, before, start, start + columns)) {
+      return false
     }
-    // The loops below draw and compare cells in place: a call for each cell costs more than the
-    // work it does.
     const chars = next.chars
     const cellStyles = next.styles
     const widths = next.widths
-    const before = previous
+    const clusters = next.clusters
+    const beforeChars = before === null ? chars : before.chars
+    const beforeStyles = before === null ? cellStyles : before.styles
+    const beforeWidths = before === null ? widths : before.widths
+    const beforeClusters = before === null ? clusters : before.clusters
     let x = 0
+    // Unchanged cells are skipped here, in the write walk, instead of being found first: a row's
+    // changed extent is not known without scanning for it, and on a row that changed that scan
+    // costs more than the walk it would save.
     while (x < columns) {
-      if (before !== null && same(next, start + x)) {
-        x++
-        continue
+      if (before !== null) {
+        const at = start + x
+        const char = chars[at]
+        const kept = beforeChars[at]
+        if (
+          cellStyles[at] === beforeStyles[at] &&
+          widths[at] === beforeWidths[at] &&
+          (char >= CLUSTER && kept >= CLUSTER
+            ? clusters[char - CLUSTER] === beforeClusters[kept - CLUSTER]
+            : char === kept)
+        ) {
+          x++
+          continue
+        }
       }
-      // A changed second half of a wide character is drawn by its first.
       if (widths[start + x] === 0 && x > 0) {
         x--
       }
       while (x < columns) {
         const at = start + x
         const width = widths[at] | 0
-        // On a cleared screen, a blank cell is already there: leaving it out also keeps each
-        // line as long as what's on it, for a terminal that wraps lines again on a resize.
-        const blank = before === null && chars[at] === 0x20 && cellStyles[at] === 0
-        if (width !== 0 && !blank) {
+        const char = chars[at]
+        if (before === null && char === 0x20 && cellStyles[at] === 0) {
+          x++
+          continue
+        }
+        if (width !== 0) {
           if (x !== cursorX || y !== cursorY || !placed) {
             moveTo(x, y)
           }
@@ -500,26 +537,22 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
           if (id !== style) {
             setStyle(id)
           }
-          const char = chars[at]
           if (char >= CLUSTER) {
-            writeText(out, next.clusters[char - CLUSTER] ?? " ")
-          } else if (char < 0x800) {
-            // One or two bytes, the most of any screen, written here.
-            if (out.length + 2 > out.bytes.length) {
-              room(out, 2)
-            }
-            if (char < 0x80) {
-              out.bytes[out.length++] = char
+            const entry = clusters[char - CLUSTER]
+            if (entry !== undefined) {
+              writeText(out, entry)
             } else {
-              out.bytes[out.length++] = 0xc0 | (char >> 6)
-              out.bytes[out.length++] = 0x80 | (char & 0x3f)
+              writeCodePoint(out, 0xfffd)
             }
+          } else if (char > 0x1f && char < 0x7f) {
+            if (out.length + 1 > out.bytes.length) {
+              room(out, 1)
+            }
+            out.bytes[out.length++] = char
           } else {
             writeCodePoint(out, char)
           }
           cursorX += width
-          // A terminal may draw a wide cell or a cluster in a width of its own, so what comes
-          // after it is placed by its column rather than where the terminal left the cursor.
           if (width === 2 || char >= CLUSTER) {
             placed = false
           }
@@ -528,10 +561,6 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
         if (before === null) {
           continue
         }
-        // How many cells ahead are as they were, up to GAP.
-        const beforeChars = before.chars
-        const beforeStyles = before.styles
-        const beforeWidths = before.widths
         let ahead = 0
         while (ahead < GAP && x + ahead < columns) {
           const later = start + x + ahead
@@ -542,7 +571,7 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
           }
           if (
             now >= CLUSTER && old >= CLUSTER
-              ? next.clusters[now - CLUSTER] !== before.clusters[old - CLUSTER]
+              ? clusters[now - CLUSTER] !== beforeClusters[old - CLUSTER]
               : now !== old
           ) {
             break
@@ -555,6 +584,7 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
         }
       }
     }
+    return true
   }
 
   /**
@@ -589,6 +619,8 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
     }
     out.length = 0
     writeAscii(out, "\x1b[?2026h\x1b[?25l")
+    frameColumns = next.columns
+    frameRows = next.rows
     // Styles start over when their table fills: none of the ids the last frame drew is in the
     // table now, so the screen is drawn whole rather than compared with the last frame.
     const current = styles.generation()
@@ -607,22 +639,33 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
         writeAscii(out, "\x1b[0m\x1b[2J")
       }
     }
+    let changed = previous === null
     for (let y = 0; y < next.rows; y++) {
-      row(next, y)
+      if (row(next, y)) {
+        changed = true
+      }
     }
     endLink()
     if (cursor) {
-      moveTo(cursor.x | 0, cursor.y | 0)
+      moveTo(cursor.x, cursor.y)
       writeAscii(out, "\x1b[?25h")
     }
     writeAscii(out, "\x1b[?2026l")
-    if (previous === null) {
-      previous = createCells(next.columns, next.rows)
+    if (changed) {
+      if (previous === null) {
+        previous = createCells(next.columns, next.rows)
+      }
+      previous.chars.set(next.chars)
+      previous.styles.set(next.styles)
+      previous.widths.set(next.widths)
+      const clusters = next.clusters
+      const kept = previous.clusters
+      const count = clusters.length
+      for (let index = 0; index < count; index++) {
+        kept[index] = clusters[index]
+      }
+      kept.length = count
     }
-    previous.chars.set(next.chars)
-    previous.styles.set(next.styles)
-    previous.widths.set(next.widths)
-    previous.clusters = next.clusters.slice()
     return out.bytes.subarray(0, out.length)
   }
 

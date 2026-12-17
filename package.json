@@ -31,11 +31,11 @@
     "docs:test": "pnpm --filter @tui/docs test && pnpm --filter @tui/docs test:routes"
   },
   "devDependencies": {
-    "@scriptc/types": "0.5.2",
+    "@scriptc/types": "0.6.0",
     "@types/node": "24.10.1",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
-    "scriptc": "0.5.2",
+    "scriptc": "0.6.0",
     "typescript": "7.0.2"
   }
 }

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  capturePointer,
   createDrag,
   createTestApp,
   definePrimitive,
   type Frame,
   type Key,
   type Mouse,
+  releasePointer,
   text,
 } from "../src/index.ts"
 
@@ -134,6 +136,141 @@ test("Escape cancels through pointer capture, and cancel ends an active drag", (
   other.cancel()
   assert.deepEqual(ended, [true, true])
   assert.equal(second.capturing(), false)
+})
+
+test("a second capture cancels the one it replaces, once", () => {
+  const run = fakeFrame()
+  const canceled: string[] = []
+  capturePointer(run.frame, () => true, {
+    onCancel: () => {
+      canceled.push("first")
+      releasePointer(run.frame)
+    },
+  })
+  capturePointer(run.frame, () => true)
+  assert.deepEqual(canceled, ["first"])
+  assert.equal(run.move(mouseKey("drag", 1, 1)), true, "the new capture takes the reports")
+  run.move(mouseKey("release", 1, 1))
+  assert.equal(run.capturing(), false)
+  assert.deepEqual(canceled, ["first"], "a capture that already ended cancels once")
+})
+
+test("a cancel that captures again keeps that capture and stops the chain", () => {
+  const run = fakeFrame()
+  const seen: string[] = []
+  const again = () => {
+    capturePointer(
+      run.frame,
+      () => {
+        seen.push("again")
+        return true
+      },
+      { onCancel: again },
+    )
+  }
+  again()
+  capturePointer(run.frame, () => true)
+  assert.equal(run.move(mouseKey("drag", 1, 1)), true, "the recaptured one takes the reports")
+  assert.deepEqual(seen, ["again"], "the chain stops at the capture it started")
+  run.move(mouseKey("release", 1, 1))
+  assert.equal(run.capturing(), false)
+})
+
+test("a second drag cancels the first, which can start again after the second ends", () => {
+  const run = fakeFrame()
+  const ended: string[] = []
+  const drag = (name: string) =>
+    createDrag({
+      onMove: () => {},
+      onEnd: (_sample, canceled) => ended.push(`${name} ${canceled}`),
+    })
+  const first = drag("first")
+  const second = drag("second")
+  assert.equal(first.mouse(mouseKey("press", 1, 1), run.frame), true)
+  assert.equal(second.mouse(mouseKey("press", 2, 2), run.frame), true)
+  assert.equal(first.isDragging(), false)
+  assert.deepEqual(ended, ["first true"])
+  run.move(mouseKey("release", 2, 2))
+  assert.deepEqual(ended, ["first true", "second false"])
+  assert.equal(first.mouse(mouseKey("press", 3, 3), run.frame), true)
+  run.move(mouseKey("release", 3, 3))
+  assert.deepEqual(ended, ["first true", "second false", "first false"])
+})
+
+test("a refused start leaves the capture it took during onStart alone", () => {
+  const run = fakeFrame()
+  const moves: string[] = []
+  const other = createDrag({ onMove: (sample) => moves.push(`other ${sample.dx}`) })
+  const drag = createDrag({
+    onStart: () => {
+      other.mouse(mouseKey("press", 5, 5), run.frame)
+      return false
+    },
+    onMove: () => {},
+  })
+  assert.equal(drag.mouse(mouseKey("press", 1, 1), run.frame), true)
+  assert.equal(drag.isDragging(), false)
+  assert.equal(other.isDragging(), true)
+  run.move(mouseKey("drag", 6, 5))
+  assert.deepEqual(moves, ["other 1"])
+  run.move(mouseKey("release", 6, 5))
+  assert.equal(run.capturing(), false)
+})
+
+test("a press that loses the pointer to a capture started by the cancel gives way", () => {
+  const run = fakeFrame()
+  const other = createDrag({ onMove: () => {} })
+  const drag = createDrag({ onMove: () => {} })
+  capturePointer(run.frame, () => true, {
+    onCancel: () => other.mouse(mouseKey("press", 2, 2), run.frame),
+  })
+  assert.equal(drag.mouse(mouseKey("press", 1, 1), run.frame), true)
+  assert.equal(drag.isDragging(), false, "the press gave way to the drag the cancel started")
+  assert.equal(other.isDragging(), true)
+  assert.equal(run.capturing(), true)
+  releasePointer(run.frame)
+  capturePointer(run.frame, () => true, {
+    onCancel: () => {
+      capturePointer(run.frame, () => true)
+      releasePointer(run.frame)
+    },
+  })
+  assert.equal(drag.mouse(mouseKey("press", 3, 3), run.frame), true)
+  assert.equal(drag.isDragging(), false)
+  assert.equal(run.capturing(), false, "no ghost capture remains when the replacement released")
+})
+
+test("a drag released by the frame does not release its successor", () => {
+  const run = fakeFrame()
+  const drag = createDrag({ onMove: () => {} })
+  assert.equal(drag.mouse(mouseKey("press", 1, 1), run.frame), true)
+  releasePointer(run.frame)
+  capturePointer(run.frame, () => true)
+  drag.cancel()
+  assert.equal(drag.isDragging(), false)
+  assert.equal(run.capturing(), true, "the canceled drag leaves the capture that replaced it alone")
+})
+
+test("a drag restarted from its own onCancel or onStart keeps the capture it starts", () => {
+  const run = fakeFrame()
+  const drag = createDrag({
+    threshold: 1,
+    onStart: () => {
+      drag.cancel()
+      drag.mouse(mouseKey("press", 5, 5), run.frame)
+      return false
+    },
+    onMove: () => {},
+  })
+  capturePointer(run.frame, () => true, {
+    onCancel: () => drag.mouse(mouseKey("press", 2, 1), run.frame),
+  })
+  drag.mouse(mouseKey("press", 1, 1), run.frame)
+  assert.equal(drag.isDragging(), true, "the drag its onCancel started survives")
+  run.move(mouseKey("drag", 3, 1))
+  assert.equal(drag.isDragging(), true, "the drag its onStart started survives the refusal")
+  assert.equal(run.move(mouseKey("release", 5, 5)), true)
+  assert.equal(run.capturing(), false)
 })
 
 test("a non-left press, a wheel, or a second press is not a drag", () => {

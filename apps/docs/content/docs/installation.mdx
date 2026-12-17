@@ -1,10 +1,10 @@
 ---
 title: Installation
-description: Start a project with npx tui init, or install tui and scriptc in an existing project.
+description: Start a project with npx tui init, or add tui to an existing project.
 type: guide
 ---
 
-tui is a library you import. It has no runtime dependencies and requires Node.js 24 or later. The `tui` command scaffolds projects, runs the repository's examples, and builds and runs your app.
+tui is a library you import. Its only dependency is the scriptc compiler, which builds an app to a native executable, and it requires Node.js 24 or later. The `tui` command scaffolds projects, runs the repository's examples, and builds and runs your app.
 
 ## Start a project
 
@@ -14,7 +14,7 @@ $ cd my-app
 $ npm install
 ```
 
-`init` writes `app.ts` and `package.json` with `tui` and `scriptc` as dependencies. Run the app:
+`init` writes `app.ts` and `package.json` with `tui` as the dependency. Run the app:
 
 ```console
 $ npm run dev
@@ -38,37 +38,17 @@ The examples are listed in groups. Type to filter the list, choose an example wi
 
 ## Add tui to an existing project
 
-### 1. Make the project an ES module
-
-Add `"type": "module"` to `package.json`. Node and scriptc otherwise read `app.ts` as CommonJS and fail on its `import` statements:
-
-```json
-{
-  "type": "module"
-}
-```
-
-### 2. Install the package
+### 1. Install the package
 
 ```console
 $ npm install tui
 ```
 
-### 3. Install scriptc
+tui installs scriptc with it, so this one install provides the compiler that `tui build` uses.
 
-Add scriptc as a development dependency to compile an app to a native executable:
+A project that sets `"type": "commonjs"` in `package.json` has to change that field before it builds. Node and scriptc read `app.ts` as CommonJS there and fail on its `import` statements. Set it to `"module"`, or remove it: a `package.json` with no `type` field needs no change.
 
-```console
-$ npm install -D scriptc
-```
-
-npm 11 asks before running scriptc's postinstall. Allow it:
-
-```console
-$ npm install-scripts approve scriptc
-```
-
-### 4. Run the app
+### 2. Run the app
 
 Node.js 24 or later runs a TypeScript file directly:
 
@@ -76,7 +56,7 @@ Node.js 24 or later runs a TypeScript file directly:
 $ node app.ts
 ```
 
-### 5. Build a native executable
+### 3. Build a native executable
 
 Building needs clang and a linker. On Debian or Ubuntu:
 

@@ -40,6 +40,23 @@ test("wrapTextRows breaks at spaces and keeps every index on a row", () => {
   assert.deepEqual(out, [{ start: 0, end: 3 }])
 })
 
+test("a run of spaces wraps, so no row draws past the room", () => {
+  // Only the space a row ends on stays past its edge: the spaces after it start the next row.
+  assert.deepEqual(wrapTextRows(`a${" ".repeat(12)}b`, 4), [
+    { start: 0, end: 5 },
+    { start: 5, end: 10 },
+    { start: 10, end: 14 },
+  ])
+  assert.deepEqual(wrapTextRows(" ".repeat(9), 4), [
+    { start: 0, end: 5 },
+    { start: 5, end: 9 },
+  ])
+  assert.deepEqual(wrapTextRows("hello world", 6), [
+    { start: 0, end: 6 },
+    { start: 6, end: 11 },
+  ])
+})
+
 test("textRowOf and textIndexAt map between cursors and rows", () => {
   const rows = wrapTextRows("hello world", 6)
   assert.equal(textRowOf(rows, 0), 0)

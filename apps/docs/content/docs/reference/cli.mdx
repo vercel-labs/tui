@@ -121,7 +121,7 @@ Reports the versions in use and the state of the project. It checks the compiler
 tui doctor
 
   tui        0.4.1
-  scriptc    0.5.2 (pinned 0.5.2)
+  scriptc    0.6.0 (pinned 0.6.0)
              /path/to/node_modules/scriptc/bin/scriptc.exe
   Node.js    v24.24.0
   Toolchain  clang 21.1.8, ld.lld 21.1.8 (linux-x64)
@@ -133,27 +133,27 @@ All checks passed.
 
 `--json` prints one object with `ok`, `tui`, `scriptc`, `node`, `toolchain`, `project`, `terminal`, and `checks`.
 
-The toolchain check needs clang and a linker on Linux and macOS, and zig on Windows. The project check needs `"type": "module"` and an entry file when the directory has a `package.json`.
+The toolchain check needs clang and a linker on Linux and macOS, and zig on Windows. The project check needs an entry file when the directory has a `package.json`, and reports a `package.json` that declares `"type": "commonjs"`.
 
 ## The compiler
 
-The project commands use the `scriptc` installed in the project. For a project created by `tui init`, that is the pinned development dependency, and the user never types `scriptc`.
+The project commands use the `scriptc` that tui installs, so you never add it to a project yourself.
 
 The command finds the compiler in this order:
 
 1. The `TUI_SCRIPTC` environment variable, when set.
 2. The `scriptc` package installed in the project or a parent directory.
-3. The `scriptc` package installed beside `tui`, which is how a strict package manager resolves the optional peer.
+3. The `scriptc` package installed beside `tui`.
 4. `node_modules/.bin/scriptc`.
 5. `scriptc` on `PATH`.
 
-Package managers that block install scripts leave a small placeholder instead of the compiler. The command detects it and prints the one command that finishes the install:
+scriptc keeps its compiler in a package for each platform, which a package manager can leave out. When that package is missing, the first `npx tui build` downloads it from the npm registry, checks it against the hash the registry publishes, and keeps it in a cache for later builds:
 
 ```console
-$ node node_modules/scriptc/scripts/install-native.mjs
+$ @scriptc/cli-linux-x64-gnu@0.6.0 is missing from this install. Downloading it from the npm registry.
 ```
 
-When `scriptc` is not installed at all, install it as a development dependency, or create a project with `npx tui init`.
+Package managers that block install scripts leave a small placeholder instead of the compiler. The command detects it and prints the command that finishes the install for the package manager in use, such as `npm rebuild scriptc` or `pnpm approve-builds, then pnpm rebuild scriptc`.
 
 ## Environment
 

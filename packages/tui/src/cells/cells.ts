@@ -4,6 +4,19 @@ import { clusterEnd, clusterWidth, isControl, scan } from "../text/text.ts"
 const SPACE = 0x20
 const CLUSTER = 0x80000000
 const CONTINUATION = 0
+const MAX_CELLS = 16777216
+
+/**
+ * A count of cells from a size: a fractional one is rounded down, and a negative or not finite
+ * one leaves no room at all.
+ */
+function cellCount(value: number) {
+  const size = Math.floor(value)
+  if (!(size >= 0) || size > 0x7fffffff) {
+    return 0
+  }
+  return size
+}
 
 /**
  * A screen of cells, row by row: a character, its style and its width in each. A wide
@@ -12,10 +25,14 @@ const CONTINUATION = 0
  * @experimental
  */
 function createCells(columns: number, rows: number) {
-  const size = Math.max(0, columns) * Math.max(0, rows)
+  const width = cellCount(columns)
+  const height = cellCount(rows)
+  const total = width * height
+  const fits = total <= MAX_CELLS
+  const size = fits ? total : 0
   const cells = {
-    columns: Math.max(0, columns) | 0,
-    rows: Math.max(0, rows) | 0,
+    columns: fits ? width : 0,
+    rows: fits ? height : 0,
     chars: new Uint32Array(size).fill(SPACE),
     styles: new Uint32Array(size),
     widths: new Uint8Array(size).fill(1),
@@ -50,6 +67,21 @@ function pictureOf(codePoint: number): NoThrow<number> {
   return 0xfffd
 }
 
+/**
+ * The code a cell holds for `value`: a control code as its picture, and anything that isn't a
+ * code point at all, like half a surrogate pair, as U+FFFD, so nothing drawn can break the frame
+ * it's in.
+ */
+function cellCodeOf(value: number) {
+  if (!Number.isInteger(value) || value < 0 || value > 0x10ffff) {
+    return 0xfffd
+  }
+  if (value >= 0xd800 && value <= 0xdfff) {
+    return 0xfffd
+  }
+  return isControl(value) ? pictureOf(value) : value
+}
+
 function blank(cells: Cells, at: number, style: number) {
   cells.chars[at] = SPACE
   cells.widths[at] = 1
@@ -70,7 +102,8 @@ function release(cells: Cells, at: number, rowStart: number, rowEnd: number) {
  * Writes one line of `text` at column `x` of row `y`, in `style`, clipped to `left` and `right`
  * (exclusive) and the screen. Returns the column after the last cell written. A cluster that
  * starts before `left` is left out. A wide character that would cross the right edge is left
- * out and its cell filled with a space.
+ * out and its cell filled with a space, and half of a surrogate pair, in a cluster or not, is
+ * drawn as U+FFFD.
  * @experimental
  */
 function write(
@@ -94,37 +127,42 @@ function write(
   const chars = cells.chars
   const widths = cells.widths
   const styles = cells.styles
+  const clusters = cells.clusters
+  const ambiguous = cells.ambiguousWidth
   const length = text.length
   let index = 0
+  let unit = text.charCodeAt(0)
   while (index < length && column < edge) {
-    const unit = text.charCodeAt(index)
-    // Printable ASCII before ASCII is a cell of its own: nothing after it joins it.
-    if (
-      unit >= 0x20 &&
-      unit < 0x7f &&
-      column >= origin &&
-      (index + 1 === length || text.charCodeAt(index + 1) < 0x80)
-    ) {
-      const at = rowStart + column
-      if (widths[at] !== 1) {
-        release(cells, at, rowStart, rowEnd)
+    if (unit >= 0x20 && unit < 0x7f && column >= origin) {
+      let next = index + 1 < length ? text.charCodeAt(index + 1) : 0
+      while (unit >= 0x20 && unit < 0x7f && next < 0x80 && column < edge) {
+        const at = rowStart + column
+        if (widths[at] !== 1) {
+          release(cells, at, rowStart, rowEnd)
+        }
+        chars[at] = unit
+        widths[at] = 1
+        styles[at] = style
+        column++
+        index++
+        if (index === length) {
+          return column
+        }
+        unit = next
+        next = index + 1 < length ? text.charCodeAt(index + 1) : 0
       }
-      chars[at] = unit
-      widths[at] = 1
-      styles[at] = style
-      column++
-      index++
-      continue
+      if (column >= edge) {
+        break
+      }
     }
-    const packed = scan(text, index, cells.ambiguousWidth)
+    const first = unit
+    const packed = scan(text, index, ambiguous)
     const end = clusterEnd(packed)
     const width = clusterWidth(packed)
     const start = index
     index = end
-    if (width === 0) {
-      continue
-    }
-    if (column < origin) {
+    unit = text.charCodeAt(index)
+    if (width === 0 || column < origin) {
       column += width
       continue
     }
@@ -133,34 +171,36 @@ function write(
       release(cells, at, rowStart, rowEnd)
       blank(cells, at, style)
       column = edge
-      break
+      continue
     }
-    if (cells.widths[at] !== 1) {
+    if (widths[at] !== 1) {
       release(cells, at, rowStart, rowEnd)
     }
-    if (end === start + 1 && unit >= 0x20 && unit < 0x7f) {
-      cells.chars[at] = unit
-      cells.widths[at] = 1
-      cells.styles[at] = style
+    if (end === start + 1 && first >= 0x20 && first < 0x7f) {
+      chars[at] = first
+      widths[at] = 1
+      styles[at] = style
       column += 1
       continue
     }
     const codePoint = text.codePointAt(start) ?? SPACE
     if (end - start === (codePoint > 0xffff ? 2 : 1)) {
-      cells.chars[at] = isControl(codePoint) ? pictureOf(codePoint) : codePoint
+      const surrogate = codePoint >= 0xd800 && codePoint <= 0xdfff
+      chars[at] = surrogate ? 0xfffd : isControl(codePoint) ? pictureOf(codePoint) : codePoint
     } else {
-      cells.chars[at] = (CLUSTER | cells.clusters.length) >>> 0
-      cells.clusters.push(text.slice(start, end))
+      chars[at] = (CLUSTER | clusters.length) >>> 0
+      const slice = text.slice(start, end)
+      clusters.push(slice.isWellFormed() ? slice : slice.toWellFormed())
     }
-    cells.widths[at] = width
-    cells.styles[at] = style
+    widths[at] = width
+    styles[at] = style
     if (width === 2) {
-      if (cells.widths[at + 1] !== 1) {
+      if (widths[at + 1] !== 1) {
         release(cells, at + 1, rowStart, rowEnd)
       }
-      cells.chars[at + 1] = CONTINUATION
-      cells.widths[at + 1] = 0
-      cells.styles[at + 1] = style
+      chars[at + 1] = CONTINUATION
+      widths[at + 1] = 0
+      styles[at + 1] = style
     }
     column += width
   }
@@ -183,16 +223,15 @@ function setCell(cells: Cells, x: number, y: number, codePoint: number, style: n
   if (cells.widths[at] !== 1) {
     release(cells, at, rowStart, rowStart + cells.columns)
   }
-  // A control code is drawn as its picture, as text is: one from a sprite, a tilemap, or anyone's
-  // data never reaches the terminal as a command.
-  cells.chars[at] = isControl(codePoint) ? pictureOf(codePoint) : codePoint
+  cells.chars[at] = cellCodeOf(codePoint)
   cells.widths[at] = 1
   cells.styles[at] = style
 }
 
 /**
  * Sets one cell to a character of several code points kept as they are, one cell wide: what an
- * image's placeholders are drawn with. Outside the screen it does nothing.
+ * image's placeholders are drawn with. A cluster holding a control code or half a surrogate pair
+ * is drawn as one replacement character. Outside the screen it does nothing.
  * @experimental
  */
 function setCluster(cells: Cells, x: number, y: number, cluster: string, style: number = 0) {
@@ -206,13 +245,18 @@ function setCluster(cells: Cells, x: number, y: number, cluster: string, style: 
   if (cells.widths[at] !== 1) {
     release(cells, at, rowStart, rowStart + cells.columns)
   }
-  // A cluster with a control code in it is drawn as one replacement character, never sent as is.
   for (let index = 0; index < cluster.length; index++) {
-    if (isControl(cluster.charCodeAt(index))) {
+    const unit = cluster.charCodeAt(index)
+    const low = index + 1 < cluster.length ? cluster.charCodeAt(index + 1) : 0
+    const paired = unit >= 0xd800 && unit <= 0xdbff && low >= 0xdc00 && low <= 0xdfff
+    if (isControl(unit) || (unit >= 0xd800 && unit <= 0xdfff && !paired)) {
       cells.chars[at] = 0xfffd
       cells.widths[at] = 1
       cells.styles[at] = style
       return
+    }
+    if (paired) {
+      index++
     }
   }
   cells.chars[at] = (CLUSTER | cells.clusters.length) >>> 0
@@ -222,7 +266,7 @@ function setCluster(cells: Cells, x: number, y: number, cluster: string, style: 
 }
 
 /**
- * Fills a rectangle with spaces in `style`.
+ * Fills a rectangle with spaces in `style`, mending the wide characters it cuts in two.
  * @experimental
  */
 function fill(cells: Cells, rect: Rect, style: number = 0) {
@@ -230,14 +274,21 @@ function fill(cells: Cells, rect: Rect, style: number = 0) {
   const top = Math.max(0, rect.y | 0)
   const right = Math.min(cells.columns, (rect.x + rect.columns) | 0)
   const bottom = Math.min(cells.rows, (rect.y + rect.rows) | 0)
+  const chars = cells.chars
+  const widths = cells.widths
+  const styles = cells.styles
   for (let row = top; row < bottom; row++) {
     const rowStart = row * cells.columns
-    if (left < right) {
-      release(cells, rowStart + left, rowStart, rowStart + cells.columns)
-      release(cells, rowStart + right - 1, rowStart, rowStart + cells.columns)
+    if (left >= right) {
+      continue
     }
-    for (let column = left; column < right; column++) {
-      blank(cells, rowStart + column, style)
+    release(cells, rowStart + left, rowStart, rowStart + cells.columns)
+    release(cells, rowStart + right - 1, rowStart, rowStart + cells.columns)
+    const rowEnd = rowStart + right
+    for (let at = rowStart + left; at < rowEnd; at++) {
+      chars[at] = SPACE
+      widths[at] = 1
+      styles[at] = style
     }
   }
 }
@@ -253,20 +304,27 @@ function clear(cells: Cells) {
   cells.clusters.length = 0
 }
 
-/**
- * The text of row `y`, as a person would read it: for tests and agents.
- * @experimental
- */
 /** The text of the cell at `at`, or "" for the right half of a wide character. */
 function cellText(cells: Cells, at: number) {
   if (cells.widths[at] === 0) {
     return ""
   }
   const value = cells.chars[at] ?? 0x20
-  return value >= CLUSTER ? (cells.clusters[value - CLUSTER] ?? "") : String.fromCodePoint(value)
+  return value >= CLUSTER
+    ? (cells.clusters[value - CLUSTER] ?? "\ufffd")
+    : value > 0x10ffff
+      ? "\ufffd"
+      : String.fromCodePoint(value)
 }
 
+/**
+ * The text of row `y`, as a person would read it: for tests and agents. Off the screen, it's "".
+ * @experimental
+ */
 function rowText(cells: Cells, y: number) {
+  if (!(y >= 0) || y >= cells.rows) {
+    return ""
+  }
   let text = ""
   const rowStart = (y | 0) * cells.columns
   for (let column = 0; column < cells.columns; column++) {

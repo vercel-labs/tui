@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { encodeDefine } from "./build.ts"
-import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
+import { entryArgument, findEntry, moduleTypeHint } from "./entry.ts"
 import { CommandError, findScriptc, runScriptc } from "./scriptc.ts"
 import { outputWriter } from "./text.ts"
 
@@ -142,8 +142,11 @@ async function checkCommand(args: readonly string[]) {
     process.stdout.write(CHECK_HELP)
     return 0
   }
-  requireModuleType(cwd)
   const entry = findEntry(cwd, positional[0])
+  const blocked = moduleTypeHint(cwd, entry)
+  if (blocked) {
+    throw new CommandError(blocked)
+  }
   const tool = findScriptc({ cwd })
   const coverage = ["coverage", entryArgument(cwd, entry)]
   if (strict) {

@@ -48,6 +48,32 @@ function createNavigationState(options: ListNavigationOptions = {}): NavigationS
   }
 }
 
+/** An item a list finds by its value. @internal */
+interface IndexedItem {
+  readonly value: string
+}
+
+/**
+ * Index of the item whose `value` equals `value`, checking `hint` first so a steady highlight
+ * avoids scanning the whole list (matching `Table`'s index hint).
+ * @internal
+ */
+function hintedIndex<Item extends IndexedItem>(
+  items: readonly Item[],
+  value: string,
+  hint: number,
+) {
+  if (hint >= 0 && hint < items.length && items[hint]?.value === value) {
+    return hint
+  }
+  for (let index = 0; index < items.length; index++) {
+    if (items[index]?.value === value) {
+      return index
+    }
+  }
+  return -1
+}
+
 function loopSetting(state: NavigationState) {
   const value = state.loop
   return value === undefined ? false : typeof value === "function" ? value() : value
@@ -225,6 +251,8 @@ function createListNavigation(options: ListNavigationOptions = {}) {
 export {
   createListNavigation,
   createNavigationState,
+  hintedIndex,
+  type IndexedItem,
   type ListNavigationOptions,
   navigationMove,
   navigationMoveIndex,

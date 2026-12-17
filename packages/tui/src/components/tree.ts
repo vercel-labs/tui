@@ -8,7 +8,7 @@ import {
   listSettle,
   listWheel,
 } from "../behaviors/list.ts"
-import { createNavigationState } from "../behaviors/list-navigation.ts"
+import { createNavigationState, hintedIndex } from "../behaviors/list-navigation.ts"
 import { flattenTree, type TreeItem, type TreeRow } from "../behaviors/tree-collection.ts"
 import type { ScrollAnchor } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
@@ -118,6 +118,11 @@ function createTree() {
       shownIndex: -1,
       /** Whether the next settle scrolls the highlight into view, even when it didn't move. */
       reveal: false,
+      /**
+       * The index the highlight was found at last among the visible rows: each read checks that
+       * the row there is still the highlighted one.
+       */
+      highlightIndex: -1,
     }),
     api: (context, state) => {
       let cachedGeneration = -1
@@ -219,14 +224,9 @@ function createTree() {
         isDisabled: (value) => row(value)?.disabled === true,
         labelOf: (value) => cachedByValue.get(value)?.label ?? value,
         rowIndexOf: (value) => {
-          const all = rows()
-          for (let index = 0; index < all.length; index++) {
-            const entry = all[index]
-            if (entry && entry.value === value) {
-              return index
-            }
-          }
-          return -1
+          const index = hintedIndex(rows(), value, state.highlightIndex)
+          state.highlightIndex = index
+          return index
         },
         resolve,
       }
@@ -243,6 +243,10 @@ function createTree() {
         onMove: (value, key) => {
           state.highlighted.set(value, "list-navigation", key)
           state.reveal = true
+          const at = current()
+          if (at) {
+            state.highlightIndex = hintedIndex(rows(), at, state.highlightIndex)
+          }
         },
       }
       /** The row the keys are on: the highlighted row, or the first row when there is none. */
@@ -321,7 +325,7 @@ function createTree() {
           return false
         }
         const all = rows()
-        const index = all.findIndex((candidate) => candidate.value === at)
+        const index = hintedIndex(all, at, state.highlightIndex)
         const onRow = all[index]
         if (!onRow) {
           return false
@@ -337,6 +341,7 @@ function createTree() {
           const child = all[index + 1]
           if (child && child.parent === onRow.value) {
             moveTo(child.value, "list-navigation", key)
+            state.highlightIndex = current() === child.value ? index + 1 : index
             return true
           }
           return false

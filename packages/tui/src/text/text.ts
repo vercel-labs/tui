@@ -114,6 +114,96 @@ function clusterWidth(packed: number): NoThrow<number> {
   return packed & 3
 }
 
+function isClusterStart(text: string, at: number) {
+  if (at <= 0) {
+    return true
+  }
+  const code = text.charCodeAt(at)
+  if (code < 0x80) {
+    return true
+  }
+  if (code >= 0xd800 && code <= 0xdfff) {
+    return false
+  }
+  if (code === ZWJ || code === VS15 || code === VS16 || code === KEYCAP) {
+    return false
+  }
+  if (text.charCodeAt(at - 1) === ZWJ) {
+    return false
+  }
+  return isControl(code) || pointWidth(code, 1) !== 0
+}
+
+/**
+ * `index` moved to the end of the cluster it falls in, so a cursor never sits inside a character.
+ * @internal
+ */
+function clusterBoundary(text: string, index: number) {
+  if (index <= 0) {
+    return 0
+  }
+  if (index >= text.length) {
+    return text.length
+  }
+  if (isClusterStart(text, index)) {
+    return index
+  }
+  let at = index - 1
+  while (at > 0 && !isClusterStart(text, at)) {
+    at--
+  }
+  while (at < text.length) {
+    const end = clusterEnd(clusterAt(text, at))
+    if (index <= at) {
+      return at
+    }
+    if (index < end) {
+      return end
+    }
+    at = end
+  }
+  return text.length
+}
+
+/**
+ * `limit` as whole code units: fractions round down, and a value that isn't a number counts as 0,
+ * so a `maxLength` that makes no sense still cuts cleanly.
+ * @internal
+ */
+function wholeLimit(limit: number) {
+  return Number.isNaN(limit) ? 0 : Math.max(0, Math.floor(limit))
+}
+
+/**
+ * The end of the longest prefix of `text`, cut at a cluster boundary, that takes at most `limit`
+ * code units: a cluster that would cross `limit` is left out rather than halved.
+ * @internal
+ */
+function prefixEnd(text: string, limit: number) {
+  let end = 0
+  while (end < text.length) {
+    const next = clusterEnd(clusterAt(text, end))
+    if (next > limit) {
+      break
+    }
+    end = next
+  }
+  return end
+}
+
+/**
+ * How many code units an insertion at `start` keeps before `limit`: it counts from the end of the
+ * cluster `start` falls in, so a cluster that crosses `limit` keeps nothing rather than half.
+ * @internal
+ */
+function insertPrefixEnd(text: string, start: number, limit: number) {
+  if (!(limit >= start)) {
+    return 0
+  }
+  const from = clusterBoundary(text, start)
+  return from > limit ? 0 : prefixEnd(text, limit) - start
+}
+
 /**
  * Whether a line may break at this character: a space, a tab, or a line break. A no-break space
  * (U+00A0), a narrow no-break space (U+202F) and a word joiner (U+2060) are not.
@@ -410,10 +500,17 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
 }
 
 /**
- * `text` cut to at most `columns`, ending in `ellipsis` when anything was cut.
+ * `text` cut to at most `columns`, ending in `ellipsis` when anything was cut. Without a number
+ * of columns to fit it, there's nothing to show.
  * @experimental
  */
 function truncate(text: string, columns: number, ellipsis = "…", ambiguousWidth: number = 1) {
+  if (!(columns > 0)) {
+    return ""
+  }
+  if (ambiguousWidth <= 2 && text.length * 2 <= columns) {
+    return text
+  }
   if (widthOf(text, ambiguousWidth) <= columns) {
     return text
   }
@@ -438,13 +535,17 @@ export {
   breaksBetween,
   breaksBetweenCodes,
   clusterAt,
+  clusterBoundary,
   clusterEnd,
   clusterWidth,
   isBreakingSpace,
   isBreakingSpaceCode,
   isControl,
+  insertPrefixEnd,
+  prefixEnd,
   scan,
   truncate,
+  wholeLimit,
   widthOf,
   wrap,
 }

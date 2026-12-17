@@ -12,12 +12,41 @@ import {
   lerp,
   moveBody,
   overlaps,
+  type Rect,
   type Tile,
   touches,
 } from "../src/index.ts"
 
 const ROOM = ["#######", "#.....#", "#..*..#", "#.....#", "#######"]
 const tiles: Record<string, Tile> = { "#": { solid: true, fg: "#888888" }, ".": { char: " " } }
+
+const stepApp = (rate: number, most?: number) => {
+  const fixed = createFixedStep(() => {}, { rate, most })
+  const clock = { at: -1 }
+  const app = createTestApp({
+    columns: 2,
+    rows: 1,
+    view: (frame) => {
+      frame.time = clock.at === -1 ? frame.time : clock.at
+      fixed.update(frame)
+    },
+  })
+  return { fixed, clock, advance: (ms: number) => app.advance(ms) }
+}
+
+const drawn = (art: string[], rect: Rect, [columns, rows]: [number, number]) => {
+  const camera = createCamera()
+  camera.x = rect.x
+  camera.y = rect.y
+  const app = createTestApp({
+    columns,
+    rows,
+    view: (frame) => {
+      drawTilemap(frame, createTilemap(art, tiles), rect, camera)
+    },
+  })
+  return app.screen()
+}
 
 test("a sprite draws its art at a rounded cell, and a space shows what's under it", () => {
   const ship = createSprite([" ^ ", "<r>"], { r: { char: "█", fg: "#ff0000" } })
@@ -59,6 +88,9 @@ test("a tilemap draws what the camera sees, and the camera stays inside the map"
   assert.deepEqual([camera.x, camera.y], [0, 0])
   camera.follow(3, 2, 20, 20, map)
   assert.deepEqual([camera.x, camera.y], [0, 0])
+  camera.follow(NaN, 2, 4, 3, map)
+  camera.follow(3, Infinity, 4, 3, map)
+  assert.deepEqual([camera.x, camera.y], [0, 0])
   const app = createTestApp({
     columns: 4,
     rows: 3,
@@ -84,6 +116,8 @@ test("a tilemap finds, reads and changes its tiles, and is solid outside", () =>
   assert.equal(map.solid(1, 1), false)
   assert.equal(map.solid(-1, 2), true)
   assert.equal(map.solid(7, 2), true)
+  assert.equal(map.get(NaN, 2), "")
+  assert.equal(map.solid(NaN, 2), true)
 })
 
 test("boxes overlap only when they share some area", () => {
@@ -119,6 +153,45 @@ test("a fast body doesn't pass through a thin wall", () => {
   const body = { x: 1, y: 0, columns: 1, rows: 1 }
   assert.equal(moveBody(map, body, 40, 0), Hit.right)
   assert.equal(body.x, 3)
+})
+
+test("a body whose move or box isn't a number stays put, and a huge move stops at the edge", () => {
+  const map = createTilemap(ROOM, tiles)
+  const body = { x: 2, y: 2, columns: 1, rows: 1 }
+  for (const [dx, dy] of [
+    [NaN, 0],
+    [0, Infinity],
+    [-Infinity, NaN],
+  ]) {
+    assert.equal(moveBody(map, body, dx, dy), 0)
+  }
+  assert.equal(moveBody(map, { x: 2, y: 2, columns: NaN, rows: 1 }, 1e16, 1e16), 0)
+  assert.deepEqual([body.x, body.y], [2, 2])
+  assert.equal(moveBody(map, body, 1e16, 0), Hit.right)
+  assert.equal(body.x, 5)
+  assert.equal(moveBody(map, body, -1e16, -1e16), Hit.left | Hit.top)
+  assert.deepEqual([body.x, body.y], [1, 1])
+})
+
+test("a box with no cell under it, or one the map can't hold, moves as far as it likes", () => {
+  const map = createTilemap(ROOM, tiles)
+  const flat = { x: -5, y: 0, columns: 1, rows: 0 }
+  assert.equal(moveBody(map, flat, 0.5, 0), 0)
+  assert.equal(flat.x, -4.5)
+  const reversed = { x: 1e16, y: 0, columns: -1e16, rows: 1 }
+  assert.equal(moveBody(map, reversed, 1e16, 0), 0)
+  assert.equal(reversed.x, 2e16)
+  const tiny = { x: 0, y: 0, columns: 1e-7, rows: 1 }
+  assert.equal(moveBody(createTilemap(["."], { ".": {} }), tiny, 1e16, 0), Hit.right)
+  assert.ok(Math.abs(tiny.x - (1 - 1e-7)) < 1e-12)
+})
+
+test("a box the map can't hold is read only where the map is", () => {
+  const map = createTilemap(ROOM, tiles)
+  assert.equal(touches(map, { x: -100, y: 2, columns: 200, rows: 1 }, "*"), true)
+  assert.equal(touches(map, { x: 0, y: 0, columns: Infinity, rows: 1 }, "*"), false)
+  assert.equal(touches(map, { x: 0, y: 0, columns: NaN, rows: 1 }, "*"), false)
+  assert.equal(touches(map, { x: 0, y: 0, columns: 0, rows: 0 }, ""), false)
 })
 
 test("a fixed step ticks at its rate whatever the frames, and keeps an app without fps drawing", () => {
@@ -163,4 +236,63 @@ test("lerp is between its ends", () => {
   assert.equal(lerp(2, 4, 0), 2)
   assert.equal(lerp(2, 4, 0.5), 3)
   assert.equal(lerp(2, 4, 1), 4)
+})
+
+test("a fixed step falls back to 60 a second and 250 ms when its options can't be used", () => {
+  for (const rate of [NaN, Infinity, -Infinity, 0, -60]) {
+    const run = stepApp(rate)
+    run.advance(20)
+    assert.equal(run.fixed.ticks, 1)
+    assert.ok(Math.abs(run.fixed.alpha - 0.2) < 1e-9)
+  }
+  for (const most of [NaN, Infinity, -Infinity, -5]) {
+    const run = stepApp(50, most)
+    run.advance(5000)
+    assert.equal(run.fixed.ticks, 12)
+    assert.ok(Math.abs(run.fixed.alpha - 0.5) < 1e-9)
+  }
+  const fast = stepApp(2000)
+  fast.advance(100)
+  assert.equal(fast.fixed.ticks, 100)
+})
+
+test("a fixed step runs 1000 ticks at most, however long a pause it catches up", () => {
+  const capped = stepApp(60, 1e6)
+  capped.advance(1e16)
+  assert.ok(capped.fixed.ticks === 1000 && capped.fixed.alpha >= 0 && capped.fixed.alpha < 1e-9)
+  const carry = stepApp(60, 1e6)
+  carry.clock.at = 16.66666666666
+  carry.advance(15)
+  assert.equal(carry.fixed.ticks, 0)
+  assert.ok(carry.fixed.alpha > 0.99 && carry.fixed.alpha < 1)
+  carry.clock.at = 1e6
+  carry.advance(15)
+  assert.ok(carry.fixed.ticks <= 1000 && carry.fixed.alpha >= 0 && carry.fixed.alpha < 1)
+})
+
+test("a fixed step keeps its clock when a frame's time isn't a number", () => {
+  const run = stepApp(50)
+  run.advance(10)
+  assert.equal(run.fixed.alpha, 0.5)
+  run.clock.at = NaN
+  run.advance(10)
+  assert.equal(run.fixed.alpha, 0.5)
+  run.clock.at = 30
+  run.advance(20)
+  assert.equal(run.fixed.ticks, 1)
+  assert.equal(run.fixed.alpha, 0.5)
+})
+
+test("a tilemap stops a far-off view at the map's last column and row", () => {
+  const across = { x: -1e16, y: 0, columns: 2e16, rows: 2 }
+  assert.deepEqual(drawn(["abc", "def"], across, [4, 2]), ["abc", "def"])
+  assert.deepEqual(drawn(["a", "b"], across, [4, 2]), ["a", "b"])
+  const down = { x: 0, y: -1e16, columns: 3, rows: 2e16 }
+  assert.deepEqual(drawn(["abc", "def", "ghi"], down, [3, 4]), ["abc", "def", "ghi", ""])
+  assert.deepEqual(drawn(["abc"], down, [3, 4]), ["abc", "", "", ""])
+})
+
+test("a tilemap draws only what its screen holds, and nothing through a view that isn't a size", () => {
+  assert.deepEqual(drawn(ROOM, { x: 0, y: 0, columns: 1e16, rows: 1e16 }, [4, 2]), ["####", "#"])
+  assert.deepEqual(drawn(ROOM, { x: 0, y: 0, columns: Infinity, rows: 2 }, [4, 2]), ["", ""])
 })

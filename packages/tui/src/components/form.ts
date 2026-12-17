@@ -9,6 +9,7 @@ import {
   type RootProps,
 } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
+import { prefixEnd } from "../text/text.ts"
 import { Input, type InputProps } from "./input.ts"
 import { Textarea, type TextareaProps } from "./textarea.ts"
 
@@ -232,7 +233,7 @@ function createForm() {
             return false
           }
           const max = field.maxLength
-          const next = max !== undefined && value.length > max ? value.slice(0, max) : value
+          const next = max !== undefined ? value.slice(0, prefixEnd(value, max)) : value
           if (!controlOf(name).set(next, "imperative", null)) {
             return false
           }

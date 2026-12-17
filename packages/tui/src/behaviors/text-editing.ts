@@ -2,6 +2,7 @@ import { matchesShortcut, type Key } from "../terminal/keys.ts"
 import {
   breaksBetweenCodes,
   clusterAt,
+  clusterBoundary,
   clusterEnd,
   clusterWidth,
   isBreakingSpaceCode,
@@ -72,11 +73,14 @@ function wordBefore(text: string, index: number) {
 function editText(state: TextEditingState, key: Key) {
   const { value } = state
   const cursor = Math.max(0, Math.min(value.length, state.cursor))
-  const replace = (start: number, end: number, text: string, reason: TextEditReason) => ({
-    value: value.slice(0, start) + text + value.slice(end),
-    cursor: start + text.length,
-    reason,
-  })
+  const replace = (start: number, end: number, text: string, reason: TextEditReason) => {
+    const edited = value.slice(0, start) + text + value.slice(end)
+    return {
+      value: edited,
+      cursor: clusterBoundary(edited, start + text.length),
+      reason,
+    }
+  }
   const move = (to: number) => ({ value, cursor: to, reason: "cursor" as TextEditReason })
   const ctrl = (letter: string) =>
     key.ctrl && !key.alt && key.name === "char" && key.text === letter
@@ -203,7 +207,9 @@ function wrapTextRows(value: string, columns: number, out: TextRow[] = []) {
           }
         }
       }
-      if (used + width > room && !space && at > rowStart) {
+      // A row keeps one space past its edge, so every index is on a row; the spaces after that
+      // one start the next row, so a run of them never draws past the room.
+      if (used + width > room && at > rowStart && (!space || used > room)) {
         const cut = breakAt > rowStart ? breakAt : at
         out.push({ start: rowStart, end: cut })
         used = widthOf(value.slice(cut, at))
@@ -303,12 +309,15 @@ function createMultilineEditing() {
         reason: "cursor" as TextEditReason,
       }
     }
-    const replace = (start: number, end: number, text: string, why: TextEditReason) => ({
-      value: value.slice(0, start) + text + value.slice(end),
-      cursor: start + text.length,
-      goal: -1,
-      reason: why,
-    })
+    const replace = (start: number, end: number, text: string, why: TextEditReason) => {
+      const edited = value.slice(0, start) + text + value.slice(end)
+      return {
+        value: edited,
+        cursor: clusterBoundary(edited, start + text.length),
+        goal: -1,
+        reason: why,
+      }
+    }
     const move = (to: number) => ({
       value,
       cursor: to,

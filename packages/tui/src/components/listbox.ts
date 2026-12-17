@@ -1,7 +1,11 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles, resting } from "../app/theme.ts"
 import type { StyleInput } from "../cells/style.ts"
-import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
+import {
+  createNavigationState,
+  hintedIndex,
+  navigationMoveIndex,
+} from "../behaviors/list-navigation.ts"
 import {
   createSelectionState,
   selectionExtendTo,
@@ -35,6 +39,7 @@ const NONE: StyleInput = {}
 
 /** @experimental */
 interface ListboxItem {
+  /** Identifies the item; unique within the list. */
   value: string
   /** What's drawn, and what typeahead matches; the value when empty. */
   label: string
@@ -118,6 +123,11 @@ function createListbox() {
       shownRows: -1,
       /** Whether the next draw scrolls the highlight into view, even when it didn't move. */
       reveal: false,
+      /**
+       * Where the highlight was found last: each read checks that the item there is still the
+       * highlighted one.
+       */
+      highlightIndex: -1,
     }),
     api: (context, state) => {
       const navigation = createNavigationState({
@@ -244,14 +254,17 @@ function createListbox() {
         const drawn = given ? NO_VALUES : context.items()
         const count = given ? given.length : drawn.length
         const at = current()
-        const from = given ? given.findIndex((item) => item.value === at) : drawn.indexOf(at)
+        const from = given ? hintedIndex(given, at, state.highlightIndex) : drawn.indexOf(at)
         const index = navigationMoveIndex(navigation, count, from, key)
         const moved = index === null ? null : ((given ? given[index]?.value : drawn[index]) ?? null)
-        if (moved !== null) {
+        if (moved !== null && index !== null) {
           if (key.shift && selectionMode() === "multiple") {
             selectionExtendTo(selection, selectionOptions, moved, key)
           }
           moveTo(moved, key)
+          if (current() === moved) {
+            state.highlightIndex = index
+          }
           return true
         }
         if (context.props().typeahead !== false) {
@@ -445,10 +458,9 @@ function createListbox() {
         draw: (content) => {
           const items = content.api.items()
           const at = content.api.current()
-          const index = Math.max(
-            0,
-            items.findIndex((item) => item.value === at),
-          )
+          const found = hintedIndex(items, at, content.state.highlightIndex)
+          content.state.highlightIndex = found
+          const index = Math.max(0, found)
           const { x, y, columns, rows } = content.rect
           // Content changes keep the row the anchor names; the view still follows the highlight
           // when the highlight moves, not when the wheel moved the view away from it.

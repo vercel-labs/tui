@@ -16,7 +16,6 @@ import { readdir, readFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { exampleFile } from "./examples.ts"
 import { examplesDirectory, packageVersion, toPackageImports } from "./files.ts"
-import { SCRIPTC_VERSION } from "./scriptc.ts"
 
 const APP = `import { runApp, text } from "tui"
 
@@ -44,9 +43,6 @@ function packageJson(name: string) {
       },
       dependencies: {
         tui: version ? `^${version}` : "latest",
-      },
-      devDependencies: {
-        scriptc: SCRIPTC_VERSION,
       },
     },
     null,

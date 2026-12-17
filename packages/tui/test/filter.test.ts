@@ -41,6 +41,24 @@ function matches(filter: ReturnType<typeof createFilter>) {
   return out
 }
 
+/** Bytes of heap `run` keeps after `calls` calls and a collection, the smallest of two rounds. */
+function growth(run: () => void, calls: number) {
+  const collect = globalThis.gc
+  if (!collect) {
+    return 0
+  }
+  const round = () => {
+    collect()
+    const before = process.memoryUsage().heapUsed
+    for (let index = 0; index < calls; index++) {
+      run()
+    }
+    return process.memoryUsage().heapUsed - before
+  }
+  round()
+  return Math.min(round(), round())
+}
+
 test("a query without a capital ignores case; one with a capital matches it", () => {
   assert.equal(findMatch("Request TIMEOUT", "timeout"), 8)
   assert.equal(findMatch("Request TIMEOUT", "Timeout"), -1)
@@ -63,7 +81,7 @@ function matchesAt(value: string, at: number, query: string) {
   return true
 }
 
-/** What `findMatch` answered before it resumed: a scan that tried every start in turn. */
+/** What `findMatch` answers the slow way, one start position at a time. */
 function scannedMatch(value: string, query: string, from: number = 0) {
   if (!query) {
     return -1
@@ -78,6 +96,24 @@ function scannedMatch(value: string, query: string, from: number = 0) {
   }
   return -1
 }
+
+test("a mismatch anywhere in a long pattern leaves no match", () => {
+  const query = "a".repeat(24) + "b"
+  assert.equal(findMatch("a".repeat(24) + "xb", query), -1)
+  assert.equal(findMatch(`zz${query}`, query), 2)
+  for (const unit of ["a", "ab", "aab", "abc", "abac", "aabb"]) {
+    for (let size = 24; size <= 40; size++) {
+      const pattern = unit.repeat(Math.ceil(size / unit.length)).slice(0, size)
+      assert.equal(findMatch(pattern, pattern), 0, `${unit} ${size}`)
+      for (let spot = 0; spot < size; spot++) {
+        const broken = `${pattern.slice(0, spot)}z${pattern.slice(spot + 1)}`
+        assert.equal(findMatch(`zz${broken}x`, pattern), -1, `${unit} ${size} at ${spot}`)
+        const swapped = `${broken}${pattern.slice(1)}`
+        assert.equal(findMatch(swapped, pattern), scannedMatch(swapped, pattern), String(spot))
+      }
+    }
+  }
+})
 
 test("a resumed search finds what a scan restarted at every position finds", () => {
   const alphabet = "aAbB *_~.-/éÉ日本😀\t01"
@@ -112,6 +148,114 @@ test("a resumed search finds what a scan restarted at every position finds", () 
       assert.equal(findMatch(value + "z", query), scannedMatch(value + "z", query), query)
     }
   }
+})
+
+test("long periodic and non-periodic queries find what the plain scan finds", () => {
+  const queries = [
+    "a".repeat(40),
+    "ab".repeat(20),
+    "a".repeat(39) + "b",
+    "abcdefghij".repeat(4) + "x",
+    "abac".repeat(10) + "b",
+  ]
+  for (const query of queries) {
+    const near = `${query.slice(0, query.length - 1)}z`
+    for (const value of [query, `head ${query} tail`, near, `${near} ${query} tail`]) {
+      for (const from of [0, 1, 2.5, -1, Number.NaN, value.length - 2]) {
+        const want = scannedMatch(value, query, from)
+        assert.equal(findMatch(value, query, from), want, `${value} at ${from}`)
+      }
+    }
+  }
+  let state = 20261213
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+  for (let taken = 0; taken < 400; taken++) {
+    const unit = ["a", "ab", "abc", "abac", "*é", "😀日"][taken % 6] ?? ""
+    const query = unit.repeat(26 + Math.floor(random() * 12)) + (taken % 2 === 0 ? "" : "z")
+    const near = `${query.slice(0, query.length - 1)}w`
+    const value = `${unit.repeat(taken % 7)}${taken % 3 === 0 ? near : query}${unit.repeat(taken % 5)}`
+    assert.equal(findMatch(value, query), scannedMatch(value, query), query)
+  }
+})
+
+test("a fractional, missing or resumed offset keeps the start it always had", () => {
+  assert.equal(findMatch("x*", "*", 1), 1)
+  assert.equal(findMatch("x*", "*", 1.5), -1)
+  assert.equal(findMatch("*a", "*", 0.5), 0.5)
+  assert.equal(findMatch("*b", "*b", 0.5), -1)
+  assert.equal(findMatch("AB", "ab", 0.5), -1)
+  assert.equal(findMatch("request", "que", 0.5), 2.5)
+  assert.equal(findMatch("request", "que", Number.POSITIVE_INFINITY), -1)
+  assert.equal(findMatch("request", "que", Number.NEGATIVE_INFINITY), 2)
+  assert.equal(findMatch("ab", "b", Number.NaN), -1)
+  assert.equal(findMatch("AB", "AB", Number.NaN), 0)
+  const value = "a".repeat(26) + "b"
+  const query = "a".repeat(25) + "b"
+  assert.equal(findMatch(value, query), 1)
+  assert.equal(findMatch(value, query, -1), 1)
+  assert.equal(findMatch(value, query, 0.5), 1.5)
+  assert.equal(findMatch(value, query, 1.5), -1)
+  assert.equal(findMatch(value, query, Number.NaN), -1)
+  assert.equal(findMatch("a".repeat(600), "a".repeat(257), 0.5), 0.5)
+})
+
+test("a long match allocates nothing", () => {
+  const query = "a".repeat(25)
+  assert.equal(findMatch(query, query), 0)
+  assert.equal(findMatch(`x${query}`, query), 1)
+  assert.equal(findMatch(`${query}x`, query), 0)
+  assert.equal(findMatch("A".repeat(25), query), 0)
+  assert.equal(findMatch("AB".repeat(13), "ab".repeat(13)), 0)
+  assert.ok(growth(() => findMatch(query, query), 20_000) < 64_000)
+})
+
+test("alternating long near misses allocate nothing", () => {
+  const value = "a".repeat(257)
+  const first = "a".repeat(256) + "b"
+  const second = "a".repeat(256) + "c"
+  assert.equal(findMatch(value, first), -1)
+  assert.equal(findMatch(value, second), -1)
+  assert.equal(findMatch(`z${first}`, first), 1)
+  assert.equal(findMatch(`z${second}`, second), 1)
+  let flip = false
+  const run = () => {
+    flip = !flip
+    findMatch(value, flip ? first : second)
+  }
+  assert.ok(growth(run, 8_000) < 64_000)
+})
+
+test("a near miss of many kilobytes allocates nothing", () => {
+  const long = "a".repeat(8_193)
+  const nearLong = "a".repeat(8_192) + "b"
+  const longest = "a".repeat(200_000)
+  const nearLongest = "a".repeat(199_999) + "b"
+  assert.equal(findMatch(long, nearLong), -1)
+  assert.equal(findMatch(`${long}${nearLong}`, nearLong), 8_193)
+  assert.equal(findMatch(longest, nearLongest), -1)
+  assert.equal(findMatch(`${longest}${nearLongest}`, nearLongest), 200_000)
+  assert.ok(growth(() => findMatch(long, nearLong), 150) < 64_000)
+})
+
+test("drawing repeated long matches allocates nothing", () => {
+  const query = "a".repeat(30)
+  const row = `${query} ${query} ${query}`
+  const app = createTestApp({
+    columns: row.length,
+    rows: 1,
+    view: (frame) => {
+      drawMatches(frame, 0, 0, row, query)
+    },
+  })
+  assert.deepEqual(app.screen(), [row])
+  const frame = app.frame
+  const match = frame.styles.style(frame.theme.match)
+  const styled = Array.from(frame.cells.styles.subarray(0, row.length), (id) => id === match)
+  assert.equal(styled.filter(Boolean).length, 90)
+  assert.ok(growth(() => drawMatches(frame, 0, 0, row, query), 5_000) < 64_000)
 })
 
 test("a long line and a long query take time in proportion to their length", () => {

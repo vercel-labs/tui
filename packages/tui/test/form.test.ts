@@ -315,6 +315,26 @@ test("maxLength truncates only the inserted text when there is room", () => {
   assert.equal(state.area, "Xabcd")
 })
 
+test("maxLength cuts a set field value at a whole character, rounded down", () => {
+  const app = createTestApp({
+    view: (frame: Frame) =>
+      Form.Root(
+        frame,
+        { id: "limited", fields: [{ name: "name", maxLength: 2.5 }], onSubmit: () => {} },
+        (root) => Form.Content(root, frame.rect),
+      ),
+  })
+  const agent = createAgent(app)
+  for (const [given, value] of [
+    ["a😀", "a"],
+    ["e\u0301x", "e\u0301"],
+    ["abc", "ab"],
+  ] as const) {
+    agent.act({ steps: [{ ref: "limited", action: "setValue", args: ["name", given] }] })
+    assert.equal(app.screen()[0], value, given)
+  }
+})
+
 test("a secret form redacts its fields, and a hidden form hides them", () => {
   const secret = privacySnapshot("secret")
   const form = secret.components.find((component) => component.ref === "private")

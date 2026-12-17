@@ -4,11 +4,19 @@ import { createRequire } from "node:module"
 import { totalmem } from "node:os"
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  addCommand,
+  packageManager,
+  rebuildCommand,
+  type PackageManager,
+} from "./package-manager.ts"
 import { jsonWriter, outputWriter } from "./text.ts"
+import { hostPackageName, provisionToolchain, type Registry } from "./toolchain.ts"
 
 // The compiler release a new project gets pinned to, and the one this command was tested against.
-const SCRIPTC_VERSION = "0.5.2"
-// scriptc's bin is a shell stub until its install script copies the compiler in, about 455 bytes.
+const SCRIPTC_VERSION = "0.6.0"
+// scriptc 0.5's bin is a shell stub until its install script copies the compiler in, about 455
+// bytes. scriptc 0.6 ships a launcher instead, which materializes the compiler on first use.
 const STUB_BYTES = 4096
 
 /** An error the command line prints as one `tui:` line. @internal */
@@ -28,6 +36,8 @@ type Scriptc = {
   packageDirectory: string | null
   version: string | null
   override: boolean
+  // The host's native package this install is missing: tui downloads it from the npm registry.
+  missing: { packageName: string; version: string } | null
 }
 
 /** The package directories a `scriptc` import resolves from, project first. @internal */
@@ -62,6 +72,31 @@ function materializedBinary(directory: string) {
   }
 }
 
+/**
+ * The launcher a scriptc package declares as its `scriptc` bin, or null when it declares the
+ * compiler itself. scriptc 0.6 starts with no `bin/scriptc.exe`: its launcher materializes the
+ * compiler on first use, so a fresh install is started through the launcher.
+ * @internal
+ */
+function packageLauncher(directory: string) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+      bin?: string | Record<string, string>
+    }
+    const declared = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.scriptc
+    if (!declared) {
+      return null
+    }
+    const launcher = resolve(directory, declared)
+    if (launcher === join(directory, "bin", "scriptc.exe") || !existsSync(launcher)) {
+      return null
+    }
+    return launcher
+  } catch {
+    return null
+  }
+}
+
 /** A path shown relative to the project when it is inside it. @internal */
 function shownPath(cwd: string, path: string) {
   const shown = relative(cwd, path)
@@ -71,12 +106,40 @@ function shownPath(cwd: string, path: string) {
   return path
 }
 
-/** How to fetch a scriptc compiler whose install script a package manager skipped. @internal */
-function installHint(cwd: string, directory: string) {
+/**
+ * How to fetch a scriptc compiler whose install script a package manager skipped, named for the
+ * package manager the project uses.
+ * @internal
+ */
+function installHint(cwd: string, directory: string, manager: PackageManager) {
   const script = join(directory, "scripts", "install-native.mjs")
   const shown = shownPath(cwd, script)
   const quoted = /\s/.test(shown) ? `"${shown}"` : shown
-  return `scriptc is installed but its compiler is missing. Run: node ${quoted}`
+  return `scriptc is installed but its compiler is missing. Run: ${rebuildCommand(manager) ?? `node ${quoted}`}`
+}
+
+/**
+ * The host's native package when the installed scriptc does not have it, or null when it does.
+ * Package managers that skip optional dependencies, and pruned installs, leave it out.
+ * @internal
+ */
+function missingPlatformPackage(directory: string, version: string | null) {
+  const packageName = hostPackageName()
+  if (!packageName || !version) {
+    return null
+  }
+  try {
+    const manifest = createRequire(join(directory, "package.json")).resolve(
+      `${packageName}/package.json`,
+    )
+    const installed = (JSON.parse(readFileSync(manifest, "utf8")) as { version?: string }).version
+    if (installed === version) {
+      return null
+    }
+  } catch {
+    // Not resolvable from scriptc, so it is not installed beside it.
+  }
+  return { packageName, version }
 }
 
 /** The nearest `node_modules/.bin/scriptc` at or above a directory, or null. @internal */
@@ -158,8 +221,9 @@ function packageVersion(directory: string) {
 
 /**
  * Finds scriptc. `TUI_SCRIPTC` wins; then the project's install, then the install beside the
- * tui package (which is how Yarn PnP finds the peer); then `node_modules/.bin`; then `PATH`.
- * A stub left by a blocked install script is reported with the one command that fixes it.
+ * tui package (which is how Yarn PnP finds the dependency); then `node_modules/.bin`; then
+ * `PATH`. An install whose compiler is missing is reported with the one command that fixes it,
+ * in the package manager the project uses.
  * @internal
  */
 function findScriptc(options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
@@ -171,7 +235,13 @@ function findScriptc(options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
     if (!existsSync(path)) {
       throw new CommandError(`TUI_SCRIPTC points to "${override}", which does not exist.`)
     }
-    return { command: path, packageDirectory: null, version: null, override: true }
+    return {
+      command: path,
+      packageDirectory: null,
+      version: null,
+      override: true,
+      missing: null,
+    }
   }
   for (const directory of packageDirectories(cwd)) {
     const binary = materializedBinary(directory)
@@ -181,20 +251,32 @@ function findScriptc(options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
         packageDirectory: directory,
         version: packageVersion(directory),
         override: false,
+        missing: null,
       }
     }
-    throw new CommandError(installHint(cwd, directory))
+    const launcher = packageLauncher(directory)
+    if (launcher) {
+      const version = packageVersion(directory)
+      return {
+        command: launcher,
+        packageDirectory: directory,
+        version,
+        override: false,
+        missing: missingPlatformPackage(directory, version),
+      }
+    }
+    throw new CommandError(installHint(cwd, directory, packageManager(cwd, env)))
   }
   const shim = binShim(cwd)
   if (shim) {
-    return { command: shim, packageDirectory: null, version: null, override: false }
+    return { command: shim, packageDirectory: null, version: null, override: false, missing: null }
   }
   const found = onPath("scriptc", env, cwd)
   if (found) {
-    return { command: found, packageDirectory: null, version: null, override: false }
+    return { command: found, packageDirectory: null, version: null, override: false, missing: null }
   }
   throw new CommandError(
-    'scriptc is not installed. Add it with: npm install -D scriptc (or "npm install -g scriptc" when tui is global)',
+    `scriptc is not installed. Add it with: ${addCommand(packageManager(cwd, env))}`,
   )
 }
 
@@ -223,6 +305,9 @@ function commandLine(tool: Scriptc, args: readonly string[]) {
       verbatim: true,
     }
   }
+  if (/\.(mjs|cjs|js)$/i.test(tool.command)) {
+    return { command: process.execPath, args: [tool.command, ...args], verbatim: false }
+  }
   return { command: tool.command, args: [...args], verbatim: false }
 }
 
@@ -238,6 +323,39 @@ function spawnMessage(tool: Scriptc, error: NodeJS.ErrnoException) {
 }
 
 /**
+ * The tool to start. A toolchain the package manager left out is downloaded from the npm registry
+ * into the cache first, and the launcher that materializes the compiler from it is started.
+ * @internal
+ */
+async function resolveToolchain(
+  tool: Scriptc,
+  options: { env?: NodeJS.ProcessEnv; registry?: Registry } = {},
+) {
+  if (!tool.missing || !tool.packageDirectory) {
+    return tool
+  }
+  const { packageName, version } = tool.missing
+  try {
+    const command = await provisionToolchain({
+      scriptcDirectory: tool.packageDirectory,
+      packageName,
+      version,
+      env: options.env,
+      registry: options.registry,
+      onDownload: () => {
+        process.stderr.write(
+          `${packageName}@${version} is missing from this install. Downloading it from the npm registry.\n`,
+        )
+      },
+    })
+    return { ...tool, command, missing: null }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    throw new CommandError(`could not download ${packageName}@${version}: ${message}`)
+  }
+}
+
+/**
  * Runs scriptc, passing its output through unharmed except for terminal control, and resolves with
  * its exit code. With `json`, diagnostic values keep their characters as `\u` escapes instead.
  * @internal
@@ -245,9 +363,12 @@ function spawnMessage(tool: Scriptc, error: NodeJS.ErrnoException) {
 async function runScriptc(
   tool: Scriptc,
   args: readonly string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; json?: boolean } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; json?: boolean; registry?: Registry } = {},
 ) {
-  const line = commandLine(tool, args)
+  const line = commandLine(
+    await resolveToolchain(tool, { env: options.env, registry: options.registry }),
+    args,
+  )
   const child = spawn(line.command, line.args, {
     cwd: options.cwd,
     env: options.env,
@@ -307,8 +428,10 @@ export {
   installHint,
   isInside,
   materializedBinary,
+  missingPlatformPackage,
   onPath,
   packageDirectories,
+  resolveToolchain,
   runScriptc,
   SCRIPTC_VERSION,
   scriptcEnv,

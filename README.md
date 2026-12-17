@@ -21,10 +21,9 @@ tui is a library you import. It requires Node.js 24 or later. Install it with np
 
 ```console
 $ npm install tui
-$ npm install -D scriptc
 ```
 
-Add `"type": "module"` to `package.json`, so `app.ts` runs as an ES module. Building a native executable needs clang and a linker. See the [Quick Start](https://tui-sdk.dev/docs/quick-start) for prerequisites.
+tui installs scriptc with it, the compiler that builds an app to a native executable, so `npx tui build` works after this one install. Building needs clang and a linker. See the [Quick Start](https://tui-sdk.dev/docs/quick-start) for prerequisites.
 
 The `tui` command runs the repository's examples, scaffolds projects, and builds and runs your app:
 

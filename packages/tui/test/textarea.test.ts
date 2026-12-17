@@ -5,6 +5,7 @@ import { createTestApp, type Frame, type Rect, Textarea, type TextareaProps } fr
 
 function textarea(props: TextareaProps, rect: Rect = { x: 0, y: 0, columns: 10, rows: 3 }) {
   const state = { value: props.defaultValue ?? "", submitted: [] as string[], rows: 0 }
+  const ref: { api: { setValue: (value: string) => void } | null } = { api: null }
   const app = createTestApp({
     columns: rect.columns,
     rows: rect.rows,
@@ -19,11 +20,12 @@ function textarea(props: TextareaProps, rect: Rect = { x: 0, y: 0, columns: 10, 
         },
         (root) => {
           state.rows = root.api.rows(rect.columns)
+          ref.api = root.api
           Textarea.Field(root, rect)
         },
       ),
   })
-  return { app, state }
+  return { app, state, ref }
 }
 
 test("text wraps after the last space that fits, and a long word anywhere", () => {
@@ -183,5 +185,83 @@ test("an empty focused textarea draws at a width of -1, 0 and 1", () => {
     })
     assert.equal(app.focused(), "empty/field")
     assert.deepEqual(app.screen(), ["", ""])
+  }
+})
+
+test("maxLength keeps a textarea to whole characters", () => {
+  const family = "👨‍👩‍👧‍👦"
+  const typed = textarea({ maxLength: 1 })
+  typed.app.type("😀")
+  assert.equal(typed.state.value, "")
+  const cases = [
+    { text: "e\u0301", maxLength: 1, value: "" },
+    { text: "\u0301x", maxLength: 2, initial: "e", value: "e\u0301" },
+    { text: family, maxLength: 11, initial: "a", value: "a" },
+  ]
+  for (const { text, maxLength, initial = "", value } of cases) {
+    const { app, state } = textarea({ maxLength, defaultValue: initial })
+    app.input(`\x1b[200~${text}\x1b[201~`)
+    assert.equal(state.value, value, `${text} at ${maxLength}`)
+    assert.doesNotMatch(state.value, /\p{Cs}/u)
+  }
+})
+
+test("maxLength keeps the whole characters a paste leaves room for", () => {
+  const cut = textarea({ maxLength: 6 })
+  cut.app.type("abc")
+  cut.app.input("\x1b[200~e\u0301😀\x1b[201~")
+  assert.equal(cut.state.value, "abce\u0301")
+  assert.deepEqual(cut.app.frame.cursor, { x: 4, y: 0 })
+  const full = textarea({ maxLength: 5 })
+  full.app.type("abc")
+  full.app.input("\x1b[200~😀😀\x1b[201~")
+  assert.equal(full.state.value, "abc😀")
+  full.app.input("\x1b[200~😀\x1b[201~")
+  assert.equal(full.state.value, "abc😀")
+})
+
+test("maxLength counts an insertion that joins the text as one character", () => {
+  const joined = textarea({ maxLength: 3, defaultValue: "👩" })
+  joined.app.input("\x1b[200~\u200d💻\x1b[201~")
+  assert.equal(joined.state.value, "👩")
+  const flag = textarea({ maxLength: 4, defaultValue: "🇸" })
+  flag.app.press("home")
+  flag.app.input("\x1b[200~🇺x\x1b[201~")
+  assert.equal(flag.state.value, "🇺🇸")
+  assert.deepEqual(flag.app.frame.cursor, { x: 2, y: 0 })
+  flag.app.press("backspace")
+  assert.equal(flag.state.value, "")
+  for (const maxLength of [4, undefined]) {
+    const exact = textarea({ maxLength, defaultValue: "🇸" })
+    exact.app.press("home")
+    exact.app.input("\x1b[200~🇺\x1b[201~")
+    assert.equal(exact.state.value, "🇺🇸", `exact fit at ${maxLength ?? "no limit"}`)
+    assert.deepEqual(exact.app.frame.cursor, { x: 2, y: 0 })
+    exact.app.press("backspace")
+    assert.equal(exact.state.value, "")
+  }
+  const merged = textarea({ defaultValue: "🇺\n🇸" })
+  merged.app.press("home")
+  merged.app.press("backspace")
+  assert.equal(merged.state.value, "🇺🇸")
+  assert.deepEqual(merged.app.frame.cursor, { x: 2, y: 0 })
+  merged.app.press("backspace")
+  assert.equal(merged.state.value, "")
+})
+
+test("maxLength cuts a set textarea value at a whole character", () => {
+  const family = "👨‍👩‍👧‍👦"
+  const cases = [
+    { maxLength: 10, given: family, value: "" },
+    { maxLength: 11, given: `${family}x`, value: family },
+    { maxLength: 2.5, given: "abc", value: "ab" },
+    { maxLength: Infinity, given: "😀😀", value: "😀😀" },
+    { maxLength: NaN, given: "abc", value: "" },
+  ]
+  for (const { maxLength, given, value } of cases) {
+    const { app, state, ref } = textarea({ maxLength })
+    ref.api?.setValue(given)
+    app.settle()
+    assert.equal(state.value, value, `${given} at ${maxLength}`)
   }
 })

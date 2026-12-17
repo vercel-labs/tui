@@ -2,7 +2,7 @@ import type { Frame } from "../app/frame.ts"
 import { text } from "../app/frame.ts"
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
-import { type Key, matchesShortcut } from "../terminal/keys.ts"
+import { type Key } from "../terminal/keys.ts"
 import { truncate } from "../text/text.ts"
 
 /**
@@ -81,6 +81,64 @@ function keysOf(binding: KeyBinding) {
   return typeof binding.keys === "string" ? [binding.keys] : binding.keys
 }
 
+/** A shortcut as modifier bits and a lowercased target, built once for each binding. */
+function compileShortcut(shortcut: string) {
+  const parts = shortcut.toLowerCase().split("+")
+  let bits = 0
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    bits |= part === "ctrl" ? 1 : part === "alt" ? 2 : part === "shift" ? 4 : 0
+  }
+  return { bits, target: parts[parts.length - 1] }
+}
+
+type CompiledShortcut = ReturnType<typeof compileShortcut>
+
+function compileSlot(binding: KeyBinding) {
+  const keys = binding.keys
+  return {
+    binding,
+    keys,
+    snapshot: typeof keys === "string" ? [] : [...keys],
+    shortcuts: keysOf(binding).map(compileShortcut),
+  }
+}
+
+type CompiledSlot = ReturnType<typeof compileSlot>
+
+/** Whether a `char` key types `target`: ASCII folds in place, every other code point lowercases. */
+function matchesText(typed: string, target: string) {
+  if (typed.length === 1) {
+    const code = typed.charCodeAt(0)
+    if (code === 0x20) {
+      return target === "space"
+    }
+    if (code < 0x80) {
+      return (
+        target.length === 1 &&
+        (code >= 0x41 && code <= 0x5a ? code + 0x20 : code) === target.charCodeAt(0)
+      )
+    }
+  }
+  return typed.toLowerCase() === target
+}
+
+function matchesBinding(shortcuts: readonly CompiledShortcut[], key: Key) {
+  const bits = (key.ctrl ? 1 : 0) | (key.alt ? 2 : 0) | (key.shift ? 4 : 0)
+  for (let i = 0; i < shortcuts.length; i++) {
+    const shortcut = shortcuts[i]
+    if (shortcut.bits !== bits) {
+      continue
+    }
+    if (
+      key.name === "char" ? matchesText(key.text, shortcut.target) : key.name === shortcut.target
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Collects key bindings into named actions. `handle` resolves a key against the active scopes:
  * the first scope with a matching binding wins, then global bindings, each in declaration order.
@@ -102,6 +160,7 @@ function createKeymap(input: readonly KeyBinding[] | KeymapOptions): Keymap {
     : (input as KeymapOptions)
   const bindings = options.bindings
   const disabled = [...(options.disabledScopes ?? [])]
+  const slots: CompiledSlot[] = bindings.map(compileSlot)
 
   function isScopeEnabled(scope: string) {
     return disabled.indexOf(scope) < 0
@@ -116,33 +175,63 @@ function createKeymap(input: readonly KeyBinding[] | KeymapOptions): Keymap {
     return binding.when ? binding.when() : true
   }
 
-  function find(binding: KeyBinding, key: Key) {
-    for (const shortcut of keysOf(binding)) {
-      if (matchesShortcut(key, shortcut)) {
-        return true
+  function shortcutsAt(at: number, binding: KeyBinding) {
+    const keys = binding.keys
+    const slot = slots[at]
+    if (slot !== undefined && slot.binding === binding && slot.keys === keys) {
+      if (typeof keys === "string") {
+        return slot.shortcuts
+      }
+      let same = slot.snapshot.length === keys.length
+      for (let i = 0; same && i < keys.length; i++) {
+        same = slot.snapshot[i] === keys[i]
+      }
+      if (same) {
+        return slot.shortcuts
       }
     }
-    return false
+    const next = compileSlot(binding)
+    slots[at] = next
+    return next.shortcuts
+  }
+
+  function scan(key: Key, name: string | undefined, scope?: string | readonly string[]) {
+    for (let i = 0; i < bindings.length; i++) {
+      const binding = bindings[i]
+      if (binding.scope !== name) {
+        continue
+      }
+      if (!matchesBinding(shortcutsAt(i, binding), key)) {
+        continue
+      }
+      if (binding.when && !binding.when()) {
+        if (
+          name !== undefined &&
+          (!isScopeEnabled(name) || (Array.isArray(scope) && scope.indexOf(name) < 0))
+        ) {
+          return null
+        }
+        continue
+      }
+      return binding.action
+    }
+    return null
   }
 
   function handle(key: Key, scope?: string | readonly string[]) {
-    const active = scopesOf(scope)
-    for (const name of active) {
-      if (!isScopeEnabled(name)) {
-        continue
-      }
-      for (const binding of bindings) {
-        if (binding.scope === name && find(binding, key) && applies(binding, active)) {
-          return binding.action
+    if (slots.length > bindings.length) {
+      slots.length = bindings.length
+    }
+    if (scope !== undefined) {
+      for (let i = 0; i < (typeof scope === "string" ? 1 : scope.length); i++) {
+        const name = typeof scope === "string" ? scope : scope[i]
+        const action = isScopeEnabled(name) ? scan(key, name, scope) : null
+        if (action !== null) {
+          return action
         }
       }
     }
-    for (const binding of bindings) {
-      if (binding.scope === undefined && find(binding, key) && applies(binding, active)) {
-        return binding.action
-      }
-    }
-    return null
+    return scan(key, undefined)
   }
 
   function help(scope?: string | readonly string[]) {

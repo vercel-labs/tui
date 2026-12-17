@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createListNavigation, type Key, type KeyName } from "../src/index.ts"
+import { hintedIndex } from "../src/behaviors/list-navigation.ts"
 
 function key(
   name: KeyName,
@@ -147,6 +148,23 @@ test("move reads values and skips disabled ones", () => {
   )
   assert.equal(navigation.move(values, "c", down), "c")
   assert.equal(navigation.move([], "", down), null)
+})
+
+test("the index hint is read first, and a stale one still finds the value", () => {
+  let reads = 0
+  const items = ["a", "b", "c"].map((value) => ({
+    get value() {
+      reads++
+      return value
+    },
+  }))
+  assert.equal(hintedIndex(items, "c", 2), 2)
+  assert.equal(reads, 1, "a hint that still matches reads one item")
+  assert.equal(hintedIndex(items, "a", 2), 0, "a stale hint reads from the top")
+  assert.equal(hintedIndex(items, "missing", 0), -1, "a missing value is -1")
+  assert.equal(hintedIndex(items, "c", 9), 2, "a hint past the end is ignored")
+  const twins = [{ value: "a" }, { value: "b" }, { value: "a" }]
+  assert.equal(hintedIndex(twins, "a", 1), 0, "a stale hint lands on the first twin")
 })
 
 test("an Alt-modified key does not move", () => {

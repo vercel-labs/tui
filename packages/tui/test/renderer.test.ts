@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  clear,
   colorDepthOf,
   createCamera,
   createCells,
@@ -11,12 +12,15 @@ import {
   createTilemap,
   drawSprite,
   drawTilemap,
+  fill,
   type Frame,
   rowText,
   setCell,
   setCluster,
   write,
 } from "../src/index.ts"
+import { CLUSTER } from "../src/cells/cells.ts"
+import { createScreen } from "../src/cli/screen.ts"
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("utf8")
 
@@ -269,6 +273,219 @@ test("control codes in cells, sprites, and tilemaps never reach the terminal", (
   assert.doesNotMatch(drawn.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""), /[\x00-\x08\x0b-\x1f\x7f-\x9f]/)
   assert.equal(rowText(cells, 0).slice(0, 2), "␛]")
   assert.equal(rowText(cells, 1)[0], "�")
+})
+
+test("a cursor off the screen is clamped, never written as a broken move", () => {
+  const styles = createStyles()
+  const cells = createCells(8, 3)
+  write(cells, 0, 0, "one")
+  write(cells, 0, 2, "two")
+  const renderer = createRenderer(styles)
+  renderer.render(cells)
+  const moves = [
+    { x: -1, y: 0 },
+    { x: -4, y: -2 },
+    { x: 3, y: -9 },
+  ]
+  for (const cursor of moves) {
+    const output = text(renderer.render(cells, cursor))
+    for (const sequence of output.match(/\x1b\[[^A-Za-z]*[A-Za-z]/g) ?? []) {
+      assert.match(sequence, /^\x1b\[[0-9;?]*[A-Za-z]$/, `${JSON.stringify(cursor)} ${sequence}`)
+    }
+  }
+  assert.match(text(renderer.render(cells, { x: -2, y: -2 })), /\x1b\[1;1H\x1b\[\?25h/)
+  const inline = createRenderer(styles, { inline: true })
+  inline.render(cells)
+  const moved = text(inline.render(cells, { x: -2, y: -2 }))
+  assert.match(moved, /\x1b\[1G\x1b\[\?25h/)
+  for (const sequence of moved.match(/\x1b\[[^A-Za-z]*[A-Za-z]/g) ?? []) {
+    assert.match(sequence, /^\x1b\[[0-9;?]*[A-Za-z]$/, sequence)
+  }
+  const wrapped = { x: -2147483649, y: -2147483649 }
+  assert.equal(text(renderer.render(cells, wrapped)), "\x1b[?2026h\x1b[?25l\x1b[?25h\x1b[?2026l")
+  assert.equal(text(inline.render(cells, wrapped)), "\x1b[?2026h\x1b[?25l\x1b[?25h\x1b[?2026l")
+  write(cells, 0, 0, "two")
+  assert.equal(text(renderer.render(cells)), "\x1b[?2026h\x1b[?25ltwo\x1b[?2026l")
+  assert.equal(text(inline.render(cells)), "\x1b[?2026h\x1b[?25ltwo\x1b[?2026l")
+})
+
+test("a lone surrogate is one replacement character wide, so what follows stays put", () => {
+  const renderer = createRenderer(createStyles())
+  const cells = createCells(6, 2)
+  setCell(cells, 0, 0, 0xd800)
+  setCell(cells, 1, 0, 0x62)
+  setCell(cells, 2, 0, 0xc9)
+  setCluster(cells, 0, 1, "\ud83d")
+  setCell(cells, 1, 1, 0x79)
+  const bytes = renderer.render(cells)
+  assert.equal(Buffer.from(bytes).includes(0xed), false, "no encoded surrogate")
+  assert.equal(Buffer.from(bytes).toString("utf8").includes("\ud83d"), false, "no lone surrogate")
+  const screen = createScreen(6, 2)
+  screen.write(bytes)
+  assert.equal(screen.row(0), "\ufffdb\u00c9")
+  assert.equal(screen.row(1), "\ufffdy")
+})
+
+test("a change at each end of a row leaves out the unchanged middle", () => {
+  const renderer = createRenderer(createStyles())
+  const cells = createCells(18, 1)
+  write(cells, 0, 0, "a".repeat(18))
+  renderer.render(cells)
+  setCell(cells, 0, 0, 0x62)
+  setCell(cells, 17, 0, 0x63)
+  const output = text(renderer.render(cells))
+  assert.match(output, /\x1b\[1;1Hb/)
+  assert.match(output, /\x1b\[1;18Hc/)
+  assert.equal(output.includes("a"), false, "the middle is skipped, not drawn again")
+})
+
+test("a cluster that moved in the cells' list but reads the same is not drawn again", () => {
+  const renderer = createRenderer(createStyles())
+  const cells = createCells(10, 1)
+  write(cells, 0, 0, "👍🏽 x")
+  renderer.render(cells)
+  write(cells, 0, 0, "👍🏽 x")
+  assert.ok(cells.clusters.length > 1, "the same text, kept twice")
+  assert.equal(text(renderer.render(cells)), "\x1b[?2026h\x1b[?25l\x1b[?2026l", "nothing drawn")
+})
+
+function createRandom(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
+
+test("a cell with nothing drawable in it draws one replacement character", () => {
+  const styles = createStyles()
+  const cells = createCells(6, 2)
+  setCell(cells, 0, 0, Number.NaN)
+  setCell(cells, 1, 0, 0x62)
+  cells.chars[2] = 0x07
+  setCell(cells, 3, 0, 0x63)
+  setCell(cells, 4, 0, 0)
+  setCell(cells, 0, 1, 0x61)
+  setCell(cells, 1, 1, 0x79)
+  const renderer = createRenderer(styles)
+  const screen = createScreen(6, 2)
+  const first = renderer.render(cells)
+  for (const byte of [0x00, 0x07, 0x9b]) {
+    assert.equal(Buffer.from(first).includes(byte), false, `no ${byte} byte on the first frame`)
+  }
+  screen.write(first)
+  assert.equal(screen.row(0), "\ufffdb\ufffdc␀")
+  assert.equal(screen.row(1), "ay")
+  setCell(cells, 0, 1, Number.NaN)
+  cells.chars[6 + 2] = 0x9b
+  const next = renderer.render(cells)
+  for (const byte of [0x00, 0x07, 0x9b]) {
+    assert.equal(Buffer.from(next).includes(byte), false, `no ${byte} byte when only cells change`)
+  }
+  screen.write(next)
+  assert.equal(screen.row(1), "\ufffdy\ufffd")
+})
+
+test("a cluster index with nothing behind it draws one replacement character", () => {
+  const styles = createStyles()
+  const cells = createCells(4, 1)
+  setCell(cells, 0, 0, 0x61)
+  cells.chars[1] = (CLUSTER | 900) >>> 0
+  cells.widths[1] = 1
+  setCell(cells, 2, 0, 0x62)
+  const renderer = createRenderer(styles)
+  const screen = createScreen(4, 1)
+  const first = renderer.render(cells)
+  assert.equal(Buffer.from(first).includes(0x00), false)
+  screen.write(first)
+  assert.equal(screen.row(0), "a\ufffdb")
+  setCell(cells, 1, 0, 0x63)
+  screen.write(renderer.render(cells))
+  assert.equal(screen.row(0), "acb")
+})
+
+test("a hole in the cluster list draws U+FFFD on the full, diff, and plain paths", () => {
+  const styles = createStyles()
+  const cells = createCells(4, 1)
+  setCluster(cells, 0, 0, "e\u0301")
+  setCell(cells, 1, 0, 0x62)
+  const renderer = createRenderer(styles)
+  const plain = createRenderer(styles, { plain: true })
+  const screen = createScreen(4, 1)
+  screen.write(renderer.render(cells))
+  delete cells.clusters[0]
+  screen.write(renderer.render(cells))
+  assert.equal(screen.row(0), "\ufffdb", "the diff frame draws U+FFFD")
+  assert.equal(
+    text(renderer.render(cells)),
+    "\x1b[?2026h\x1b[?25l\x1b[?2026l",
+    "a hole that stays a hole is not drawn again",
+  )
+  assert.equal(text(plain.render(cells)), "\ufffdb\n", "the plain frame draws U+FFFD")
+  const full = createScreen(4, 1)
+  full.write(createRenderer(styles).render(cells))
+  assert.equal(full.row(0), "\ufffdb", "the full frame draws U+FFFD")
+})
+
+test("randomized frames leave the screen the cells describe, at every color depth", () => {
+  const lines = ["hello", "世界", "👍🏽", "e\u0301 x", "漢字 and words", "═►", "abc"]
+  const clusters = ["e\u0301", "x", "n\u0303"]
+  const depths = ["truecolor", "256", "16", "none"] as const
+  const random = createRandom(0x5eed1e55)
+  const columns = 20
+  const rows = 5
+  let frames = 0
+  for (const colors of depths) {
+    const styles = createStyles()
+    const renderer = createRenderer(styles, { colors })
+    const cells = createCells(columns, rows)
+    const screen = createScreen(columns, rows)
+    const palette = [
+      0,
+      styles.style({ fg: "#ff5500", bold: true }),
+      styles.style({ underline: true, link: "https://example.com/x" }),
+      styles.style({ bg: "#203040", inverse: true }),
+    ]
+    const pick = <T>(values: readonly T[]) => values[Math.floor(random() * values.length)] as T
+    for (let frame = 0; frame < 60; frame++) {
+      const moves = 1 + Math.floor(random() * 3)
+      for (let move = 0; move < moves; move++) {
+        const kind = Math.floor(random() * 8)
+        const x = Math.floor(random() * (columns + 4)) - 2
+        const y = Math.floor(random() * rows)
+        const style = pick(palette)
+        if (kind === 0) {
+          write(cells, x, y, pick(lines), style)
+        } else if (kind === 1) {
+          setCell(cells, x, y, pick([0x61, 0x7a, 0xe9, 0x3bb, 0x430]), style)
+        } else if (kind === 2) {
+          setCluster(cells, x, y, pick(clusters), style)
+        } else if (kind === 3) {
+          fill(cells, { x, y, columns: 1 + Math.floor(random() * 6), rows: 1 }, style)
+        } else if (kind === 4) {
+          write(cells, 0, y, " ".repeat(columns), 0)
+        } else if (kind === 5) {
+          clear(cells)
+        } else if (kind === 6) {
+          write(cells, 0, y, "世界👍🏽 e\u0301", style)
+        }
+      }
+      const cursor =
+        random() < 0.4
+          ? { x: Math.floor(random() * columns), y: Math.floor(random() * rows) }
+          : null
+      screen.write(renderer.render(cells, cursor))
+      for (let y = 0; y < rows; y++) {
+        assert.equal(
+          screen.row(y),
+          rowText(cells, y).trimEnd(),
+          `${colors} frame ${frame} row ${y}`,
+        )
+      }
+      frames++
+    }
+  }
+  assert.ok(frames >= 200, `${frames} frames`)
 })
 
 test("a style table that fills leaves the caches of styles asking again", () => {

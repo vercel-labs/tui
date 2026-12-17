@@ -46,14 +46,14 @@ runApp({
 
 ## What it returns
 
-| Method              | What it does                                                             |
-| ------------------- | ------------------------------------------------------------------------ |
-| `mouse(key, frame)` | Pass to a slot's mouse handler or an app's `keys` for a mouse report.    |
-| `keys(key)`         | Arrows, Shift with them, Home and End. True when the edge takes the key. |
-| `isResizing()`      | Whether a drag is active.                                                |
-| `draft()`           | The rect while dragging, or the current rect when idle.                  |
+| Method              | What it does                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `mouse(key, frame)` | Pass to a slot's mouse handler or an app's `keys` for a mouse report.                                                     |
+| `keys(key)`         | Arrows, Shift with them, Home and End, and never Ctrl or Alt: those keys are the app's. True when the edge takes the key. |
+| `isResizing()`      | Whether a drag is active.                                                                                                 |
+| `draft()`           | The rect while dragging, or the current rect when idle.                                                                   |
 
-An east or south edge grows outward; a west or north edge moves its origin so the opposite edge stays. A drag that Escape cancels restores the rect that was there when it began, without a commit.
+An east or south edge grows outward; a west or north edge moves its origin so the opposite edge stays. A drag that Escape cancels restores the rect that was there when it began, without a commit. Ctrl and Alt with a key are left to the app, as the lists and grids leave them, so a pane's Alt+Left and Ctrl+Left stay shortcuts and never a resize.
 
 ## Built-in components
 

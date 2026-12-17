@@ -1,5 +1,5 @@
 import { basename } from "node:path"
-import { entryArgument, findEntry, requireModuleType } from "./entry.ts"
+import { entryArgument, findEntry, moduleTypeHint } from "./entry.ts"
 import { CommandError, findScriptc, runScriptc, scriptcEnv } from "./scriptc.ts"
 import { printable } from "./text.ts"
 
@@ -252,8 +252,11 @@ async function buildCommand(args: readonly string[]) {
     process.stdout.write(BUILD_HELP)
     return 0
   }
-  requireModuleType(cwd)
   const entry = findEntry(cwd, options.positional[0])
+  const blocked = moduleTypeHint(cwd, entry)
+  if (blocked) {
+    throw new CommandError(blocked)
+  }
   const platform = targetPlatform(options.target)
   const settings: BuildSettings = {
     entry: entryArgument(cwd, entry),

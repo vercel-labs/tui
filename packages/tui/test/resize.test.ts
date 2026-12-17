@@ -9,14 +9,14 @@ import {
   type Rect,
 } from "../src/index.ts"
 
-function key(name: KeyName, extra: { shift?: boolean } = {}): Key {
+function key(name: KeyName, extra: { shift?: boolean; ctrl?: boolean; alt?: boolean } = {}): Key {
   return {
     name,
     text: "",
     base: name,
     event: "press",
-    ctrl: false,
-    alt: false,
+    ctrl: extra.ctrl === true,
+    alt: extra.alt === true,
     shift: extra.shift === true,
     alone: true,
   }
@@ -103,6 +103,34 @@ test("the east edge grows and shrinks with the arrows and Shift", () => {
     run.commits.map((commit) => commit.reason),
     ["keyboard-step", "keyboard-step", "keyboard-step"],
   )
+})
+
+test("Alt with a key is left to the app, as the lists and grids leave it", () => {
+  const run = harness("e")
+  assert.equal(run.resize.keys(key("right", { alt: true })), false)
+  assert.equal(run.resize.keys(key("home", { alt: true })), false)
+  assert.deepEqual(run.rect, { x: 2, y: 2, columns: 10, rows: 5 }, "the edge stayed put")
+  assert.deepEqual(run.changes, [])
+  assert.deepEqual(run.commits, [])
+  assert.equal(run.resize.keys(key("right")), true, "a plain arrow still resizes")
+  assert.deepEqual(run.rect, { x: 2, y: 2, columns: 11, rows: 5 })
+})
+
+test("Ctrl with a key is left to the app, so a pane keeps Ctrl+Left and Ctrl+End", () => {
+  const run = harness("e")
+  assert.equal(run.resize.keys(key("right", { ctrl: true })), false)
+  assert.equal(run.resize.keys(key("left", { ctrl: true })), false)
+  assert.equal(run.resize.keys(key("home", { ctrl: true })), false)
+  assert.equal(run.resize.keys(key("end", { ctrl: true })), false)
+  assert.deepEqual(run.rect, { x: 2, y: 2, columns: 10, rows: 5 }, "the edge stayed put")
+  assert.deepEqual(run.changes, [])
+  assert.deepEqual(run.commits, [])
+  assert.equal(
+    run.resize.keys(key("right", { shift: true })),
+    true,
+    "Shift with a key still resizes",
+  )
+  assert.deepEqual(run.rect, { x: 2, y: 2, columns: 15, rows: 5 })
 })
 
 test("Home and End go to the minimum and maximum, and other axes are left alone", () => {

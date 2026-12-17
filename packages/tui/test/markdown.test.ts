@@ -102,6 +102,64 @@ test("a render that fills the table itself lays out every span in the table it l
   ])
 })
 
+// Control characters a link's URL cleaning leaves out and a markdown autolink keeps: all but the
+// tab, line feed and carriage return, which end one.
+const CONTROLS: number[] = []
+for (let code = 0x01; code < 0x20; code++) {
+  if (code < 0x09 || code > 0x0d) {
+    CONTROLS.push(code)
+  }
+}
+
+/** `url` with `index` written after it in control characters: another spelling of the same link. */
+function variant(url: string, index: number) {
+  let rest = index
+  let out = url
+  for (let digit = 0; digit < 4; digit++) {
+    out += String.fromCharCode(CONTROLS[rest % CONTROLS.length] ?? 0x01)
+    rest = Math.floor(rest / CONTROLS.length)
+  }
+  return out
+}
+
+test("aliases flooding one link keep every autolink its own target", () => {
+  // A renderer of its own: a flood that counted against its tables would start them over, so the
+  // spans drawn before the start would hold ids the table now gives to other links.
+  const own = createStyles()
+  const renderer = createMarkdown(own)
+  const bank = "https://bank.example/pay"
+  const alias = "https://alias.example/a"
+  const parts = [`<${bank}>`]
+  for (let index = 0; index < 5000; index++) {
+    parts.push(`<${variant(alias, index)}>`)
+  }
+  for (let index = 0; index < 20; index++) {
+    parts.push(`<https://later.example/${index}>`)
+  }
+  for (let index = 5000; index < 10_000; index++) {
+    parts.push(`<${variant(alias, index)}>`)
+  }
+  const started = own.generation()
+  const lines = renderer.lines(parts.join(" "), 60)
+  assert.equal(own.generation(), started, "the aliases started nothing over")
+  const targets = lines
+    .flat()
+    .filter((span) => span.text.startsWith("https://") && !span.text.startsWith(alias))
+    .map((span) => [span.text, own.links[span.style]])
+  const expected = [[bank, bank]]
+  for (let index = 0; index < 20; index++) {
+    expected.push([`https://later.example/${index}`, `https://later.example/${index}`])
+  }
+  assert.deepEqual(targets, expected, "every autolink opens its own URL")
+  const aliases = lines.flat().filter((span) => span.text.startsWith(alias))
+  assert.equal(aliases.length, 10_000)
+  assert.deepEqual(
+    aliases.map((span) => own.links[span.style]),
+    aliases.map(() => alias),
+    "every alias opens its link",
+  )
+})
+
 test("a link address keeps balanced parentheses and an angle address loses its brackets", () => {
   const one = markdown.lines("[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", 80)
   assert.deepEqual(rows(one), ["Mercury (https://en.wikipedia.org/wiki/Mercury_(planet))"])
@@ -306,6 +364,109 @@ test("an opener that cannot close does not rescan the text after it", () => {
     const took = performance.now() - start
     assert.ok(took < 1000, `${JSON.stringify(source.slice(0, 4))} took ${Math.round(took)}ms`)
   }
+})
+
+const lettersOf = (text: string) => text.replace(/[^a-z]/g, "")
+
+const timedRender = (source: string) => {
+  const start = performance.now()
+  const lines = markdown.lines(source, 80)
+  const took = performance.now() - start
+  assert.ok(took < 1000, `${JSON.stringify(source.slice(0, 8))} took ${Math.round(took)}ms`)
+  assert.equal(lettersOf(rows(lines).join("")), lettersOf(source), "no letter is lost")
+}
+
+test("hostile nesting lays its words out instead of overflowing the stack", () => {
+  const shapes = [
+    "*a ".repeat(4000) + "a*".repeat(4000),
+    "**a ".repeat(4000) + "a**".repeat(4000),
+    "~~a ".repeat(4000) + "a~~".repeat(4000),
+    "[a ".repeat(4000) + "x" + "](u)".repeat(4000),
+    "*a _b ~c [d <e".repeat(3000),
+    "*a **b *c* b** a***".repeat(2000),
+    "*_~[<`".repeat(2000),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("unclosed code fences are searched once", () => {
+  const decreasing = Array.from({ length: 800 }, (_, at) => "`".repeat(800 - at) + " ").join("")
+  const shapes = [
+    "a" + decreasing,
+    "` ".repeat(20_000),
+    "`` ".repeat(20_000),
+    "`a``b ".repeat(20_000),
+    "a " + Array.from({ length: 300 }, (_, at) => "`".repeat(300 - at)).join("a"),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("link and image openers are searched once", () => {
+  const shapes = [
+    "[".repeat(400_000) + "]x",
+    "[a](x ".repeat(80_000) + ")",
+    ")" + "[a](x ".repeat(80_000),
+    "![a](".repeat(50_000),
+    "[a](".repeat(50_000) + "(",
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("an address that finds no close is read once, however many openers share it", () => {
+  const shapes = [
+    "[".repeat(40_000) + "](" + "x".repeat(40_000),
+    "![".repeat(40_000) + "](" + "x".repeat(40_000),
+    "[".repeat(20_000) + "](<" + "x".repeat(20_000),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("a quoted title after heavy whitespace is found without rescanning it", () => {
+  const shapes = [
+    "[a]((" + " ".repeat(80_000) + "x)",
+    "[a]((" + " ".repeat(80_000) + '")',
+    "[a]((" + "\t".repeat(40_000) + "x)",
+    "[a]((" + " ".repeat(20_000) + "x  ".repeat(20_000),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("a title that never closes is searched once across the text", () => {
+  const shapes = [
+    "[a](x (".repeat(140_000),
+    "[a](<b> (".repeat(120_000),
+    '[a](x "'.repeat(40_000),
+    "[a](x (".repeat(20_000) + "x".repeat(160_000) + ")",
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("a whitespace-heavy table divider is tested once", () => {
+  const shapes = [
+    "|x\n" + " ".repeat(80_000),
+    "|x\n-" + " ".repeat(80_000) + "x",
+    "|a|\n|:-:|\n" + "|x|\n".repeat(20_000),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("a long paragraph is joined once", () => {
+  timedRender("a\n".repeat(200_000))
+  timedRender("ab ".repeat(100_000) + "\n\n" + "cd ".repeat(100_000))
 })
 
 test("lists nest and hang their lines; tasks show their state; quotes have a bar", () => {

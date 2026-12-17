@@ -7,6 +7,7 @@ import { codePointWidth } from "../text/width.ts"
 const EDGE = 1e-6
 // The longest move a body makes at once, in cells, so a fast one can't pass through a wall.
 const REACH = 0.5
+const MAX_TICKS = 1000
 
 /**
  * How a sprite or tilemap draws one of its characters: the character it draws, when that isn't
@@ -172,7 +173,7 @@ function createTilemap(rows: readonly string[], tiles: Record<string, Tile>) {
     get(x: number, y: number) {
       const column = Math.floor(x)
       const row = Math.floor(y)
-      if (column < 0 || row < 0 || column >= columns || row >= map.rows) {
+      if (!(column >= 0 && row >= 0 && column < columns && row < map.rows)) {
         return ""
       }
       return keys[cells[row * columns + column] ?? 0] ?? " "
@@ -189,7 +190,7 @@ function createTilemap(rows: readonly string[], tiles: Record<string, Tile>) {
     solid(x: number, y: number) {
       const column = Math.floor(x)
       const row = Math.floor(y)
-      if (column < 0 || row < 0 || column >= columns || row >= map.rows) {
+      if (!(column >= 0 && row >= 0 && column < columns && row < map.rows)) {
         return true
       }
       return solids[cells[row * columns + column] ?? 0] === 1
@@ -226,6 +227,14 @@ function createCamera() {
     y: 0,
     /** Centers `x`, `y` in a view of `columns` by `rows`, kept inside `map` when it's bigger. */
     follow(x: number, y: number, columns: number, rows: number, map: Tilemap) {
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(columns) ||
+        !Number.isFinite(rows)
+      ) {
+        return
+      }
       camera.x = Math.round(clamp(x - columns / 2, 0, map.columns - columns))
       camera.y = Math.round(clamp(y - rows / 2, 0, map.rows - rows))
     },
@@ -246,18 +255,38 @@ function clamp(value: number, low: number, high: number) {
  * @experimental
  */
 function drawTilemap(frame: Frame, map: Tilemap, rect: Rect, camera: Camera) {
+  if (
+    !Number.isFinite(rect.x) ||
+    !Number.isFinite(rect.y) ||
+    !Number.isFinite(rect.columns) ||
+    !Number.isFinite(rect.rows)
+  ) {
+    return
+  }
   const ids = map.idsFor(frame.styles)
-  for (let row = 0; row < rect.rows; row++) {
-    const mapY = row + camera.y
-    for (let column = 0; column < rect.columns; column++) {
-      const mapX = column + camera.x
-      if (mapX < 0 || mapY < 0 || mapX >= map.columns || mapY >= map.rows) {
-        continue
-      }
-      const index = map.cells[mapY * map.columns + mapX] ?? 0
+  const left = Math.max(0, Math.floor(-rect.x), Math.ceil(-camera.x))
+  const top = Math.max(0, Math.floor(-rect.y), Math.ceil(-camera.y))
+  const mapLeft = left + camera.x
+  const mapTop = top + camera.y
+  const screenLeft = rect.x + left
+  const screenTop = rect.y + top
+  const width = Math.min(
+    rect.columns - left,
+    Math.ceil(frame.cells.columns - screenLeft),
+    Math.ceil(map.columns - mapLeft),
+  )
+  const height = Math.min(
+    rect.rows - top,
+    Math.ceil(frame.cells.rows - screenTop),
+    Math.ceil(map.rows - mapTop),
+  )
+  for (let y = 0; y < height; y++) {
+    const mapY = mapTop + y
+    for (let x = 0; x < width; x++) {
+      const index = map.cells[mapY * map.columns + mapLeft + x] ?? 0
       const codePoint = map.drawn[index] ?? 0
       if (codePoint) {
-        setCell(frame.cells, rect.x + column, rect.y + row, codePoint, ids[index] ?? 0)
+        setCell(frame.cells, screenLeft + x, screenTop + y, codePoint, ids[index] ?? 0)
       }
     }
   }
@@ -272,12 +301,21 @@ function overlaps(a: Rect, b: Rect) {
   return a.x < b.x + b.columns && b.x < a.x + a.columns && a.y < b.y + b.rows && b.y < a.y + a.rows
 }
 
-/** Whether any cell under the box is solid. */
+/**
+ * Whether any cell under the box is solid. A box that reaches outside the map is solid too, since
+ * the map is solid there.
+ */
 function blocked(map: Tilemap, box: Rect) {
   const left = Math.floor(box.x + EDGE)
   const right = Math.floor(box.x + box.columns - EDGE)
   const top = Math.floor(box.y + EDGE)
   const bottom = Math.floor(box.y + box.rows - EDGE)
+  if (left > right || top > bottom) {
+    return false
+  }
+  if (!(left >= 0 && top >= 0 && right < map.columns && bottom < map.rows)) {
+    return true
+  }
   for (let y = top; y <= bottom; y++) {
     for (let x = left; x <= right; x++) {
       if (map.solid(x, y)) {
@@ -297,16 +335,29 @@ const Hit = { left: 1, right: 2, top: 4, bottom: 8 } as const
 /**
  * Moves a body, a box in cells, by `dx` across then `dy` down, and stops it against the map's
  * solid tiles: it ends flush with what it hit. Returns the sides it hit, as `Hit`'s bits, 0 when
- * it hit nothing.
+ * it hit nothing. The map's edge stops it like a wall, so it never walks past it; a body or a move
+ * that isn't a number stays where it is; and a box with no cell under it passes through the map.
  * @experimental
  */
 function moveBody(map: Tilemap, body: Rect, dx: number, dy: number) {
+  if (
+    !Number.isFinite(body.x) ||
+    !Number.isFinite(body.y) ||
+    !Number.isFinite(body.columns) ||
+    !Number.isFinite(body.rows)
+  ) {
+    return 0
+  }
   let hit = 0
   for (let axis = 0; axis < 2; axis++) {
     const across = axis === 0
     let left = across ? dx : dy
+    if (!Number.isFinite(left)) {
+      continue
+    }
+    let strides = 2 * (across ? map.columns : map.rows) + 4
     while (left !== 0) {
-      const step = Math.max(-REACH, Math.min(REACH, left))
+      const step = strides-- > 0 ? Math.max(-REACH, Math.min(REACH, left)) : left
       left -= step
       if (across) {
         body.x += step
@@ -345,8 +396,18 @@ function touches(map: Tilemap, box: Rect, key: string) {
   const right = Math.floor(box.x + box.columns - EDGE)
   const top = Math.floor(box.y + EDGE)
   const bottom = Math.floor(box.y + box.rows - EDGE)
-  for (let y = top; y <= bottom; y++) {
-    for (let x = left; x <= right; x++) {
+  if (!(left <= right && top <= bottom)) {
+    return false
+  }
+  if (key === "" && (left < 0 || top < 0 || right >= map.columns || bottom >= map.rows)) {
+    return true
+  }
+  const fromX = Math.max(0, left)
+  const toX = Math.min(map.columns - 1, right)
+  const fromY = Math.max(0, top)
+  const toY = Math.min(map.rows - 1, bottom)
+  for (let y = fromY; y <= toY; y++) {
+    for (let x = fromX; x <= toX; x++) {
       if (map.get(x, y) === key) {
         return true
       }
@@ -357,11 +418,11 @@ function touches(map: Tilemap, box: Rect, key: string) {
 
 /** @experimental */
 interface FixedStepOptions {
-  /** How many times a second `tick` runs. 60 by default. */
+  /** How many times a second `tick` runs: 60 by default, and 1000 at most. */
   rate?: number
   /**
    * The most time one frame catches up, in milliseconds: after a stall, the game slows for a
-   * moment rather than running hundreds of ticks at once. 250 by default.
+   * moment rather than running hundreds of ticks at once. 250 by default, and 1000 ticks at most.
    */
   most?: number
 }
@@ -375,8 +436,12 @@ interface FixedStepOptions {
  * @experimental
  */
 function createFixedStep(tick: (seconds: number) => void, options: FixedStepOptions = {}) {
-  const step = 1000 / Math.max(1, options.rate ?? 60)
-  const most = Math.max(step, options.most ?? 250)
+  const rate = options.rate ?? 60
+  const catchUp = options.most ?? 250
+  const perSecond = Number.isFinite(rate) && rate > 0 ? Math.min(rate, 1000) : 60
+  const step = 1000 / Math.max(1, perSecond)
+  const wanted = Number.isFinite(catchUp) && catchUp >= 0 ? catchUp : 250
+  const most = Math.max(step, Math.min(wanted, step * MAX_TICKS))
   // The frame time it last ran to, or -1 when it starts again from the next frame.
   let last = -1
   let owed = 0
@@ -388,12 +453,19 @@ function createFixedStep(tick: (seconds: number) => void, options: FixedStepOpti
     /** Runs the ticks this frame owes, and returns `alpha`. */
     update(frame: Frame) {
       frame.animate()
-      owed += last < 0 ? 0 : Math.min(most, Math.max(0, frame.time - last))
-      last = frame.time
-      while (owed >= step) {
+      if (Number.isFinite(frame.time)) {
+        owed += last < 0 ? 0 : Math.min(most, Math.max(0, frame.time - last))
+        last = frame.time
+      }
+      let ran = 0
+      while (owed >= step && ran < MAX_TICKS) {
         owed -= step
+        ran++
         fixed.ticks++
         tick(step / 1000)
+      }
+      if (owed >= step) {
+        owed = 0
       }
       fixed.alpha = owed / step
       return fixed.alpha

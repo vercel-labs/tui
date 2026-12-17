@@ -231,6 +231,13 @@ interface Frame {
    */
   captureKey: ((key: Key) => 0 | 1 | 2 | 3) | null
   /**
+   * @internal Ends the active pointer capture: `true` runs its `onCancel`, `false` only stops it.
+   * Null when nothing captures the pointer.
+   */
+  captureEnd?: ((cancel: boolean) => void) | null
+  /** @internal Counts capture attempts, so a part can tell whether its own attempt is in force. */
+  captureId?: number
+  /**
    * @internal The component whose mouse handler is running, so a capture remembers which one
    * took the press.
    */
@@ -341,6 +348,8 @@ function createFrame(
     copy: () => {},
     animate: () => {},
     captureKey: null,
+    captureEnd: null,
+    captureId: 0,
     pointerRoot: "",
     animating: false,
     pointer: { x: -1, y: -1 },

@@ -117,6 +117,45 @@ test("an in-place edit in the middle of a long tab row reaches the next arrow", 
   assert.equal(value, "changed")
 })
 
+test("a tab row keeps its hint as tabs move, and when its owner refuses the keys", () => {
+  const live = Array.from({ length: 2000 }, (_, index) => ({
+    value: `tab-${index}`,
+    label: `Tab ${index}`,
+  }))
+  const opened: string[] = []
+  let open = "tab-1000"
+  let state: { highlightIndex: number } | undefined
+  const app = createTestApp({
+    columns: 30,
+    rows: 1,
+    view: (frame) =>
+      Tabs.Root(
+        frame,
+        { id: "tabs", items: live, value: open, onValueChange: (value) => opened.push(value) },
+        (root) => {
+          state = root.state
+          Tabs.List(root, frame.rect)
+        },
+      ),
+  })
+  app.press("right")
+  assert.deepEqual(opened, ["tab-1001"], "the owner hears the key and keeps the open tab")
+  assert.equal(state?.highlightIndex, 1000, "the hint stays on the open tab, not the key's target")
+  live.unshift({ value: "new", label: "New" })
+  app.frame.redraw()
+  app.settle()
+  assert.equal(state?.highlightIndex, 1001, "the hint follows the open tab a prepend moved")
+  live[1001] = { value: "gone", label: "Gone" }
+  app.frame.redraw()
+  app.settle()
+  app.press("right")
+  assert.deepEqual(
+    opened,
+    ["tab-1001", "tab-0"],
+    "a gone open tab leaves the keys on the first tab",
+  )
+})
+
 test("tabs wrap by default", () => {
   const opened: string[] = []
   const app = createTestApp({

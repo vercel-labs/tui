@@ -6,12 +6,17 @@ import { clusterEnd, clusterWidth, scan } from "../text/text.ts"
 // Lines tested between looks at the clock.
 const BATCH = 1024
 
-// Characters of one start position a query may match before the search resumes with a failure
-// table. Matching that many is rare, so a usual query keeps the plain scan's speed.
+/** Matched characters before switching to the linear two-way scan. */
 const RESUME = 24
 
-/** Whether a query has a capital letter: then it matches case, and otherwise it ignores it. */
-function matchesCase(query: string) {
+/** What a filter keeps about its query: whether it has a capital, and the head a search jumps to. */
+type Query = {
+  exact: boolean
+  head: string
+}
+
+/** Whether `query` has an ASCII capital, which a match then compares exactly. */
+function hasCapital(query: string) {
   for (let index = 0; index < query.length; index++) {
     const code = query.charCodeAt(index)
     if (code >= 0x41 && code <= 0x5a) {
@@ -21,89 +26,165 @@ function matchesCase(query: string) {
   return false
 }
 
-// The last query that needed a failure table, and its table: a filter tests a line with the
-// same query, so only the first line to resume builds it.
-let failureQuery = ""
-let failureTable = new Int32Array(0)
-
-/** Where a mismatch after `index` characters of `query` resumes: the longest border of that prefix. */
-function failureOf(query: string) {
-  if (query === failureQuery) {
-    return failureTable
-  }
-  const table = new Int32Array(query.length)
-  for (let index = 1, length = 0; index < query.length; index++) {
-    const code = query.charCodeAt(index)
-    while (length > 0 && code !== query.charCodeAt(length)) {
-      length = table[length - 1] ?? 0
-    }
-    if (code === query.charCodeAt(length)) {
-      length++
-    }
-    table[index] = length
-  }
-  failureQuery = query
-  failureTable = table
-  return table
-}
-
 /**
- * Where a case-insensitive `query` is first found in `value` at or after `at`, or -1, resuming
- * the scan a failure table at a time: what already matched at a position is kept, not retested.
+ * Where `query` is first found in `value` at or after `from`, or -1, in linear time and constant
+ * space: the pattern's maximal suffix under each order picks the split where the local period is
+ * known, so a rejected position moves by a whole period and one that reaches the right half keeps
+ * what the left half already matched. Crochemore-Perrin's two-way algorithm.
  */
-function resumeMatch(value: string, query: string, at: number) {
-  const table = failureOf(query)
+function twoWay(value: string, query: string, from: number) {
   const length = query.length
-  let matched = 0
-  for (; at < value.length; at++) {
-    let code = value.charCodeAt(at)
-    if (code >= 0x41 && code <= 0x5a) {
-      code += 0x20
+  let split = -1
+  let right = 0
+  let offset = 1
+  let period = 1
+  while (right + offset < length) {
+    if (query.charCodeAt(split + offset) === query.charCodeAt(right + offset)) {
+      if (offset === period) {
+        right += period
+        offset = 1
+      } else {
+        offset++
+      }
+    } else if (query.charCodeAt(split + offset) > query.charCodeAt(right + offset)) {
+      right += offset
+      offset = 1
+      period = right - split
+    } else {
+      split = right++
+      offset = 1
+      period = 1
     }
-    while (matched > 0 && code !== query.charCodeAt(matched)) {
-      matched = table[matched - 1] ?? 0
+  }
+  const upper = period
+  const upperSplit = split
+  split = -1
+  right = 0
+  offset = 1
+  period = 1
+  while (right + offset < length) {
+    if (query.charCodeAt(split + offset) === query.charCodeAt(right + offset)) {
+      if (offset === period) {
+        right += period
+        offset = 1
+      } else {
+        offset++
+      }
+    } else if (query.charCodeAt(split + offset) < query.charCodeAt(right + offset)) {
+      right += offset
+      offset = 1
+      period = right - split
+    } else {
+      split = right++
+      offset = 1
+      period = 1
     }
-    if (code === query.charCodeAt(matched) && ++matched === length) {
-      return at - length + 1
+  }
+  if (split <= upperSplit) {
+    split = upperSplit
+    period = upper
+  }
+  let periodic = true
+  for (let at = 0; at <= split; at++) {
+    if (query.charCodeAt(at) !== query.charCodeAt(at + period)) {
+      periodic = false
+      break
     }
+  }
+  let resting = periodic ? length - period : 0
+  if (!periodic) {
+    period = Math.max(split + 1, length - split - 1)
+  }
+  let memory = 0
+  let at = from
+  while (at < value.length) {
+    let index = Math.max(split + 1, memory)
+    while (index < length) {
+      let code = value.charCodeAt(at + index)
+      if (code >= 0x41 && code <= 0x5a) {
+        code += 0x20
+      }
+      if (code !== query.charCodeAt(index)) {
+        break
+      }
+      index++
+    }
+    if (index < length) {
+      at += index - split
+      memory = 0
+      continue
+    }
+    index = split
+    while (index >= memory) {
+      let code = value.charCodeAt(at + index)
+      if (code >= 0x41 && code <= 0x5a) {
+        code += 0x20
+      }
+      if (code !== query.charCodeAt(index)) {
+        break
+      }
+      index--
+    }
+    if (index < memory) {
+      return at
+    }
+    at += period
+    memory = resting
   }
   return -1
 }
 
 /**
- * Where `query` is first found in `value` at or after `from`, or -1. A query without a capital
- * letter ignores the case of ASCII letters; one with a capital matches it exactly. A query that
- * keeps matching a long prefix at every position resumes the scan with a failure table, so a
- * hostile line and query still take time in proportion to their length, not their product.
- * @experimental
+ * Where a case-insensitive `query` is first found in `value` at or after `from`, or -1. A query
+ * whose head is a letter tests every start position, one whose head is not jumps to its next one,
+ * and a start position that matches `RESUME` codes continues with the two-way scan, so a hostile
+ * line and query still take time in proportion to their length, not their product.
  */
-function findMatch(value: string, query: string, from: number = 0) {
-  if (!query) {
+function search(value: string, query: string, from: number, match: Query | undefined) {
+  const length = query.length
+  if (length === 0) {
     return -1
   }
-  if (matchesCase(query)) {
+  if (match !== undefined && match.exact) {
     return value.indexOf(query, from)
   }
-  const length = query.length
   const first = query.charCodeAt(0)
+  const letter = first >= 0x61 && first <= 0x7a
+  const capital = letter ? first - 0x20 : -1
+  const head = letter
+    ? ""
+    : match === undefined
+      ? first < 0x80
+        ? query.charAt(0)
+        : ""
+      : match.head
   const last = value.length - length
-  // A short query is compared whole, as it always was; a long one only up to RESUME.
-  const window = length < RESUME ? length : RESUME
-  for (let at = Math.max(0, from); at <= last; at++) {
-    let code = value.charCodeAt(at)
-    if (code >= 0x41 && code <= 0x5a) {
-      code += 0x20
-    }
-    if (code !== first) {
-      continue
+  let at = Math.max(0, from)
+  while (at <= last) {
+    if (head !== "" && Number.isInteger(at)) {
+      at = value.indexOf(head, at)
+      if (at < 0 || at > last) {
+        return -1
+      }
+    } else {
+      while (at <= last) {
+        const code = value.charCodeAt(at)
+        if (code === first || code === capital) {
+          break
+        }
+        at++
+      }
+      if (at > last) {
+        return -1
+      }
     }
     let index = 1
-    while (index < window) {
-      let next = value.charCodeAt(at + index)
-      if (next >= 0x41 && next <= 0x5a) {
-        next += 0x20
+    while (index < length) {
+      let code = value.charCodeAt(at + index)
+      if (code >= 0x41 && code <= 0x5a) {
+        code += 0x20
       }
-      if (next !== query.charCodeAt(index)) {
+      if (code !== query.charCodeAt(index)) {
         break
       }
       index++
@@ -111,11 +192,43 @@ function findMatch(value: string, query: string, from: number = 0) {
     if (index === length) {
       return at
     }
-    if (index === window) {
-      return resumeMatch(value, query, at)
+    if (index >= RESUME) {
+      return twoWay(value, query, at)
     }
+    at++
   }
   return -1
+}
+
+/**
+ * Where `query` is first found in `value` at or after `from`, or -1. A query without a capital
+ * letter ignores the case of ASCII letters; one with a capital matches it exactly. A negative or
+ * missing `from` starts at 0, and a fractional one starts at its fraction. A query that keeps
+ * matching a long prefix at every position continues with the two-way scan, so a hostile line and
+ * query still take time in proportion to their length, not their product.
+ * @experimental
+ */
+function findMatch(value: string, query: string, from: number = 0) {
+  const length = query.length
+  if (length === 0 || value.length < length) {
+    return -1
+  }
+  const first = query.charCodeAt(0)
+  if (length === 1 && first >= 0x61 && first <= 0x7a) {
+    const last = value.length - 1
+    const capital = first - 0x20
+    for (let at = Math.max(0, from); at <= last; at++) {
+      const code = value.charCodeAt(at)
+      if (code === first || code === capital) {
+        return at
+      }
+    }
+    return -1
+  }
+  if (hasCapital(query)) {
+    return value.indexOf(query, from)
+  }
+  return search(value, query, from, undefined)
 }
 
 /**
@@ -133,6 +246,7 @@ function createFilter() {
   let candidateCount = 0
   let candidateAt = 0
   let query = ""
+  let match: Query = { exact: false, head: "" }
   let all = true
 
   const filter = {
@@ -170,7 +284,7 @@ function createFilter() {
       let work = 0
       while (candidateAt < candidateCount) {
         const index = candidates[candidateAt++] ?? 0
-        if (findMatch(lines[index] ?? "", query) >= 0) {
+        if (search(lines[index] ?? "", query, 0, match) >= 0) {
           push(index)
         }
         if (++work % BATCH === 0 && performance.now() > deadline) {
@@ -180,7 +294,7 @@ function createFilter() {
       }
       while (filter.scanned < lines.length) {
         const index = filter.scanned++
-        if (findMatch(lines[index] ?? "", query) >= 0) {
+        if (search(lines[index] ?? "", query, 0, match) >= 0) {
           push(index)
         }
         if (++work % BATCH === 0 && performance.now() > deadline) {
@@ -210,9 +324,10 @@ function createFilter() {
   }
 
   function retarget(next: string) {
-    const narrows =
-      !all && query !== "" && next.includes(query) && matchesCase(next) === matchesCase(query)
+    const exact = hasCapital(next)
+    const narrows = !all && query !== "" && next.includes(query) && exact === match.exact
     query = next
+    match = { exact, head: next.charAt(0) }
     all = next === ""
     if (!narrows) {
       restart()

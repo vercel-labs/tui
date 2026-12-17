@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { isAbsolute, join } from "node:path"
-import { findEntry } from "./entry.ts"
+import { findEntry, moduleTypeHint } from "./entry.ts"
 import { packageVersion } from "./files.ts"
 import { findScriptc, onPath, SCRIPTC_VERSION, scriptcVersion, shownPath } from "./scriptc.ts"
 import { jsonText, printable } from "./text.ts"
@@ -111,21 +111,26 @@ function doctorReport(cwd: string, env: NodeJS.ProcessEnv) {
     installed: string | null
     path: string | null
     override: boolean
+    download: boolean
     error: string | null
   } = {
     expected: SCRIPTC_VERSION,
     installed: null,
     path: null,
     override: Boolean(env.TUI_SCRIPTC),
+    download: false,
     error: null,
   }
   try {
     const tool = findScriptc({ cwd, env })
-    const reported = scriptcVersion(tool, env)
+    // A toolchain the package manager left out is downloaded on the first build, so doctor names
+    // the version scriptc reports rather than starting a download.
+    const reported = tool.missing ? { ran: true, version: tool.version } : scriptcVersion(tool, env)
     scriptc = {
       ...scriptc,
       installed: reported.version ?? tool.version,
       path: tool.command,
+      download: tool.missing !== null,
       error: reported.ran
         ? null
         : `scriptc at ${tool.command} did not run. Check that it is executable, or reinstall scriptc.`,
@@ -161,30 +166,32 @@ function doctorReport(cwd: string, env: NodeJS.ProcessEnv) {
   let project: {
     package: boolean
     name: string | null
-    typeModule: boolean
+    moduleType: boolean | null
     entry: string | null
-  } = { package: false, name: null, typeModule: false, entry: null }
+  } = { package: false, name: null, moduleType: null, entry: null }
   if (existsSync(manifest)) {
     try {
-      const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { name?: string; type?: string }
+      const parsed = JSON.parse(readFileSync(manifest, "utf8")) as {
+        name?: string
+        type?: string
+      }
       project = {
         package: true,
         name: parsed.name ?? null,
-        typeModule: parsed.type === "module",
+        moduleType: parsed.type === "module" ? true : parsed.type === "commonjs" ? false : null,
         entry: projectEntry(cwd),
       }
     } catch {
-      project = { package: true, name: null, typeModule: false, entry: null }
+      project = { package: true, name: null, moduleType: null, entry: null }
     }
-    const projectOk = project.typeModule && project.entry !== null
+    const blocked = project.entry === null ? null : moduleTypeHint(cwd, join(cwd, project.entry))
     checks.push({
       name: "project",
-      ok: projectOk,
-      detail: projectOk
-        ? null
-        : !project.typeModule
-          ? 'package.json is missing "type": "module". Add it so TypeScript files load as ES modules.'
-          : "could not find an entry file. Add app.ts, or pass a file to tui build.",
+      ok: project.entry !== null && blocked === null,
+      detail:
+        project.entry === null
+          ? "could not find an entry file. Add app.ts, or pass a file to tui build."
+          : blocked,
     })
   }
 
@@ -220,7 +227,11 @@ function printReport(report: ReturnType<typeof doctorReport>) {
   lines.push(["tui", report.tui.version || "unknown"])
   const scriptcVersionText =
     report.scriptc.installed ?? (report.scriptc.path ? "unknown" : "not found")
-  lines.push(["scriptc", `${printable(scriptcVersionText)} (pinned ${report.scriptc.expected})`])
+  const download = report.scriptc.download ? ", downloaded on first build" : ""
+  lines.push([
+    "scriptc",
+    `${printable(scriptcVersionText)} (pinned ${report.scriptc.expected}${download})`,
+  ])
   if (report.scriptc.path) {
     lines.push(["", printable(report.scriptc.path)])
   }
@@ -233,9 +244,14 @@ function printReport(report: ReturnType<typeof doctorReport>) {
     `${printable(toolchain) || "missing"} (${report.toolchain.platform}-${report.toolchain.arch})`,
   ])
   if (report.project.package) {
-    const state = report.project.typeModule ? '"type": "module"' : 'missing "type": "module"'
+    const type =
+      report.project.moduleType === null
+        ? "no module type"
+        : report.project.moduleType
+          ? '"type": "module"'
+          : '"type": "commonjs"'
     const entry = report.project.entry ? `, entry: ${printable(report.project.entry)}` : ""
-    lines.push(["Project", `${printable(report.project.name ?? "unnamed")} (${state}${entry})`])
+    lines.push(["Project", `${printable(report.project.name ?? "unnamed")} (${type}${entry})`])
   }
   const size =
     report.terminal.columns && report.terminal.rows

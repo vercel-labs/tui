@@ -552,3 +552,26 @@ test("a capture leaves wheel reports and other presses on their parts", () => {
   app.input(drag(13, 1))
   assert.deepEqual(drags, ["drag 13,1"], "the capture still takes the drags that follow")
 })
+test("a press on a second part cancels the capture the first holds", () => {
+  const first: string[] = []
+  const second: string[] = []
+  const canceled: string[] = []
+  const A = createScrub(first, () => canceled.push("a"))
+  const B = createScrub(second, () => canceled.push("b"))
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 3,
+    view: (frame) => {
+      A.Root(frame, {}, (root) => A.Content(root, { x: 0, y: 0, columns: 5, rows: 2 }))
+      B.Root(frame, {}, (root) => B.Content(root, { x: 10, y: 0, columns: 5, rows: 2 }))
+    },
+  })
+  app.input(press(1, 1))
+  app.input(press(11, 1))
+  assert.deepEqual(canceled, ["a"], "the part that lost the press is canceled once")
+  app.input(drag(13, 1))
+  app.input(release(13, 1))
+  assert.deepEqual(first, [], "the replaced capture gets no report")
+  assert.deepEqual(second, ["drag 13,1", "release 13,1"])
+})

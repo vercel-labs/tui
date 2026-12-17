@@ -1,6 +1,10 @@
 import { text } from "../app/frame.ts"
 import { mergeStyles } from "../app/theme.ts"
-import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
+import {
+  createNavigationState,
+  hintedIndex,
+  navigationMoveIndex,
+} from "../behaviors/list-navigation.ts"
 import {
   type ChangeDetails,
   controllable,
@@ -38,6 +42,11 @@ function createTabs() {
         context.props().defaultValue ?? "",
         (props, value, details) => props.onValueChange?.(value, details),
       ),
+      /**
+       * Where the open tab was found last: each read checks that the tab there is still the
+       * open one.
+       */
+      highlightIndex: -1,
     }),
     api: (context, state) => {
       const navigation = createNavigationState({
@@ -47,11 +56,24 @@ function createTabs() {
       function items() {
         return context.props().items ?? NO_ITEMS
       }
+      /**
+       * The open tab's index: the value's, or the first tab's when the tabs don't have it.
+       * -1 when there are no tabs.
+       */
+      function openIndex() {
+        const all = items()
+        if (!all.length) {
+          return -1
+        }
+        const found = hintedIndex(all, state.value.get(), state.highlightIndex)
+        state.highlightIndex = found
+        return found < 0 ? 0 : found
+      }
       /** The open tab: the first when none is. */
       function value() {
         const all = items()
-        const chosen = state.value.get()
-        return all.some((item) => item.value === chosen) ? chosen : (all[0]?.value ?? "")
+        const index = openIndex()
+        return index < 0 ? "" : (all[index]?.value ?? "")
       }
       function open(next: string, key: Key | null) {
         const reason = key?.mouse ? "item-press" : key ? "list-navigation" : "imperative"
@@ -70,13 +92,7 @@ function createTabs() {
         }
         // Navigation reads the tabs themselves, so an edit anywhere in an array
         // changed in place is seen on the next key without rebuilding its values.
-        const at = value()
-        const index = navigationMoveIndex(
-          navigation,
-          all.length,
-          all.findIndex((item) => item.value === at),
-          key,
-        )
+        const index = navigationMoveIndex(navigation, all.length, openIndex(), key)
         if (index === null) {
           return false
         }
@@ -85,6 +101,9 @@ function createTabs() {
           return false
         }
         open(next, key)
+        if (state.value.get() === next) {
+          state.highlightIndex = index
+        }
         return true
       }
       return {

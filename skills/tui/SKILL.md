@@ -23,7 +23,7 @@ $ npx tui doctor          # check the compiler and toolchain
 $ npx tui --help
 ```
 
-`npx tui init [dir]` writes `app.ts` and `package.json` with `tui` as a dependency and a pinned `scriptc` for native builds. With no directory it writes to the current one. `--example <name>` starts from one example. After `init`, install and run the project:
+`npx tui init [dir]` writes `app.ts` and `package.json` with `tui` as the dependency. tui installs scriptc, the compiler behind `tui build`, with it. With no directory it writes to the current one. `--example <name>` starts from one example. After `init`, install and run the project:
 
 ```console
 $ cd my-app
@@ -31,14 +31,13 @@ $ npm install
 $ npm run dev
 ```
 
-To add tui to an existing project, install the packages:
+To add tui to an existing project, install the package:
 
 ```console
 $ npm install tui
-$ npm install -D scriptc
 ```
 
-Add `"type": "module"` to `package.json`. Without it, Node and scriptc read the file as CommonJS and fail on its `import` statements. Node.js 24 or later runs a TypeScript file directly. Building a native executable needs clang and a linker. On Debian or Ubuntu:
+scriptc comes with it. A project that sets `"type": "commonjs"` in `package.json` has to set `"type": "module"` or remove the field first, because Node and scriptc read the file as CommonJS there and fail on its `import` statements. Node.js 24 or later runs a TypeScript file directly. Building a native executable needs clang and a linker. On Debian or Ubuntu:
 
 ```console
 $ sudo apt-get install clang lld binutils libc6-dev
@@ -362,7 +361,7 @@ Node.js 24 runs the TypeScript file directly. `npx tui build` writes one executa
 
 ## Common mistakes
 
-- Omitting `"type": "module"` in `package.json`. Node and scriptc then fail on `import`.
+- Setting `"type": "commonjs"` in `package.json`. Node and scriptc then fail on `import`.
 - Drawing a `ScrollArea.Root`, `Listbox.Root`, or `Table.Root` before an `Input.Field` or `Textarea.Field`, so the first focusable part takes the focus and typing never reaches the input.
 - Passing `value` but not storing the new value in `onValueChange`. The controlled prop keeps the old value.
 - Changing state from a timer, promise, or `onSubmit` without calling `app.redraw()` or `frame.redraw()`. The screen does not update until something else draws.

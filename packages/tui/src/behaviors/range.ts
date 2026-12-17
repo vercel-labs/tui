@@ -41,16 +41,43 @@ function precisionOf(step: number) {
   const exponent = cut < 0 ? 0 : Number(text.slice(cut + 2))
   const dot = mantissa.indexOf(".")
   const decimals = (dot < 0 ? 0 : mantissa.length - dot - 1) + exponent
-  return Math.max(0, Math.min(12, decimals))
+  return Math.max(0, decimals)
 }
 
 function round(value: number, precision: number) {
   const scale = 10 ** precision
+  if (!Number.isFinite(scale) || Math.abs(value) > Number.MAX_SAFE_INTEGER / scale) {
+    return value
+  }
   return Math.round(value * scale) / scale
+}
+
+/** `neighbor` moved by `offset`, rounded at `precision` decimals only when that moves it by a few ulps. */
+function denoise(neighbor: number, offset: number, precision: number) {
+  const value = neighbor + offset
+  const rounded = round(value, precision)
+  const slack = 4 * Number.EPSILON * Math.max(Math.abs(neighbor), Math.abs(offset))
+  return Math.abs(rounded - value) <= slack ? rounded : value
 }
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
+}
+
+function lowOf(min: number) {
+  return Number.isFinite(min) ? min : 0
+}
+
+function highOf(max: number, low: number) {
+  return Number.isFinite(max) && max > low ? max : low
+}
+
+function stepOf(step: number) {
+  return Number.isFinite(step) && step > 0 ? step : 1
+}
+
+function clampValue(value: number, low: number, high: number) {
+  return Number.isNaN(value) ? low : clamp(value, low, high)
 }
 
 // The last grid's precision, so a hot call with the same step does not re-read its text.
@@ -67,24 +94,71 @@ function gridPrecisionOf(min: number, step: number) {
   return gridPrecision
 }
 
+/** How far `value` lies from `low` in steps, split so a span wider than a double still divides. */
+function stepsFrom(low: number, size: number, value: number) {
+  const delta = value - low
+  return Number.isFinite(delta) ? delta / size : value / size - low / size
+}
+
+/** `low` plus `count` steps, halved so a product past a double still lands on the right end. */
+function atStep(low: number, size: number, count: number) {
+  const reach = count * size
+  return Number.isFinite(reach) ? low + reach : (low * 0.5 + count * (size * 0.5)) * 2
+}
+
+/** `value` snapped to a grid that starts at a finite `low`, at a finite `high` and a step size. */
+function snapToGrid(value: number, low: number, high: number, size: number, precision: number) {
+  if (!(value > low && value < high)) {
+    return clampValue(value, low, high)
+  }
+  const steps = stepsFrom(low, size, value)
+  if (!Number.isFinite(steps)) {
+    return value
+  }
+  return clamp(round(atStep(low, size, Math.round(steps)), precision), low, high)
+}
+
+/** The nearest grid point at or above `value` when `up`, at or below it otherwise. */
+function gridEdge(
+  low: number,
+  size: number,
+  value: number,
+  precision: number,
+  up: boolean,
+  slack = 0,
+) {
+  const steps = stepsFrom(low, size, value)
+  if (!Number.isFinite(steps)) {
+    return value
+  }
+  const count = up ? Math.ceil(steps - 1e-9) : Math.floor(steps + 1e-9)
+  let candidate = round(atStep(low, size, count), precision)
+  if (up && candidate + slack < value) {
+    const next = round(atStep(low, size, count + 1), precision)
+    if (next > candidate) {
+      candidate = next
+    }
+  }
+  if (!up && candidate - slack > value) {
+    const next = round(atStep(low, size, count - 1), precision)
+    if (next < candidate) {
+      candidate = next
+    }
+  }
+  return candidate
+}
+
 /**
- * `value` snapped to the step grid that starts at `min`, with the ends reachable; the decimal
- * precision of `step` is kept, so small steps do not drift.
+ * `value` snapped to the step grid that starts at `min`, with the ends reachable and the decimal
+ * precision of `step` kept. A bound or a step that is not finite falls back, so the result is
+ * always a finite number.
  * @experimental
  */
 function snapToStep(value: number, min: number, max: number, step: number) {
-  if (!(max > min)) {
-    return min
-  }
-  if (value <= min) {
-    return min
-  }
-  if (value >= max) {
-    return max
-  }
-  const size = step > 0 ? step : 1
-  const snapped = min + Math.round((value - min) / size) * size
-  return clamp(round(snapped, gridPrecisionOf(min, size)), min, max)
+  const low = lowOf(min)
+  const high = highOf(max, low)
+  const size = stepOf(step)
+  return snapToGrid(value, low, high, size, gridPrecisionOf(low, size))
 }
 
 /** `value` moved by `delta` on the step grid, clamped to the bounds. @experimental */
@@ -94,12 +168,21 @@ function stepValue(value: number, delta: number, min: number, max: number, step:
 
 /** The fraction of a value between the bounds, 0 to 1. @experimental */
 function fractionOfValue(value: number, min: number, max: number) {
-  return max > min ? clamp((value - min) / (max - min), 0, 1) : 0
+  const low = lowOf(min)
+  const high = highOf(max, low)
+  if (!(high > low) || Number.isNaN(value)) {
+    return 0
+  }
+  const span = high - low
+  if (Number.isFinite(span)) {
+    return clamp((value - low) / span, 0, 1)
+  }
+  return clamp((value * 0.5 - low * 0.5) / (high * 0.5 - low * 0.5), 0, 1)
 }
 
 /** The cell a value sits on along a track of `length` cells, snapped to the cell grid. @experimental */
 function cellOfValue(value: number, min: number, max: number, length: number, vertical = false) {
-  if (length <= 1) {
+  if (!Number.isFinite(length) || length <= 1) {
     return 0
   }
   const fraction = fractionOfValue(value, min, max)
@@ -118,8 +201,14 @@ function valueAtCellValue(
 ) {
   const length = vertical ? track.rows : track.columns
   const at = vertical ? y - track.y : x - track.x
-  const fraction = length <= 1 ? 0 : clamp(at / (length - 1), 0, 1)
-  return snapToStep(min + (vertical ? 1 - fraction : fraction) * (max - min), min, max, step)
+  const low = lowOf(min)
+  const high = highOf(max, low)
+  const room = length - 1
+  const fraction = Number.isFinite(room) && room > 0 ? clamp(at / room, 0, 1) : 0
+  const along = vertical ? 1 - fraction : fraction
+  const span = high - low
+  const value = Number.isFinite(span) ? low + along * span : (1 - along) * low + along * high
+  return snapToStep(value, low, high, step)
 }
 
 /**
@@ -145,50 +234,42 @@ function createRange(options: RangeOptions) {
 
   /** `value` snapped to the grid, with the precision cached instead of read from its text. */
   function snap(value: number, low: number, high: number, size: number) {
-    if (!(high > low)) {
-      return low
-    }
-    if (value <= low) {
-      return low
-    }
-    if (value >= high) {
-      return high
-    }
-    const snapped = low + Math.round((value - low) / size) * size
-    return clamp(round(snapped, snapPrecision(low, size)), low, high)
+    return snapToGrid(value, low, high, size, snapPrecision(low, size))
   }
 
+  /** The lowest value, 0 when the option is not a finite number. */
   function min() {
-    return options.min()
+    return lowOf(options.min())
   }
   function max() {
-    const high = options.max()
-    return high > min() ? high : min()
+    return highOf(options.max(), min())
   }
   function step() {
-    const size = options.step?.() ?? 1
-    return size > 0 ? size : 1
+    return stepOf(options.step?.() ?? 1)
   }
   function largeStep() {
     const size = options.largeStep?.()
-    return size !== undefined && size > 0 ? size : step() * 10
+    return size !== undefined && Number.isFinite(size) && size > 0 ? size : step() * 10
   }
   function smallStep() {
     const size = options.smallStep?.()
-    return size !== undefined && size > 0 ? size : step()
+    return size !== undefined && Number.isFinite(size) && size > 0 ? size : step()
   }
   function gap() {
-    return Math.max(0, options.minStepsBetween?.() ?? 0) * step()
+    const between = options.minStepsBetween?.() ?? 0
+    return Number.isFinite(between) && between > 0 ? between * step() : 0
   }
   function disabled() {
     return options.disabled?.() === true
   }
-  /** The values, clamped to the bounds and sorted ascending. */
+  /** The values, made finite, clamped to the bounds and sorted ascending. */
   function values() {
     const given = options.values()
+    const low = min()
+    const high = max()
     const sorted: number[] = []
     for (let index = 0; index < given.length; index++) {
-      sorted.push(clamp(given[index] ?? min(), min(), max()))
+      sorted.push(clampValue(given[index] ?? low, low, high))
     }
     sorted.sort((left, right) => left - right)
     return sorted
@@ -236,11 +317,12 @@ function createRange(options: RangeOptions) {
       return false
     }
     const given = options.values()
+    const low = min()
+    const high = max()
+    const size = step()
     if (given.length === 1) {
-      const low = min()
-      const high = max()
-      const current = clamp(given[0] ?? low, low, high)
-      const next = snap(value, low, high, step())
+      const current = clampValue(given[0] ?? low, low, high)
+      const next = snap(value, low, high, size)
       if (next === current) {
         return false
       }
@@ -252,31 +334,46 @@ function createRange(options: RangeOptions) {
     }
     const all = values()
     const index = Math.max(0, Math.min(all.length - 1, thumb))
-    const before = all[index] ?? min()
+    const before = all[index] ?? low
     const gapSize = gap()
-    const lower = index > 0 ? (all[index - 1] ?? min()) + gapSize : min()
-    const upper = index < all.length - 1 ? (all[index + 1] ?? max()) - gapSize : max()
-    const size = step()
-    const precision = snapPrecision(min(), size)
-    let first = round(min() + Math.ceil((lower - min()) / size - 1e-9) * size, precision)
-    let last = round(min() + Math.floor((upper - min()) / size + 1e-9) * size, precision)
+    const hasPrev = index > 0
+    const hasNext = index < all.length - 1
+    const precision = snapPrecision(low, size)
+    const previous = hasPrev ? (all[index - 1] ?? low) : low
+    const following = hasNext ? (all[index + 1] ?? high) : high
+    const lower = hasPrev && gapSize > 0 ? denoise(previous, gapSize, precision) : previous
+    const upper = hasNext && gapSize > 0 ? denoise(following, -gapSize, precision) : following
+    const lowerSlack =
+      hasPrev && gapSize > 0
+        ? 8 * Number.EPSILON * Math.max(Math.abs(low), Math.abs(previous), gapSize, Math.abs(lower))
+        : 0
+    const upperSlack =
+      hasNext && gapSize > 0
+        ? 8 *
+          Number.EPSILON *
+          Math.max(Math.abs(low), Math.abs(following), gapSize, Math.abs(upper))
+        : 0
+    const firstEdge = gridEdge(low, size, lower, precision, true, lowerSlack)
+    const lastEdge = gridEdge(low, size, upper, precision, false, upperSlack)
+    let first = firstEdge + lowerSlack < lower ? lower : Math.max(firstEdge, previous)
+    let last = lastEdge - upperSlack > upper ? upper : Math.min(lastEdge, following)
     // The bounds are allowed even when the step grid stops short of them.
-    if (lower <= min()) {
-      first = min()
+    if (lower <= low) {
+      first = low
     }
-    if (upper >= max()) {
-      last = max()
+    if (upper >= high) {
+      last = high
     }
     if (first > last) {
-      if (upper >= max() && lower <= max()) {
-        first = last = max()
-      } else if (lower <= min() && upper >= min()) {
-        first = last = min()
+      if (upper >= high && lower <= high) {
+        first = last = high
+      } else if (lower <= low && upper >= low) {
+        first = last = low
       } else {
         return false
       }
     }
-    const next = clamp(snapToStep(value, min(), max(), size), first, last)
+    const next = clamp(snap(value, low, high, size), first, last)
     if (next === before) {
       return false
     }
