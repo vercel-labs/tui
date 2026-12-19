@@ -433,6 +433,14 @@ function widthOf(text: string, ambiguousWidth: number = 1): NoThrow<number> {
   return width
 }
 
+function trimTrailingSpaces(value: string) {
+  let end = value.length
+  while (end > 0 && value.charCodeAt(end - 1) === 0x20) {
+    end--
+  }
+  return end === value.length ? value : value.slice(0, end)
+}
+
 /**
  * `text` in lines of at most `columns`, broken at spaces and beside Chinese and Japanese
  * characters where it can, and inside a word only when the word is longer than a line. Its own
@@ -460,7 +468,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       index = end
       if (isBreakingSpace(cluster)) {
         if (used + 1 > room) {
-          lines.push(line)
+          lines.push(trimTrailingSpaces(line))
           line = ""
           used = 0
           breakAt = 0
@@ -481,7 +489,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       }
       previous = cluster
       if (used + width > room && breakAt > 0) {
-        lines.push(line.slice(0, breakAt).trimEnd())
+        lines.push(trimTrailingSpaces(line.slice(0, breakAt)))
         line = line.slice(breakAt)
         used -= breakUsed
         breakAt = 0
@@ -494,7 +502,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       line += cluster
       used += width
     }
-    lines.push(line.trimEnd())
+    lines.push(trimTrailingSpaces(line))
   }
   return lines
 }
