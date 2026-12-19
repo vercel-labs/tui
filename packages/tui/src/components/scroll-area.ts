@@ -1,12 +1,10 @@
 import { instanceStyle } from "../app/theme.ts"
 import { text } from "../app/frame.ts"
 import {
-  anchoredOffset,
+  createScrollState,
   type ScrollAnchor,
-  scrollByKey,
+  scrollConsumed,
   wheelKey,
-  wheelOffset,
-  wheelSteps,
 } from "../behaviors/scroll.ts"
 import {
   type ChangeDetails,
@@ -58,147 +56,61 @@ function createScrollArea() {
         context.props().defaultOffset ?? 0,
         (props, offset, details) => props.onOffsetChange?.(offset, details),
       ),
-      /** How many rows were in view when it was last drawn. */
+      /** How many rows the view drew in the last frame. */
       rows: 0,
-      /** At the end, with `stickToEnd`: the offset is the end's, however many rows there are. */
-      sticking: true,
-      /** The first row drawn last, kept across content changes by the anchor. */
-      shown: 0,
-      /** The content's row count when the first row was last derived. */
-      shownTotal: -1,
-      /** The controlled offset last seen, to follow it when its owner changes it. */
-      given: context.props().offset,
-      /** The last offset reported as `follow`, so a clamp isn't reported again each frame. */
-      reported: -1,
     }),
     api: (context, state) => {
       function total() {
         const props = context.props()
         return props.total ?? props.lines?.length ?? 0
       }
-      function most() {
-        return Math.max(0, total() - state.rows)
-      }
-      /** Re-derives the first row after the content or the view's height changes. */
-      function settle() {
-        const props = context.props()
-        const count = total()
-        const rows = state.rows
-        const limit = Math.max(0, count - rows)
-        const given = props.offset
-        // The owner of a controlled offset sets it; the anchor doesn't move it.
-        if (given !== undefined && given !== state.given) {
-          state.given = given
-          const wanted = Math.max(0, Math.min(given, limit))
-          state.shown = wanted
-          state.reported = wanted
-          if (wanted !== given) {
-            state.offset.set(wanted, "follow", null)
-          }
-          state.shownTotal = count
-          state.sticking = wanted >= limit
-          return
-        }
-        state.given = given
-        if (props.stickToEnd && state.sticking) {
-          state.shown = limit
-          state.shownTotal = count
-          return
-        }
-        if (state.shownTotal < 0) {
-          const raw = state.offset.get()
-          const wanted = Math.max(0, Math.min(raw, limit))
-          state.shown = wanted
-          state.reported = wanted
-          if (wanted !== raw) {
-            state.offset.set(wanted, "follow", null)
-          }
-          state.shownTotal = count
-          state.sticking = wanted >= limit
-          return
-        }
-        const next = anchoredOffset(
-          state.shown,
-          state.shownTotal,
-          count,
-          rows,
-          props.anchor ?? "top",
-        )
-        if (next !== state.shown) {
-          const accepted = state.offset.set(next, "follow", null)
-          state.reported = next
-          // A controlled offset moves only when its owner passes the new row back; a canceled
-          // change leaves the view where it is.
-          if (accepted && state.offset.get() === next) {
-            state.shown = next
-          }
-        }
-        state.shownTotal = count
-        state.sticking = state.shown >= limit
-        // The content can now end above the row a stale offset names: draw a real row.
-        const clamped = Math.max(0, Math.min(state.shown, limit))
-        if (clamped !== state.shown) {
-          state.shown = clamped
-          state.sticking = clamped >= limit
-          if (state.reported !== clamped) {
-            state.offset.set(clamped, "follow", null)
-            state.reported = clamped
-          }
-        }
-      }
-      /** The first row in view. */
-      function current() {
-        settle()
-        return state.shown
-      }
-      function scrollTo(offset: number, key: Key | null, reason = key ? "keyboard" : "imperative") {
-        const before = current()
-        const limit = most()
-        const next = Math.max(0, Math.min(limit, offset))
-        if (next !== before) {
-          // The row drawn is the reference, not the stored offset: `stickToEnd` draws the end
-          // without storing it. A canceled change leaves the view where it is, and the event
-          // goes on to what's around it.
-          if (!state.offset.set(next, reason, key)) {
-            return false
-          }
-          // A controlled offset waits for its owner to pass the new row back, but the event is
-          // taken either way: it was this view's to handle.
-          if (state.offset.get() !== next) {
-            return true
-          }
-        }
-        state.shown = next
-        state.reported = next
-        state.shownTotal = total()
-        state.sticking = next >= limit
-        return current() !== before
+      const scroll = createScrollState({
+        total,
+        offset: state.offset,
+        anchor: () => context.props().anchor ?? "top",
+        stickToEnd: () => context.props().stickToEnd === true,
+      })
+      const view = scroll.view
+      /** Whether the last scroll took the event, before a controlled owner passed its row back. */
+      function took() {
+        return scrollConsumed(scroll.lastOutcome())
       }
       return {
         total,
-        offset: current,
+        offset: () => view.settle(state.rows),
+        /**
+         * The scrollbar thumb in viewport rows, or null when the content fits. The object is
+         * reused: read `top` and `height` before the next call.
+         */
+        thumb: (viewportRows: number) => view.thumb(viewportRows),
         /** Scrolls so `offset` is the first row in view. */
-        scrollTo: (offset: number) => scrollTo(offset, null),
+        scrollTo: (offset: number) => {
+          view.scrollTo(offset)
+          return took()
+        },
         /** Scrolls to the end: the newest line of a log. */
-        scrollToEnd: () => scrollTo(total(), null),
+        scrollToEnd: () => {
+          view.scrollToEnd()
+          return took()
+        },
         /** Scrolls to the start: the first row. */
-        scrollToStart: () => scrollTo(0, null),
+        scrollToStart: () => {
+          view.scrollToStart()
+          return took()
+        },
         /** Whether the first row is in view. */
-        isAtStart: () => current() === 0,
+        isAtStart: () => view.isAtStart(),
         /** Whether the last row is in view. */
-        isAtEnd: () => current() >= most(),
+        isAtEnd: () => view.isAtEnd(),
         /** What a key does to the view, as `Viewport` does with it. True when it scrolled. */
         scroll: (key: Key) => {
-          const next = scrollByKey(current(), key, state.rows, total())
-          return next !== null && scrollTo(next, key)
+          view.keys(key)
+          return took()
         },
         /** What a wheel report does: `step` rows, or nothing at an end. True when it scrolled. */
         wheel: (key: Key, step: number) => {
-          const ticks = wheelSteps(key)
-          if (ticks === 0) {
-            return false
-          }
-          return scrollTo(wheelOffset(current(), ticks, state.rows, total(), step), key, "wheel")
+          view.wheel(key, step)
+          return took()
         },
       }
     },
@@ -233,16 +145,13 @@ function createScrollArea() {
         },
         decorate: (viewport) => {
           const { rect } = viewport
-          const total = viewport.api.total()
           viewport.state.rows = rect.rows
-          if (total <= rect.rows || rect.columns < 2 || viewport.props.scrollbar === false) {
+          const thumb = viewport.api.thumb(rect.rows)
+          if (thumb === null || rect.columns < 2 || viewport.props.scrollbar === false) {
             return rect
           }
-          const most = total - rect.rows
-          const offset = viewport.api.offset()
-          // The bar: a track, and a thumb as tall as the share in view.
-          const thumb = Math.max(1, Math.round((rect.rows * rect.rows) / total))
-          const top = Math.round(((rect.rows - thumb) * offset) / most)
+          const top = thumb.top
+          const height = thumb.height
           const x = rect.x + rect.columns - 1
           const instance = viewport.props.style
           const muted = viewport.theme.muted
@@ -251,7 +160,7 @@ function createScrollArea() {
           )
           const bar = instance ? viewport.frame.styles.style(instance) : 0
           for (let row = 0; row < rect.rows; row++) {
-            const inThumb = row >= top && row < top + thumb
+            const inThumb = row >= top && row < top + height
             text(
               viewport.frame,
               x,
