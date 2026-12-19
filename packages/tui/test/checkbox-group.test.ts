@@ -10,6 +10,34 @@ const items = [
   { value: "build", label: "Build" },
 ]
 
+test("typeahead over a long group reads each item once per keystroke", () => {
+  let reads = 0
+  const backing = Array.from({ length: 2000 }, (_, index) => ({
+    value: `item-${index}`,
+    label: `Item ${index}`,
+  }))
+  const counted = new Proxy(backing, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) {
+        reads++
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      CheckboxGroup.Root(frame, { id: "steps", items: counted }, (root) =>
+        CheckboxGroup.Content(root, frame.rect),
+      ),
+  })
+  app.screen()
+  reads = 0
+  app.press("z")
+  assert.ok(reads < backing.length * 4, `${reads} item reads for one typeahead keystroke`)
+})
+
 test("Space checks and unchecks; the values keep the items' order; Enter submits", () => {
   const changes: (readonly string[])[] = []
   const submitted: (readonly string[])[] = []

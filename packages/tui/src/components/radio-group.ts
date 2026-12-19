@@ -3,7 +3,7 @@ import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFindIndex } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -73,10 +73,6 @@ function createRadioGroup() {
       function values() {
         return items().map((item) => item.value)
       }
-      function labelOf(value: string) {
-        const item = items().find((candidate) => candidate.value === value)
-        return item ? item.label || item.value : value
-      }
       /** The highlighted item, or the chosen one when none is. */
       function current() {
         return state.highlighted.get() || state.value.get() || items()[0]?.value || ""
@@ -107,12 +103,8 @@ function createRadioGroup() {
         const at = current()
         // Navigation reads the items themselves, so an edit anywhere in an array
         // changed in place is seen on the next key, however long the group is.
-        const index = navigationMoveIndex(
-          navigation,
-          all.length,
-          all.findIndex((item) => item.value === at),
-          key,
-        )
+        const from = all.findIndex((item) => item.value === at)
+        const index = navigationMoveIndex(navigation, all.length, from, key)
         if (index !== null) {
           const moved = all[index]?.value
           if (moved !== undefined) {
@@ -121,10 +113,22 @@ function createRadioGroup() {
           }
         }
         if (context.props().typeahead !== false) {
-          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
+          const found = typeaheadFindIndex(
+            typeahead,
+            all.length,
+            (position) => {
+              const item = all[position]
+              return item ? item.label || item.value : ""
+            },
+            from,
+            key,
+          )
           if (found !== null) {
-            moveTo(found, key)
-            return true
+            const next = all[found]?.value
+            if (next !== undefined) {
+              moveTo(next, key)
+              return true
+            }
           }
         }
         const plain = !key.ctrl && !key.alt && !key.shift

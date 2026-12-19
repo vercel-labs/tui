@@ -8,7 +8,7 @@ import {
   selectionToggle,
   type SelectionOptions,
 } from "../behaviors/selection.ts"
-import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFindIndex } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -74,10 +74,6 @@ function createCheckboxGroup() {
       function values() {
         return items().map((item) => item.value)
       }
-      function labelOf(value: string) {
-        const item = items().find((candidate) => candidate.value === value)
-        return item ? item.label || item.value : value
-      }
       function current() {
         return state.highlighted.get() || items()[0]?.value || ""
       }
@@ -119,12 +115,8 @@ function createCheckboxGroup() {
         const at = current()
         // Navigation reads the items themselves, so an edit anywhere in an array
         // changed in place is seen on the next key, however long the group is.
-        const index = navigationMoveIndex(
-          navigation,
-          all.length,
-          all.findIndex((item) => item.value === at),
-          key,
-        )
+        const from = all.findIndex((item) => item.value === at)
+        const index = navigationMoveIndex(navigation, all.length, from, key)
         if (index !== null) {
           const moved = all[index]?.value
           if (moved !== undefined) {
@@ -149,10 +141,22 @@ function createCheckboxGroup() {
           return true
         }
         if (context.props().typeahead !== false) {
-          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
+          const found = typeaheadFindIndex(
+            typeahead,
+            all.length,
+            (position) => {
+              const item = all[position]
+              return item ? item.label || item.value : ""
+            },
+            from,
+            key,
+          )
           if (found !== null) {
-            state.highlighted.set(found, "list-navigation", key)
-            return true
+            const next = all[found]?.value
+            if (next !== undefined) {
+              state.highlighted.set(next, "list-navigation", key)
+              return true
+            }
           }
         }
         return false

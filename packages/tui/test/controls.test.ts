@@ -172,6 +172,32 @@ test("in-place radio item changes reach navigation after a redraw", () => {
   assert.equal(value, "gamma")
 })
 
+test("typeahead over a long radio group reads each item once per keystroke", () => {
+  let reads = 0
+  const backing = Array.from({ length: 2000 }, (_, index) => ({
+    value: `item-${index}`,
+    label: `Item ${index}`,
+  }))
+  const items = new Proxy(backing, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) {
+        reads++
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 4,
+    view: (frame) =>
+      RadioGroup.Root(frame, { id: "pick", items }, (root) => RadioGroup.Content(root, frame.rect)),
+  })
+  app.screen()
+  reads = 0
+  app.press("z")
+  assert.ok(reads < backing.length * 4, `${reads} item reads for one typeahead keystroke`)
+})
+
 test("an in-place edit in the middle of a long radio group reaches the next arrow", () => {
   const live = Array.from({ length: 2000 }, (_, index) => ({
     value: `radio-${index}`,
