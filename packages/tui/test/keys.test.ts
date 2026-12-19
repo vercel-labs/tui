@@ -508,3 +508,28 @@ test("a modify-other-keys sequence with no character is skipped", () => {
   assert.equal(shiftEnter.name, "newline")
   assert.equal(shiftEnter.shift, true, "a valid modify-other-keys sequence is unchanged")
 })
+
+test("kitty Enter with Caps Lock or Num Lock stays enter, while Shift+Enter stays newline", () => {
+  for (const input of ["\x1b[13;65u", "\x1b[13;129u", "\x1b[13;193u"]) {
+    const [enter] = read(input)
+    assert.equal(enter?.name, "enter", JSON.stringify(input))
+    assert.equal(enter?.shift, false)
+    assert.equal(enter?.alt, false)
+    assert.equal(enter?.ctrl, false)
+  }
+  const [shiftEnterCaps] = read("\x1b[13;66u")
+  assert.equal(shiftEnterCaps?.name, "newline")
+  assert.equal(shiftEnterCaps?.shift, true)
+  assert.equal(shiftEnterCaps?.newline, "cr")
+})
+
+test("a kitty CSI u sequence with an invalid or surrogate code point is skipped", () => {
+  for (const input of ["\x1b[0u", "\x1b[;1u", "\x1b[55296u", "\x1b[57343u"]) {
+    assert.deepEqual(read(input), [], JSON.stringify(input))
+  }
+  // A bare ESC [ u has no parameters, so it falls through as an abandoned CSI prefix + "u",
+  // never as a NUL character.
+  const [bare] = read("\x1b[u")
+  assert.equal(bare?.name, "char")
+  assert.equal(bare?.text, "u")
+})
