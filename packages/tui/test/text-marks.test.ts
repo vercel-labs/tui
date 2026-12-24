@@ -373,8 +373,16 @@ test("a zero-height input paints no marks over sibling cells at its y", () => {
     columns: 8,
     rows: 1,
     view: (frame) => {
-      frame.text("sibling", { x: 0, y: 0, columns: 8, rows: 1 }, { fg: 2 })
-      input(frame, { defaultValue: "abcdef", marks: [mark(0, 6, 6)] }, { x: 0, y: 0, columns: 8, rows: 0 })
+      input(
+        frame,
+        { defaultValue: "sibling", style: { fg: 2 } },
+        { x: 0, y: 0, columns: 8, rows: 1 },
+      )
+      input(
+        frame,
+        { defaultValue: "abcdef", marks: [mark(0, 6, 6)] },
+        { x: 0, y: 0, columns: 8, rows: 0 },
+      )
     },
   })
   assert.deepEqual(app.screen(), ["sibling"])
