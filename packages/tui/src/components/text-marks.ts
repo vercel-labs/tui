@@ -34,7 +34,10 @@ interface TextMark {
   style: StyleInput
 }
 
-/** A mark as it was drawn last: its range, the settings it drew with, and the style they made. */
+/**
+ * A mark as it was drawn last: its range, the settings it drew with, and the style they made.
+ * @experimental
+ */
 interface MarkRecord {
   start: number
   end: number
@@ -257,4 +260,4 @@ function paintMarks(
   }
 }
 
-export { createMarkStyles, paintMarks, type MarkStyles, type TextMark }
+export { createMarkStyles, paintMarks, type MarkRecord, type MarkStyles, type TextMark }
