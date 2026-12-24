@@ -36,7 +36,7 @@ interface TextMark {
 
 /**
  * A mark as it was drawn last: its range, the settings it drew with, and the style they made.
- * @experimental
+ * @internal
  */
 interface MarkRecord {
   start: number
@@ -180,7 +180,8 @@ function covering(frame: Frame, cache: MarkStyles, marks: readonly TextMark[], a
  * Draws the marks that fall on one row of a field's text, as it was drawn at `rect` by `text`
  * and starts at `start` of the value: each mark colors the cells its characters took, and only
  * those. The row is drawn first, so this only replaces styles, and a character the writer left
- * out, before the left edge or past the right one, keeps the style it has.
+ * out, before the left edge or past the right one, keeps the style it has, as does every cell of
+ * a row the field drew nothing on.
  */
 function paintMarks(
   cache: MarkStyles,
@@ -194,18 +195,19 @@ function paintMarks(
 ) {
   const cells = frame.cells
   const rowIndex = y | 0
-  const top = rect.y | 0
-  const bottom = Math.min((rect.y + rect.rows) | 0, cells.rows)
   const left = rect.x | 0
   const origin = left > 0 ? left : 0
   const edge = Math.min((rect.x + rect.columns) | 0, cells.columns)
   const end = start + row.length
+  // Only a row the field's own `text` drew is painted: it leaves a field of no height, and a row
+  // outside its rect, untouched, so painting there would color what is behind it.
   if (
     !row.length ||
     !marks.length ||
-    rowIndex < top ||
+    !(y >= rect.y) ||
+    !(y < rect.y + rect.rows) ||
     rowIndex < 0 ||
-    rowIndex >= bottom ||
+    rowIndex >= cells.rows ||
     edge <= origin
   ) {
     return

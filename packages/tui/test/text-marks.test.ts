@@ -7,6 +7,7 @@ import {
   type InputProps,
   type StyleInput,
   Textarea,
+  text,
   type TextMark,
 } from "../src/index.ts"
 
@@ -368,23 +369,43 @@ test("a mark whose range is not a number draws nothing", () => {
   assert.deepEqual(row(app, 6), Array(6).fill("default"), "none of them became a row boundary")
 })
 
-test("a zero-height input paints no marks over sibling cells at its y", () => {
+test("a field of no height paints nothing over what is behind it", () => {
   const app = createTestApp({
-    columns: 8,
-    rows: 1,
+    columns: 10,
+    rows: 2,
     view: (frame) => {
+      text(frame, 0, 0, "behind", { fg: 2 })
       input(
         frame,
-        { defaultValue: "sibling", style: { fg: 2 } },
-        { x: 0, y: 0, columns: 8, rows: 1 },
+        { defaultValue: "abcdef", marks: [mark(0, 6)] },
+        { x: 0, y: 0, columns: 8, rows: 0 },
       )
       input(
         frame,
-        { defaultValue: "abcdef", marks: [mark(0, 6, 6)] },
-        { x: 0, y: 0, columns: 8, rows: 0 },
+        { id: "above", defaultValue: "abcdef", marks: [mark(0, 6)] },
+        { x: 0, y: -1, columns: 8, rows: 1 },
       )
     },
   })
-  assert.deepEqual(app.screen(), ["sibling"])
-  assert.deepEqual(row(app, 7), Array(7).fill(2))
+  assert.deepEqual(app.screen(), ["behind", ""])
+  assert.deepEqual(
+    row(app, 6),
+    Array(6).fill(2),
+    "the text behind keeps its style, and a row above the screen paints nothing",
+  )
+})
+
+test("a field whose height truncates to its own row still draws its marks", () => {
+  const app = createTestApp({
+    columns: 10,
+    rows: 2,
+    view: (frame) =>
+      input(
+        frame,
+        { defaultValue: "abcdef", marks: [mark(1, 3)] },
+        { x: 0, y: 0, columns: 8, rows: 0.6 },
+      ),
+  })
+  assert.deepEqual(app.screen(), ["abcdef", ""], "the writer draws the row it has room for")
+  assert.deepEqual(row(app, 6), ["default", 6, 6, "default", "default", "default"])
 })
