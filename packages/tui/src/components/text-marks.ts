@@ -194,11 +194,20 @@ function paintMarks(
 ) {
   const cells = frame.cells
   const rowIndex = y | 0
+  const top = rect.y | 0
+  const bottom = Math.min((rect.y + rect.rows) | 0, cells.rows)
   const left = rect.x | 0
   const origin = left > 0 ? left : 0
   const edge = Math.min((rect.x + rect.columns) | 0, cells.columns)
   const end = start + row.length
-  if (!row.length || !marks.length || rowIndex < 0 || rowIndex >= cells.rows || edge <= origin) {
+  if (
+    !row.length ||
+    !marks.length ||
+    rowIndex < top ||
+    rowIndex < 0 ||
+    rowIndex >= bottom ||
+    edge <= origin
+  ) {
     return
   }
   const candidates = cache.candidates

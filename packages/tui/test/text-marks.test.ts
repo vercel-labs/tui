@@ -367,3 +367,16 @@ test("a mark whose range is not a number draws nothing", () => {
   assert.deepEqual(app.screen(), ["abcdef"])
   assert.deepEqual(row(app, 6), Array(6).fill("default"), "none of them became a row boundary")
 })
+
+test("a zero-height input paints no marks over sibling cells at its y", () => {
+  const app = createTestApp({
+    columns: 8,
+    rows: 1,
+    view: (frame) => {
+      frame.text("sibling", { x: 0, y: 0, columns: 8, rows: 1 }, { fg: 2 })
+      input(frame, { defaultValue: "abcdef", marks: [mark(0, 6, 6)] }, { x: 0, y: 0, columns: 8, rows: 0 })
+    },
+  })
+  assert.deepEqual(app.screen(), ["sibling"])
+  assert.deepEqual(row(app, 7), Array(7).fill(2))
+})
