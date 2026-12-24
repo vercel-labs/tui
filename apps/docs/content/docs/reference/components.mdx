@@ -206,19 +206,20 @@ After drawing `Field` or `Viewport`, call `root.api.hasSelection()` to check for
 
 One line of text, edited the way a shell edits.
 
-| Prop                            | Description                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `value`, `defaultValue`         | The text.                                                                                  |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                   |
-| `placeholder`                   | Drawn dimmed while the input is empty.                                                     |
-| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits.               |
-| `disabled`, `readOnly`          | Both prevent edits. A disabled input is dimmed and takes no focus.                         |
-| `selectable`                    | Enables [text selection](#text-selection), even when read-only. Off by default.            |
-| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`. |
-| `description`                   | Drawn by `Message` while the input has no error.                                           |
-| `required`                      | Whether an empty value is invalid in a `Form`.                                             |
-| `maxLength`                     | The most characters it takes. Later ones are dropped.                                      |
-| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                 |
+| Prop                            | Description                                                                                              |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `value`, `defaultValue`         | The text.                                                                                                |
+| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                                 |
+| `placeholder`                   | Drawn dimmed while the input is empty.                                                                   |
+| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits.                             |
+| `disabled`, `readOnly`          | Both prevent edits. A disabled input is dimmed and takes no focus.                                       |
+| `selectable`                    | Enables [text selection](#text-selection), even when read-only. Off by default.                          |
+| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`.               |
+| `description`                   | Drawn by `Message` while the input has no error.                                                         |
+| `required`                      | Whether an empty value is invalid in a `Form`.                                                           |
+| `maxLength`                     | The most characters it takes. Later ones are dropped.                                                    |
+| `marks`                         | Ranges drawn in a style of their own, such as a command or a mention. See [styled marks](#styled-marks). |
+| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                               |
 
 Parts: `Root`, `Field`, `Message`. `Field` takes the focus and sets `frame.cursor` while focused; `Message` takes a rect one row high. `root.api.setValue(value)` replaces the text and `root.api.clear()` empties it.
 
@@ -239,9 +240,30 @@ Text with a cursor, wrapped to its width at spaces and beside Chinese and Japane
 | `description`                   | Drawn by `Message` while the textarea has no error.                                                               |
 | `required`                      | Whether an empty value is invalid in a `Form`.                                                                    |
 | `maxLength`                     | The most characters it takes. Later ones are dropped.                                                             |
+| `marks`                         | Ranges drawn in a style of their own, such as a command or a mention. See [styled marks](#styled-marks).          |
 | `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                                        |
 
 Parts: `Root`, `Field`, `Message`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `Message` takes a rect one row high. `root.api.clear()` empties the text. Long lines break at spaces and tabs, never at a no-break space (U+00A0), a narrow no-break space (U+202F) or a word joiner (U+2060).
+
+## Styled marks
+
+`marks` draws ranges of an `Input` or a `Textarea` in a style of their own: a prompt's `/commands` and `@mentions`, a word that doesn't check out. `start` and `end` count UTF-16 code units of the `value`, as a cursor does, and the character at `end` is not drawn. Each mark's settings win over the field's, so a mark that only sets a color keeps the field's background and a bold or a dim around it.
+
+```ts
+import type { TextMark } from "tui"
+
+// "run /build on @main"
+const marks: TextMark[] = [
+  { start: 4, end: 10, style: { fg: 6, bold: true } },
+  { start: 14, end: 19, style: { dim: true, underline: true } },
+]
+
+Textarea.Root(frame, { id: "prompt", defaultValue: "run /build on @main", marks }, (root) =>
+  Textarea.Field(root, frame.rect),
+)
+```
+
+A mark follows its characters rather than a column: one on text that wraps draws on every row it reaches, and one scrolled out of an `Input` draws nothing until it scrolls back. A mark covers whole characters, so one that starts inside a wide character or an emoji starts after it. Where two marks overlap, the later one draws. A selection draws over a mark. Marks are ranges of the value, not positions the field keeps: an app that changes the text moves them itself.
 
 ## Form
 

@@ -296,6 +296,7 @@ export { Input, type InputProps } from "./components/input.ts"
 export { Listbox, type ListboxItem, type ListboxProps } from "./components/listbox.ts"
 export { ScrollArea, type ScrollAreaProps } from "./components/scroll-area.ts"
 export { Textarea, type TextareaProps } from "./components/textarea.ts"
+export { type TextMark } from "./components/text-marks.ts"
 export {
   createMarkdown,
   drawLines,

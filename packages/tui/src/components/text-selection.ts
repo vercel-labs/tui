@@ -7,6 +7,7 @@ import type { StyleInput } from "../cells/style.ts"
 import type { Part, RootProps } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { clusterAt, clusterEnd, clusterWidth } from "../text/text.ts"
+import { createMarkStyles, paintMarks, type TextMark } from "./text-marks.ts"
 
 type TextSource = string | readonly string[]
 
@@ -31,6 +32,8 @@ function textCursor(initial = "") {
     line: 0,
     goal: -1,
     selection: null as TextSelection | null,
+    /** What the field's `marks` were last drawn with. */
+    marks: createMarkStyles(),
   }
 }
 
@@ -246,9 +249,13 @@ function drawTextRow<State extends TextCursor, Api, Props>(
   style: number | StyleInput,
   start = 0,
   line = 0,
+  marks?: readonly TextMark[],
 ) {
   const { state, frame, rect } = part
   const after = text(frame, rect.x, y, row, style, rect)
+  if (marks && marks.length) {
+    paintMarks(state.marks, frame, rect, y, row, start, style, marks)
+  }
   const selection = activeSelection(state)
   if (!selection || y < 0 || y >= frame.cells.rows) {
     return
