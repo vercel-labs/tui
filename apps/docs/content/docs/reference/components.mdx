@@ -209,7 +209,7 @@ One line of text, edited the way a shell edits.
 | Prop                            | Description                                                                                |
 | ------------------------------- | ------------------------------------------------------------------------------------------ |
 | `value`, `defaultValue`         | The text.                                                                                  |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                   |
+| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, `suggestion-accept`, or `imperative`.              |
 | `placeholder`                   | Drawn dimmed while the input is empty.                                                     |
 | `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits.               |
 | `disabled`, `readOnly`          | Both prevent edits. A disabled input is dimmed and takes no focus.                         |
@@ -218,6 +218,7 @@ One line of text, edited the way a shell edits.
 | `description`                   | Drawn by `Message` while the input has no error.                                           |
 | `required`                      | Whether an empty value is invalid in a `Form`.                                             |
 | `maxLength`                     | The most characters it takes. Later ones are dropped.                                      |
+| `suggestion`                    | Ghost text drawn after the caret; Tab or Right takes it. See [ghost text](#ghost-text).    |
 | `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                 |
 
 Parts: `Root`, `Field`, `Message`. `Field` takes the focus and sets `frame.cursor` while focused; `Message` takes a rect one row high. `root.api.setValue(value)` replaces the text and `root.api.clear()` empties it.
@@ -229,7 +230,7 @@ Text with a cursor, wrapped to its width at spaces and beside Chinese and Japane
 | Prop                            | Description                                                                                                       |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `value`, `defaultValue`         | The text, with lines separated by `\n`.                                                                           |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                                          |
+| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, `suggestion-accept`, or `imperative`.                                     |
 | `placeholder`                   | Drawn dimmed while the textarea is empty.                                                                         |
 | `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits. Without it, Enter starts a new line. |
 | `submitShortcut`                | `"enter"`, with Shift+Enter for a new line, or `"mod+enter"`, with Enter for a new line. `"enter"` unless set.    |
@@ -239,9 +240,22 @@ Text with a cursor, wrapped to its width at spaces and beside Chinese and Japane
 | `description`                   | Drawn by `Message` while the textarea has no error.                                                               |
 | `required`                      | Whether an empty value is invalid in a `Form`.                                                                    |
 | `maxLength`                     | The most characters it takes. Later ones are dropped.                                                             |
+| `suggestion`                    | Ghost text drawn after the caret; Tab or Right takes it. See [ghost text](#ghost-text).                           |
 | `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                                        |
 
 Parts: `Root`, `Field`, `Message`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `Message` takes a rect one row high. `root.api.clear()` empties the text. Long lines break at spaces and tabs, never at a no-break space (U+00A0), a narrow no-break space (U+202F) or a word joiner (U+2060).
+
+## Ghost text
+
+`suggestion` draws the rest of a completion after the caret, dimmed: a value of `/com` with `suggestion: "mand"` shows `/command` while the value stays `/com`. It draws while the field has the focus, the caret is at the end of the text, and nothing is selected, and it takes the place of `placeholder` while the text is empty. `maxLength` fits it to the room left without splitting a character.
+
+Tab takes it, and so does Right at the end of the text, as a change with the reason `suggestion-accept`. Tab moves the focus as usual when the caret is elsewhere, and Shift+Tab never takes one. An `Input` takes a suggestion the way it takes a paste: a line break or a tab becomes a space. A `Textarea` wraps it at the field's edge onto its following rows, a character wider than the room starts the next row, a character wider than the whole field shows as a blank and the rest goes on below, and only its first line draws. It is not part of `value`, so `onValueChange` hears nothing until it is taken, `root.api` never reads it, and an agent's snapshot leaves it out.
+
+```ts
+Textarea.Root(frame, { id: "prompt", suggestion: "mand --watch" }, (root) =>
+  Textarea.Field(root, frame.rect),
+)
+```
 
 ## Form
 
