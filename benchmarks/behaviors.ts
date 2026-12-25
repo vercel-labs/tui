@@ -19,6 +19,7 @@ import {
   type TableRow,
   Tabs,
   Textarea,
+  type TextMark,
   Tree,
   type TreeItem,
 } from "../packages/tui/src/index.ts"
@@ -191,6 +192,31 @@ function textareaApp() {
           id: "note",
           defaultValue:
             "Keyboard navigation, focus between panes, lists, scrolling and dialogs all arrive as keys.",
+        },
+        (root) => Textarea.Field(root, { x: 0, y: 0, columns: 20, rows: 9 }),
+      ),
+  })
+}
+
+/** The ranges a prompt marks: its commands and mentions, over the text below. */
+const promptMarks: TextMark[] = [
+  { start: 4, end: 10, style: { fg: "#3291ff", bold: true } },
+  { start: 14, end: 19, style: { fg: "#f5a623" } },
+  { start: 25, end: 32, style: { fg: "#3291ff", underline: true } },
+  { start: 37, end: 42, style: { fg: "#f5a623", bold: true } },
+]
+
+function textareaMarksApp() {
+  return createTestApp({
+    columns: 30,
+    rows: 10,
+    view: (frame: Frame) =>
+      Textarea.Root(
+        frame,
+        {
+          id: "prompt",
+          defaultValue: "run /build on @main with @railly for /test of the rest of the long line",
+          marks: promptMarks,
         },
         (root) => Textarea.Field(root, { x: 0, y: 0, columns: 20, rows: 9 }),
       ),
@@ -499,6 +525,19 @@ function cases(): Case[] {
   out.push(
     { label: "textarea wrapped edit", app: textarea, run: () => textarea.type("x"), ops: 500 },
     { label: "textarea frame", app: textareaFrame, ops: 500 },
+  )
+
+  const marked = textareaMarksApp()
+  const markedFrame = textareaMarksApp()
+  out.push(
+    {
+      label: "textarea marks cursor",
+      app: marked,
+      run: (index) => marked.press(index % 2 ? "right" : "left"),
+      ops: 500,
+      alloc: true,
+    },
+    { label: "textarea marks frame", app: markedFrame, ops: 500, alloc: true },
   )
   return out
 }

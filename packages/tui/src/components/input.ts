@@ -5,6 +5,7 @@ import type { Key } from "../terminal/keys.ts"
 import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
 import { defineTextField, fieldApi, fieldState } from "./text-field.ts"
 import { drawTextRow } from "./text-selection.ts"
+import type { TextMark } from "./text-marks.ts"
 
 /** @experimental */
 interface InputProps extends RootProps {
@@ -31,6 +32,11 @@ interface InputProps extends RootProps {
   required?: boolean
   /** The most characters it takes. Later ones are dropped. */
   maxLength?: number
+  /**
+   * Ranges of the text drawn in a style of their own: a command, a mention. `start` and `end`
+   * count UTF-16 code units of the value, as a cursor does, and a selection still draws over them.
+   */
+  marks?: readonly TextMark[]
   /** Keys it doesn't take itself, after editing. True when it took one. */
   onKey?: (key: Key) => boolean
 }
@@ -62,7 +68,7 @@ function createInput() {
       const offset = Math.min(column, shown)
       const end = indexAtColumn(value, offset + columns - shown, ambiguous, at)
       state.offset = offset
-      drawTextRow(field, y, value.slice(at, end), style, at)
+      drawTextRow(field, y, value.slice(at, end), style, at, 0, field.props.marks)
       if (field.focused) {
         frame.cursor = { x: x + column - offset, y }
       }
