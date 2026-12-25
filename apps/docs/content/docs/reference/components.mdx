@@ -206,42 +206,48 @@ After drawing `Field` or `Viewport`, call `root.api.hasSelection()` to check for
 
 One line of text, edited the way a shell edits.
 
-| Prop                            | Description                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `value`, `defaultValue`         | The text.                                                                                  |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                   |
-| `placeholder`                   | Drawn dimmed while the input is empty.                                                     |
-| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits.               |
-| `disabled`, `readOnly`          | Both prevent edits. A disabled input is dimmed and takes no focus.                         |
-| `selectable`                    | Enables [text selection](#text-selection), even when read-only. Off by default.            |
-| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`. |
-| `description`                   | Drawn by `Message` while the input has no error.                                           |
-| `required`                      | Whether an empty value is invalid in a `Form`.                                             |
-| `maxLength`                     | The most characters it takes. Later ones are dropped.                                      |
-| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                 |
+| Prop                              | Description                                                                                                             |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `value`, `defaultValue`           | The text.                                                                                                               |
+| `onValueChange(value, details)`   | Reasons: `input-change`, `clear-press`, or `imperative`.                                                                |
+| `placeholder`                     | Drawn dimmed while the input is empty.                                                                                  |
+| `onSubmit(value, key)`            | Enter, typed on its own; `key` is null when the program or an agent submits.                                            |
+| `disabled`, `readOnly`            | Both prevent edits. A disabled input is dimmed and takes no focus. A read-only input with `selectable` moves its caret. |
+| `selectable`                      | Enables [text selection](#text-selection), even when read-only. Off by default.                                         |
+| `error`                           | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`.                              |
+| `description`                     | Drawn by `Message` while the input has no error.                                                                        |
+| `required`                        | Whether an empty value is invalid in a `Form`.                                                                          |
+| `maxLength`                       | The most characters it takes. Later ones are dropped.                                                                   |
+| `cursor`, `defaultCursor`         | The caret's index, counted in UTF-16 code units. Controlled, or where it starts.                                        |
+| `onCursorChange(cursor, details)` | Reasons: `input-change`, `cursor`, `clear-press`, or `imperative`.                                                      |
+| `onKeyFirst(key)`                 | Keys it takes before editing. Return true when it took one.                                                             |
+| `onKey(key)`                      | Keys it does not take itself, after editing. Return true when it took one.                                              |
 
-Parts: `Root`, `Field`, `Message`. `Field` takes the focus and sets `frame.cursor` while focused; `Message` takes a rect one row high. `root.api.setValue(value)` replaces the text and `root.api.clear()` empties it.
+Parts: `Root`, `Field`, `Message`. `Field` takes the focus and sets `frame.cursor` while focused; `Message` takes a rect one row high. `root.api.setValue(value, cursor)` replaces the text and puts the caret at its end, or at `cursor` when given, in one change; `root.api.clear()` empties it, and `root.api.setCursor(index)` moves the caret.
 
 ## Textarea
 
 Text with a cursor, wrapped to its width at spaces and beside Chinese and Japanese characters.
 
-| Prop                            | Description                                                                                                       |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `value`, `defaultValue`         | The text, with lines separated by `\n`.                                                                           |
-| `onValueChange(value, details)` | Reasons: `input-change`, `clear-press`, or `imperative`.                                                          |
-| `placeholder`                   | Drawn dimmed while the textarea is empty.                                                                         |
-| `onSubmit(value, key)`          | Enter, typed on its own; `key` is null when the program or an agent submits. Without it, Enter starts a new line. |
-| `submitShortcut`                | `"enter"`, with Shift+Enter for a new line, or `"mod+enter"`, with Enter for a new line. `"enter"` unless set.    |
-| `disabled`, `readOnly`          | Both prevent edits. A disabled textarea is dimmed and takes no focus.                                             |
-| `selectable`                    | Enables [text selection](#text-selection) across wrapped rows and line breaks. Off by default.                    |
-| `error`                         | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`.                        |
-| `description`                   | Drawn by `Message` while the textarea has no error.                                                               |
-| `required`                      | Whether an empty value is invalid in a `Form`.                                                                    |
-| `maxLength`                     | The most characters it takes. Later ones are dropped.                                                             |
-| `onKey(key)`                    | Keys it does not take itself, after editing. Return true when it took one.                                        |
+| Prop                              | Description                                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `value`, `defaultValue`           | The text, with lines separated by `\n`.                                                                                       |
+| `onValueChange(value, details)`   | Reasons: `input-change`, `clear-press`, or `imperative`.                                                                      |
+| `placeholder`                     | Drawn dimmed while the textarea is empty.                                                                                     |
+| `onSubmit(value, key)`            | Enter, typed on its own; `key` is null when the program or an agent submits. Without it, Enter starts a new line.             |
+| `submitShortcut`                  | `"enter"`, with Shift+Enter for a new line, or `"mod+enter"`, with Enter for a new line. `"enter"` unless set.                |
+| `disabled`, `readOnly`            | Both prevent edits. A disabled textarea is dimmed and takes no focus. A read-only textarea with `selectable` moves its caret. |
+| `selectable`                      | Enables [text selection](#text-selection) across wrapped rows and line breaks. Off by default.                                |
+| `error`                           | Why it is invalid. `Message` draws it, and the text is drawn in the theme's `destructive`.                                    |
+| `description`                     | Drawn by `Message` while the textarea has no error.                                                                           |
+| `required`                        | Whether an empty value is invalid in a `Form`.                                                                                |
+| `maxLength`                       | The most characters it takes. Later ones are dropped.                                                                         |
+| `cursor`, `defaultCursor`         | The caret's index across the whole text, counted in UTF-16 code units. Controlled, or where it starts.                        |
+| `onCursorChange(cursor, details)` | Reasons: `input-change`, `cursor`, `clear-press`, or `imperative`.                                                            |
+| `onKeyFirst(key)`                 | Keys it takes before editing, such as a menu's. Return true when it took one.                                                 |
+| `onKey(key)`                      | Keys it does not take itself, after editing. Return true when it took one.                                                    |
 
-Parts: `Root`, `Field`, `Message`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `Message` takes a rect one row high. `root.api.clear()` empties the text. Long lines break at spaces and tabs, never at a no-break space (U+00A0), a narrow no-break space (U+202F) or a word joiner (U+2060).
+Parts: `Root`, `Field`, `Message`. A paste keeps its lines, and `root.api.rows(columns)` says how many rows the text needs. `Message` takes a rect one row high. `root.api.setValue(value, cursor)` replaces the text, `root.api.clear()` empties it, and `root.api.setCursor(index)` moves the caret. Long lines break at spaces and tabs, never at a no-break space (U+00A0), a narrow no-break space (U+202F) or a word joiner (U+2060).
 
 ## Form
 

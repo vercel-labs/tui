@@ -19,7 +19,7 @@ interface InputProps extends RootProps {
   onSubmit?: (value: string, key: Key | null) => void
   /** Whether it takes no keys and Tab skips it. Its text is drawn dimmed. */
   disabled?: boolean
-  /** Prevents edits. Tab skips it unless `selectable` is true. */
+  /** Prevents edits. Tab skips it unless `selectable` is true, which keeps the caret movable. */
   readOnly?: boolean
   /** Lets the user select and copy text in this field. Off by default. */
   selectable?: boolean
@@ -31,6 +31,25 @@ interface InputProps extends RootProps {
   required?: boolean
   /** The most characters it takes. Later ones are dropped. */
   maxLength?: number
+  /**
+   * The caret's index in the value, counted in UTF-16 code units, controlled. It's kept on a
+   * whole character and inside the value, and moves only when this prop changes.
+   */
+  cursor?: number
+  /**
+   * Where the caret starts when `cursor` isn't given. The end of the value unless set.
+   */
+  defaultCursor?: number
+  /**
+   * Called with the caret's new index. Reasons: `input-change` after an edit, `cursor` for a move,
+   * `clear-press`, or `imperative`.
+   */
+  onCursorChange?: (cursor: number, details: ChangeDetails) => void
+  /**
+   * Keys it takes before editing, such as a completion menu's Up, Down, Enter, and Escape. True
+   * when it took one.
+   */
+  onKeyFirst?: (key: Key) => boolean
   /** Keys it doesn't take itself, after editing. True when it took one. */
   onKey?: (key: Key) => boolean
 }

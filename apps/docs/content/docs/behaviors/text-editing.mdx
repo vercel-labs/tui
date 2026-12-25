@@ -55,6 +55,16 @@ runApp({
 
 For `edit` on multiline text, `atEdge`, `wrapTextRows`, and `textIndexAt`, pass `frame.cells.ambiguousWidth` as the last argument to match the terminal's character widths. It defaults to 1. For example, `wrapTextRows(value, columns, [], frame.cells.ambiguousWidth)` returns rows for that width.
 
+## Following the caret
+
+`Input` and `Textarea` keep their caret as state like `value`: `cursor` controls it, `defaultCursor` starts it, and `onCursorChange(cursor, details)` hears the moves the field makes. An index counts UTF-16 code units and is kept on a character boundary inside the value. `root.api.setCursor(index)` moves it.
+
+A controlled caret moves only when the `cursor` prop changes. A key reports where the caret would go, and the field keeps that move, with any selection it extends, only if the prop adopts it. `root.api.setValue(value, cursor)` sets the text and the caret together, for a value prop that hasn't caught up yet.
+
+`onCursorChange` describes what moved it: `input-change` after typing or a paste, `cursor` for an arrow, Home, End, a click, or a drag, `clear-press` when `api.clear()` empties the field, and `imperative` for `api.setValue` or `api.setCursor`. Calling `details.cancel()` leaves an uncontrolled caret where it was.
+
+A field hears a key in one order: `onKeyFirst(key)` takes it before editing, as a completion menu's Up, Down, Enter, and Escape do, then the field edits, then `onKey(key)` hears what is left.
+
 ## Selecting text
 
 Pass `anchor` in the editing state to select text. Start with `anchor` equal to `cursor`. Keep it fixed when Shift moves the cursor, including across wrapped rows. After other edits, set it to the new cursor. Both indices count UTF-16 code units and must fall between graphemes.
