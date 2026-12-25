@@ -1,4 +1,4 @@
-import { cellText, clear, createCells, rowText } from "../cells/cells.ts"
+import { type Cells, cellText, clear, createCells, rowText } from "../cells/cells.ts"
 import { type ColorDepth, colorDepthOf, createRenderer } from "../cells/renderer.ts"
 import {
   BOLD,
@@ -11,6 +11,7 @@ import {
   packedColor,
   RGB,
   STRIKETHROUGH,
+  type Styles,
   UNDERLINE,
 } from "../cells/style.ts"
 import {
@@ -300,6 +301,41 @@ function positive(value: number | undefined, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : fallback
+}
+
+/**
+ * A printed block's rows down to the last that has something on it, each without the spaces at
+ * its end, as a command's output reads.
+ */
+function blockLines(cells: Cells) {
+  const lines: string[] = []
+  let last = -1
+  for (let y = 0; y < cells.rows; y++) {
+    const line = rowText(cells, y).trimEnd()
+    lines.push(line)
+    if (line.length > 0) {
+      last = y
+    }
+  }
+  lines.length = last + 1
+  return lines
+}
+
+/**
+ * A block of cells to print above these frames: `rows` of them at `columns`, drawn by `view` in
+ * the app's styles, theme, glyphs and spacing, so a printed line looks like the frame's.
+ */
+function printedCells(
+  styles: Styles,
+  shown: { theme: Theme; glyphs: Glyphs; spacing: Spacing },
+  columns: number,
+  rows: number,
+  view: (frame: Frame) => void,
+) {
+  const cells = createCells(columns, rows)
+  const frame = createFrame(cells, styles, () => {}, shown.theme, shown.glyphs, shown.spacing)
+  view(frame)
+  return cells
 }
 
 function sameBytes(first: Uint8Array, second: Uint8Array) {
@@ -1059,10 +1095,12 @@ function runApp(options: AppOptions) {
   const mcp = agent?.serve() ?? false
   let terminal: ReturnType<typeof bindTerminal> | null = null
   const inline = options.rows !== undefined
-  const height = (screen: number) =>
-    inline ? Math.max(1, Math.min(options.rows ?? 1, screen)) : screen
+  // The rows an inline app takes: `setRows` changes them while it runs.
+  let wantedRows = options.rows ?? 1
+  const screenRows = () => (options.output ? options.output.rows || 24 : process.stdout.rows || 24)
+  const height = (screen: number) => (inline ? Math.max(1, Math.min(wantedRows, screen)) : screen)
   const columns = options.output ? options.output.columns || 80 : process.stdout.columns || 80
-  const rows = height(options.output ? options.output.rows || 24 : process.stdout.rows || 24)
+  const rows = height(screenRows())
   const started = performance.now()
   const clock = () => performance.now() - started
   const loop = createLoop(options, columns, rows, clock)
@@ -1319,6 +1357,44 @@ function runApp(options: AppOptions) {
       paint()
       return loop.screen()
     },
+    /**
+     * Prints `count` rows above an inline app's frame, drawn by `view` at the screen's width in
+     * the app's styles, theme, glyphs and spacing, and puts them in the terminal's scrollback
+     * with the next frame. False in a full-screen app, which has no scrollback.
+     */
+    print: (count: number, view: (frame: Frame) => void) => {
+      if (!inline) {
+        return false
+      }
+      const rect = loop.frame.rect
+      const cells = printedCells(loop.styles, loop.frame, rect.columns, positive(count, 1), view)
+      if (plain) {
+        // Plain output has no frame of cells: the rows go out as the lines a command writes.
+        let text = ""
+        for (const line of blockLines(cells)) {
+          text += `${line}\n`
+        }
+        terminal?.write(text)
+        return true
+      }
+      renderer.print(cells)
+      loop.frame.redraw()
+      paint()
+      return true
+    },
+    /**
+     * Changes how many rows an inline app takes from the next frame on, up to the screen's: a
+     * prompt that grows and shrinks. False in a full-screen app, which takes them all.
+     */
+    setRows: (count: number) => {
+      if (!inline) {
+        return false
+      }
+      wantedRows = positive(count, 1)
+      loop.resize(loop.frame.rect.columns, height(screenRows()))
+      paint()
+      return true
+    },
   }
   // `yourapp mcp` only answers for the app in the terminal; it never takes one.
   if (mcp) {
@@ -1470,6 +1546,7 @@ function createTestApp(
   // When the held prefix's deadline passes, as the terminal's timer would deliver it.
   let flushAt = 0
   const copied: string[] = []
+  const printed: string[] = []
   loop.frame.copy = (value: string) => {
     copied.push(value)
   }
@@ -1509,6 +1586,21 @@ function createTestApp(
       settle()
       return loop.screen()
     },
+    /**
+     * Prints `count` rows above the app, drawn by `view` as `runApp`'s `print` draws them, and
+     * keeps what they say for `scrollback`.
+     */
+    print(count: number, view: (frame: Frame) => void) {
+      const rect = loop.frame.rect
+      const cells = printedCells(loop.styles, loop.frame, rect.columns, positive(count, 1), view)
+      for (const line of blockLines(cells)) {
+        printed.push(line)
+      }
+      settle()
+      return true
+    },
+    /** What the app printed above its frame: every line, oldest first. */
+    scrollback: () => printed,
     /** Draws now what changed. */
     settle,
     /**
