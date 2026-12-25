@@ -536,13 +536,22 @@ function bindTerminal(options: TerminalOptions) {
       }
     } else {
       process.stdin.pause()
+      if (inputWatched) {
+        process.stdin.off("data", onData)
+        inputWatched = false
+      }
     }
-    if (customOutput && resizeWatched) {
-      if (customOutput.off) {
-        customOutput.off("resize", onResize)
-        resizeWatched = false
-      } else if (customOutput.removeListener) {
-        customOutput.removeListener("resize", onResize)
+    if (resizeWatched) {
+      if (customOutput) {
+        if (customOutput.off) {
+          customOutput.off("resize", onResize)
+          resizeWatched = false
+        } else if (customOutput.removeListener) {
+          customOutput.removeListener("resize", onResize)
+          resizeWatched = false
+        }
+      } else {
+        process.stdout.off("resize", onResize)
         resizeWatched = false
       }
     }
