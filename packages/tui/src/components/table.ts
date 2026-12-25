@@ -114,10 +114,10 @@ function widthsOf(given: readonly TableColumn[], columns: number, gap: number) {
   })
 }
 
-/** A cell's text fit to `width`, on the side its column says. */
-function fit(value: string, width: number, align: "left" | "right") {
-  const cut = truncate(value, width)
-  const pad = " ".repeat(Math.max(0, width - widthOf(cut)))
+/** A cell's text fit to `width`, on the side its column says, at the frame's ambiguous width. */
+function fit(value: string, width: number, align: "left" | "right", ambiguousWidth: number) {
+  const cut = truncate(value, width, "…", ambiguousWidth)
+  const pad = " ".repeat(Math.max(0, width - widthOf(cut, ambiguousWidth)))
   return align === "right" ? pad + cut : cut + pad
 }
 
@@ -449,9 +449,11 @@ function createTable() {
       function lineOf(part: TablePart, cells: readonly string[], room: number) {
         const columns = part.api.columns()
         const widths = widthsOf(columns, room, part.spacing.columnGap)
+        // The widths the cells draw at: an ambiguous character takes the frame's, not one.
+        const ambiguous = part.frame.cells.ambiguousWidth
         return columns
           .map((column, index) =>
-            fit(cells[index] ?? "", widths[index] ?? 0, column.align ?? "left"),
+            fit(cells[index] ?? "", widths[index] ?? 0, column.align ?? "left", ambiguous),
           )
           .join(" ".repeat(part.spacing.columnGap))
       }
@@ -484,7 +486,9 @@ function createTable() {
               : item.api.rows().find((candidate) => candidate.value === item.value)
           const { x, y, columns } = item.rect
           const drawn = lineOf(item, row?.cells ?? [], columns)
-          const padding = " ".repeat(Math.max(0, columns - widthOf(drawn)))
+          const padding = " ".repeat(
+            Math.max(0, columns - widthOf(drawn, item.frame.cells.ambiguousWidth)),
+          )
           text(item.frame, x, y, drawn + padding, item.style, item.rect)
         },
       })
@@ -547,7 +551,9 @@ function createTable() {
               instanceStyle(rowStyle(content, item.value), content.props.style ?? NO_STYLE),
             )
             const drawn = lineOf(content, item.cells, room)
-            const padding = " ".repeat(Math.max(0, room - widthOf(drawn)))
+            const padding = " ".repeat(
+              Math.max(0, room - widthOf(drawn, content.frame.cells.ambiguousWidth)),
+            )
             text(content.frame, x, y + 1 + row, drawn + padding, style, content.rect)
           }
         },
