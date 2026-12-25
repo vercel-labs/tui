@@ -334,6 +334,23 @@ test("a flush ends an oversize reply's discard", () => {
   assert.equal(held.read("y")[0]?.name, "char")
 })
 
+test("a zero sequence delay ends an oversize reply's discard with the read", () => {
+  // An OSC of 256 bytes is past the 255 a read can hold, and an APC of 4096 past its 4095.
+  const osc = createKeyReader({ sequenceDelay: 0 })
+  assert.deepEqual(osc.read("\x1b]" + "x".repeat(254)), [], "the reply is past its cap")
+  assert.deepEqual(keyNames(osc.read("go\r")), ["char", "char", "enter"], "typing comes through")
+
+  const apc = createKeyReader({ sequenceDelay: 0 })
+  assert.deepEqual(apc.read("\x1b_" + "G".repeat(4094)), [])
+  assert.deepEqual(keyNames(apc.read("ok")), ["char", "char"])
+
+  // Under the cap the prefix is held, and a zero delay still drops it at the read's end.
+  const held = createKeyReader({ sequenceDelay: 0 })
+  assert.deepEqual(held.read("\x1b]" + "x".repeat(253)), [])
+  assert.deepEqual(held.read("\x1b_" + "G".repeat(4093)), [])
+  assert.deepEqual(keyNames(held.read("go")), ["char", "char"])
+})
+
 test("the kitty keyboard protocol's keys: Shift+Enter, Escape, Ctrl and Alt, and never Cmd as text", () => {
   const reader = createKeyReader()
   const [shiftEnter, escape, ctrlC, altB, ctrlShiftA] = reader.read(
