@@ -484,7 +484,8 @@ function bindTerminal(options: TerminalOptions) {
   /** Puts the terminal back: every mode the app turned on, the cursor shown, and the screen it took. */
   function leave() {
     // Before the `bound` guard: a restore or exit while suspended has already given the
-    // terminal back, but must still stop a pending restart.
+    // terminal back, but must still stop a pending restart, and a SIGCONT that comes later must
+    // not take the terminal back.
     if (restartTimer !== null) {
       clearTimeout(restartTimer)
       restartTimer = null
@@ -493,6 +494,9 @@ function bindTerminal(options: TerminalOptions) {
       clearInterval(keeper)
       keeper = null
     }
+    suspended = false
+    unwatch("SIGCONT", onContinue)
+    unwatch("SIGTSTP", suspend)
     if (!bound) {
       return
     }
@@ -543,8 +547,6 @@ function bindTerminal(options: TerminalOptions) {
       }
     }
     process.off("exit", onExit)
-    unwatch("SIGCONT", onContinue)
-    unwatch("SIGTSTP", suspend)
     process.off("uncaughtException", onCrash)
     for (const { name, handler } of signals) {
       unwatch(name, handler)
@@ -688,8 +690,10 @@ function bindTerminal(options: TerminalOptions) {
     if (!bound || suspended) {
       return
     }
-    suspended = true
     leave()
+    // Set after leaving, which clears it: a restore while stopped gives the terminal back for
+    // good, and the SIGCONT that follows must not take it again.
+    suspended = true
     keeper = setInterval(() => {}, 1000)
     watch("SIGCONT", onContinue)
     // Our SIGTSTP listener is gone, so the signal stops the process as the shell's Ctrl+Z does.
