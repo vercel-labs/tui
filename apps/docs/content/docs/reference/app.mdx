@@ -46,7 +46,7 @@ runApp({
 | `glyphs`        | `Partial<Glyphs>`                               | The characters components draw with, over `defaultGlyphs`.                                                                                      |
 | `spacing`       | `Partial<Spacing>`                              | The cells components leave between their parts, over `defaultSpacing`.                                                                          |
 | `surfaces`      | `boolean`                                       | Whether fields, buttons and resting rows are drawn on a tint of the terminal's background once it is known. True unless set.                    |
-| `rows`          | `number`                                        | Draws inline in this many rows below the cursor, instead of on the alternate screen.                                                            |
+| `rows`          | `number`                                        | Draws inline in this many rows below the cursor, instead of on the alternate screen. `setRows(count)` changes it while the app runs.            |
 | `fps`           | `number`                                        | Draws this many frames a second. Without it, the app draws only when something changes.                                                         |
 | `heldKeys`      | `boolean`                                       | Tracks which keys are down for `frame.held`.                                                                                                    |
 | `mouse`         | `boolean \| { motion?: boolean }`               | `true` takes clicks, moves and the wheel; `{ motion: false }` takes clicks and the wheel; `false` leaves native selection and alternate scroll. |
@@ -55,7 +55,7 @@ runApp({
 | `agent`         | `AppAgent`                                      | Lets AI agents use the app. `agentServer` from `tui/agent` makes one.                                                                           |
 | `onSignal`      | `(signal: SignalName) => void \| Promise<void>` | Runs when a signal ends the app. See [Signal cleanup](#signal-cleanup).                                                                         |
 
-`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, `screen()`, `focus(id)`, and `focused()`. `focus(id)` moves the focus to a component by its `id` or to a part by its id, and returns false when it takes no keys. `focused()` returns the focused part's id, or `""`.
+`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, `screen()`, `print(count, view)`, `setRows(count)`, `focus(id)`, and `focused()`. `focus(id)` moves the focus to a component by its `id` or to a part by its id, and returns false when it takes no keys. `focused()` returns the focused part's id, or `""`.
 
 `done()` returns a promise that settles when the app stops, with its code: 0 for `stop()`, the code given to `exit`, or 130 for an unhandled Ctrl+C. Awaiting it hands an unhandled Ctrl+C to the caller: the terminal is given back, the promise settles, and the process exits with 130 when the caller is done. Without `done()`, an unhandled Ctrl+C exits the process at once with code 130.
 
@@ -91,6 +91,28 @@ runApp({
 
 `output` takes any writable stream, such as `process.stderr`. The app reads its size, and whether it is a terminal, from that stream: pass `process.stderr` to keep stdout free for data another program reads. `input` takes a stream with the same shape as `process.stdin`.
 
+### Inline apps
+
+An app started with `rows` draws below the cursor instead of on the alternate screen, so the lines above the frame stay in the terminal's own scrollback.
+
+- `print(count, view)` draws `count` rows at the screen's width with `view`, in the app's styles, theme, glyphs and spacing, and writes them above the frame with the next frame. A chat transcript or a log grows while the frame keeps the height of a prompt.
+- `setRows(count)` changes how many rows the frame takes, up to the screen's rows, from the next frame on: a prompt grows and shrinks with its content.
+
+Both return `false` in a full-screen app, which has no scrollback and takes the whole screen. When the output is not a terminal, `print` writes the rows as plain lines.
+
+```ts
+import { createTestApp, text } from "tui"
+
+const app = createTestApp({
+  columns: 40,
+  rows: 2,
+  view: (frame) => text(frame, 0, 0, "> "),
+})
+
+app.print(1, (frame) => text(frame, 0, 0, "you: hello"))
+console.log(app.scrollback()) // ["you: hello"]
+```
+
 ## createTestApp
 
 `createTestApp(options)` runs the same app on a screen of its own, with nothing written to the terminal. It takes every `runApp` option plus `columns` (default 80), `rows` (default 24), `graphics` (draw images as a terminal with the kitty graphics protocol would get them), `keyDelays` (`escapeDelay` and `sequenceDelay` for the key reader), `cellSize` and `pixelSize` (what the terminal would report, in device pixels).
@@ -111,6 +133,8 @@ runApp({
 | `focused()`                      | The id of the part with the focus.                                                                                                     |
 | `copied()`                       | What the app put on the clipboard, oldest first.                                                                                       |
 | `graphics()`                     | What images sent the terminal, and empties it.                                                                                         |
+| `print(count, view)`             | Prints `count` rows above the frame, as `runApp`'s `print` does.                                                                       |
+| `scrollback()`                   | What the app printed above its frame: every line, oldest first.                                                                        |
 | `settle()`                       | Draws now what changed.                                                                                                                |
 
 Each `input` is one read from the terminal: a key that types or acts draws before the next key, while a run that only moves draws once at the end.
