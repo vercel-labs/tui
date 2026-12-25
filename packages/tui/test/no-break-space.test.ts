@@ -28,6 +28,10 @@ test("wrap keeps a no-break space in its word", () => {
   assert.deepEqual(wrap("Image 1", 8), ["Image 1"])
   assert.deepEqual(wrap("Image 1", 8), ["Image 1"])
   assert.deepEqual(wrap("Image⁠1", 8), ["Image⁠1"])
+  assert.deepEqual(wrap("Image\u00a0", 8), ["Image\u00a0"])
+  assert.deepEqual(wrap("Image\u202f", 8), ["Image\u202f"])
+  assert.deepEqual(wrap("Image\u00a0 two", 9), ["Image\u00a0", "two"])
+  assert.deepEqual(wrap("a   b", 3), ["a", "b"])
 })
 
 test("textarea keeps a no-break space in its word", () => {
