@@ -1,6 +1,7 @@
 import { text } from "../app/frame.ts"
 import { instanceStyle } from "../app/theme.ts"
 import {
+  indexAtColumn,
   textBoundary,
   type TextEditReason,
   type MultilineEditingState,
@@ -13,7 +14,14 @@ import {
   type PrimitiveContext,
 } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
-import { clusterBoundary, insertPrefixEnd, prefixEnd, wholeLimit } from "../text/text.ts"
+import {
+  clusterAt,
+  clusterBoundary,
+  clusterEnd,
+  insertPrefixEnd,
+  prefixEnd,
+  wholeLimit,
+} from "../text/text.ts"
 import type { InputProps } from "./input.ts"
 import {
   activeSelection,
@@ -23,6 +31,7 @@ import {
   selectionKey,
   startSelection,
   textCursor,
+  type TextCursor,
 } from "./text-selection.ts"
 
 function fieldState<Props extends InputProps>(context: PrimitiveContext<Props>) {
@@ -38,6 +47,113 @@ function fieldState<Props extends InputProps>(context: PrimitiveContext<Props>) 
 
 function takesFieldKeys(props: InputProps) {
   return !props.disabled && (!props.readOnly || props.selectable === true)
+}
+
+/** Whether a key is the Tab or Shift+Tab the focus moves on: a field takes it only for a suggestion. */
+function focusTab(key: Key) {
+  return key.name === "tab" && !key.ctrl && !key.alt
+}
+
+/** Whether the field can take its `suggestion`: it's editable, and there is one. */
+function takesSuggestion(props: InputProps) {
+  return !props.disabled && !props.readOnly && (props.suggestion ?? "") !== ""
+}
+
+/** A suggestion as a field that takes its lines as they are keeps it. */
+function unchanged(value: string) {
+  return value
+}
+
+/** A suggestion as an `Input` takes it: line breaks and tabs become spaces, as a paste's do. */
+function singleLineSuggestion(value: string) {
+  return value.replace(/\r\n|\r|\n|\t/g, " ")
+}
+
+/**
+ * The suggestion a field would add: taken as the field takes its text, and cut to the room
+ * `maxLength` leaves without splitting a character the value's last one joins with.
+ */
+function fittedSuggestion(props: InputProps, value: string, normalize: (text: string) => string) {
+  const suggestion = normalize(props.suggestion ?? "")
+  if (props.maxLength === undefined) {
+    return suggestion
+  }
+  const limit = wholeLimit(props.maxLength)
+  if (limit <= value.length) {
+    return ""
+  }
+  const count = insertPrefixEnd(value + suggestion, value.length, limit)
+  return count === 0 ? "" : suggestion.slice(0, count)
+}
+
+/**
+ * The suggestion to draw after the caret: one is set, the field can take it, it has the focus, the
+ * caret sits at the end of the text, and nothing is selected.
+ */
+function shownSuggestion<
+  Props extends InputProps,
+  State extends TextCursor & { value: { get: () => string } },
+  Api,
+>(part: Part<State, Api, Props>, normalize: (text: string) => string = unchanged) {
+  const suggestion = part.props.suggestion
+  if (
+    !suggestion ||
+    !part.focused ||
+    !takesSuggestion(part.props) ||
+    part.state.cursor !== part.state.value.get().length ||
+    activeSelection(part.state)
+  ) {
+    return ""
+  }
+  return fittedSuggestion(part.props, part.state.value.get(), normalize)
+}
+
+/**
+ * Draws a suggestion dimmed from `x`, `y`, wrapping at the field's edge and stopping at its last
+ * row unless `wrap` is false. Only its first line draws.
+ */
+function drawSuggestion<
+  Props extends InputProps,
+  State extends TextCursor & { value: { get: () => string } },
+  Api,
+>(part: Part<State, Api, Props>, x: number, y: number, suggestion: string, wrap = true) {
+  const { frame, rect, props } = part
+  const style = props.style ? instanceStyle(part.theme.muted, props.style) : part.theme.muted
+  const right = Math.min(frame.cells.columns, rect.x + rect.columns)
+  const bottom = wrap
+    ? Math.min(frame.cells.rows, rect.y + rect.rows)
+    : Math.min(frame.cells.rows, y + 1)
+  const newline = suggestion.indexOf("\n")
+  const end = newline < 0 ? suggestion.length : newline
+  let column = x
+  let row = y
+  let at = 0
+  while (at < end && row < bottom) {
+    if (column >= right) {
+      column = rect.x
+      row++
+      continue
+    }
+    const fit = indexAtColumn(suggestion, right - column, frame.cells.ambiguousWidth, at, end)
+    if (fit <= at) {
+      if (wrap && column > rect.x) {
+        // A character wider than the room left starts the next row instead of being cut.
+        column = rect.x
+        row++
+        continue
+      }
+      // A character wider than the whole row draws in the room left, which blanks the cells it
+      // can't fill, and the rest goes on below.
+      const next = clusterEnd(clusterAt(suggestion, at, frame.cells.ambiguousWidth))
+      column = text(frame, column, row, suggestion.slice(at, next), style, rect)
+      at = next
+      column = rect.x
+      row++
+      continue
+    }
+    column = text(frame, column, row, suggestion.slice(at, fit), style, rect)
+    at = fit
+  }
 }
 
 function limitedText(value: string, max: number | undefined) {
@@ -64,6 +180,7 @@ function fieldApi<
   state: State,
   apply: (state: MultilineEditingState, key: Key) => Edit | null,
   modEnter?: () => boolean,
+  normalize: (text: string) => string = unchanged,
 ) {
   function afterChange(value: string, cursor: number) {
     if (state.selection) {
@@ -78,6 +195,29 @@ function fieldApi<
       return false
     }
     afterChange(value, value.length)
+    return true
+  }
+
+  function accept(key: Key, value: string, cursor: number) {
+    const props = context.props()
+    const add = fittedSuggestion(props, value, normalize)
+    if (
+      add === "" ||
+      cursor !== value.length ||
+      !takesSuggestion(props) ||
+      key.ctrl ||
+      key.alt ||
+      key.shift ||
+      (key.name !== "tab" && key.name !== "right") ||
+      activeSelection(state)
+    ) {
+      return false
+    }
+    const next = value + add
+    if (next !== value && state.value.set(next, "suggestion-accept", key)) {
+      afterChange(next, next.length)
+      context.redraw()
+    }
     return true
   }
 
@@ -97,6 +237,9 @@ function fieldApi<
       return true
     }
     const cursor = Math.max(0, Math.min(value.length, state.cursor))
+    if (accept(key, value, cursor)) {
+      return true
+    }
     const anchor = props.selectable ? (activeSelection(state)?.anchor.cursor ?? cursor) : undefined
     const next = apply({ value, cursor, anchor, goal: state.goal }, key)
     if (!next) {
@@ -193,7 +336,9 @@ function defineTextField<
       const Field = slot("field", {
         fill: true,
         focusable: (field) => takesFieldKeys(field.props),
-        keys: (key, field) => field.api.edit(key) || (field.props.onKey?.(key) ?? false),
+        acceptsTab: (field) => takesSuggestion(field.props),
+        keys: (key, field) =>
+          field.api.edit(key) || (!focusTab(key) && (field.props.onKey?.(key) ?? false)),
         mouse: (key, field) =>
           takesFieldKeys(field.props) &&
           startSelection(field, key, (column, row, extend) => {
@@ -205,7 +350,7 @@ function defineTextField<
           const error = props.error ? theme.destructive : undefined
           prepareSelection(field, value, error ?? props.style)
           state.cursor = Math.max(0, Math.min(value.length, state.cursor))
-          if (!value && props.placeholder) {
+          if (!value && props.placeholder && !shownSuggestion(field)) {
             const muted = props.disabled ? theme.disabled : theme.muted
             const style = props.style ? instanceStyle(muted, props.style) : muted
             text(frame, rect.x, rect.y, props.placeholder, style, rect)
@@ -230,4 +375,13 @@ function defineTextField<
   })
 }
 
-export { defineTextField, fieldApi, fieldState, limitedText, takesFieldKeys }
+export {
+  defineTextField,
+  drawSuggestion,
+  fieldApi,
+  fieldState,
+  limitedText,
+  shownSuggestion,
+  singleLineSuggestion,
+  takesFieldKeys,
+}

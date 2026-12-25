@@ -10,7 +10,13 @@ import type { PrimitiveContext } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { widthOf } from "../text/text.ts"
 import type { InputProps } from "./input.ts"
-import { defineTextField, fieldApi, fieldState } from "./text-field.ts"
+import {
+  defineTextField,
+  drawSuggestion,
+  fieldApi,
+  fieldState,
+  shownSuggestion,
+} from "./text-field.ts"
 import { drawTextRow } from "./text-selection.ts"
 
 /** @experimental */
@@ -105,10 +111,12 @@ function createTextarea() {
         drawTextRow(field, y + row, value.slice(start, end), style, start)
       }
       if (field.focused && at >= offset && at < offset + rect.rows) {
-        const column = Math.min(
-          Math.max(0, columns - 1),
-          widthOf(value.slice(rows[at].start, state.cursor), width),
-        )
+        const logical = widthOf(value.slice(rows[at].start, state.cursor), width)
+        const column = Math.min(Math.max(0, columns - 1), logical)
+        const ghost = shownSuggestion(field)
+        if (ghost) {
+          drawSuggestion(field, x + logical, y + at - offset, ghost)
+        }
         frame.cursor = { x: x + column, y: y + at - offset }
       }
     },

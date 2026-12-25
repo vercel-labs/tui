@@ -3,7 +3,14 @@ import { editText, indexAtColumn } from "../behaviors/text-editing.ts"
 import type { ChangeDetails, RootProps } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
-import { defineTextField, fieldApi, fieldState } from "./text-field.ts"
+import {
+  defineTextField,
+  drawSuggestion,
+  fieldApi,
+  fieldState,
+  shownSuggestion,
+  singleLineSuggestion,
+} from "./text-field.ts"
 import { drawTextRow } from "./text-selection.ts"
 
 /** @experimental */
@@ -31,6 +38,12 @@ interface InputProps extends RootProps {
   required?: boolean
   /** The most characters it takes. Later ones are dropped. */
   maxLength?: number
+  /**
+   * Ghost text drawn after the caret while it's at the end of the text: what a completion would
+   * add. Line breaks and tabs become spaces, as a paste's do. Tab or Right takes it, as a
+   * `suggestion-accept` change. Empty draws nothing.
+   */
+  suggestion?: string
   /** Keys it doesn't take itself, after editing. True when it took one. */
   onKey?: (key: Key) => boolean
 }
@@ -39,7 +52,7 @@ function createInput() {
   return defineTextField({
     name: "input",
     state: fieldState<InputProps>,
-    api: (context, state) => fieldApi(context, state, editText),
+    api: (context, state) => fieldApi(context, state, editText, undefined, singleLineSuggestion),
     indexAt: ({ state, frame }, column) =>
       indexAtColumn(state.value.get(), state.offset + column, frame.cells.ambiguousWidth),
     draw: (field, value, style) => {
@@ -64,6 +77,10 @@ function createInput() {
       state.offset = offset
       drawTextRow(field, y, value.slice(at, end), style, at)
       if (field.focused) {
+        const ghost = shownSuggestion(field, singleLineSuggestion)
+        if (ghost) {
+          drawSuggestion(field, x + column - offset, y, ghost, false)
+        }
         frame.cursor = { x: x + column - offset, y }
       }
     },
