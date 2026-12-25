@@ -288,6 +288,8 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
   let link = ""
   // A plain frame's rows, trimmed as they are scanned, for the pass that writes them.
   const trimmed: string[] = []
+  // The blocks printed above an inline frame, drawn with the next frame and then dropped.
+  const printed: Cells[] = []
   // Inline, the cursor starts at the frame's first row; where in it isn't known.
   let cursorX = -1
   // Whether the terminal's cursor is where cursorX and cursorY say it is: a wide cell or a
@@ -621,6 +623,23 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
     writeAscii(out, "\x1b[?2026h\x1b[?25l")
     frameColumns = next.columns
     frameRows = next.rows
+    if (inline && printed.length > 0) {
+      // The frame's rows go blank, the printed blocks take the room above it and scroll into the
+      // terminal's own scrollback, and the frame is drawn whole below them.
+      moveTo(0, 0)
+      writeAscii(out, "\x1b[0m\x1b[J")
+      style = -1
+      previous = null
+      for (const block of printed) {
+        writeBlock(block)
+      }
+      printed.length = 0
+      frameColumns = next.columns
+      frameRows = next.rows
+      cursorX = -1
+      cursorY = 0
+      placed = false
+    }
     // Styles start over when their table fills: none of the ids the last frame drew is in the
     // table now, so the screen is drawn whole rather than compared with the last frame.
     const current = styles.generation()
@@ -728,6 +747,36 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
     return out.bytes.subarray(0, out.length)
   }
 
+  /**
+   * An inline app's printed block: its rows written from the cursor's line, each ending in a
+   * newline, so the terminal scrolls them into its scrollback above the frame drawn after them.
+   */
+  function writeBlock(block: Cells) {
+    frameColumns = block.columns
+    frameRows = 1
+    previous = null
+    for (let y = 0; y < block.rows; y++) {
+      cursorX = -1
+      cursorY = 0
+      placed = false
+      row(block, y)
+      endLink()
+      writeAscii(out, "\x1b[0m\r\n")
+      style = -1
+    }
+  }
+
+  /**
+   * Queues a block of cells to print above an inline frame, in the terminal's scrollback, with
+   * the next frame. A full-screen frame has no scrollback, and a plain app writes its own text.
+   */
+  function print(block: Cells) {
+    if (!inline || plain) {
+      return
+    }
+    printed.push(block)
+  }
+
   /** Draws everything next time: after the terminal was cleared, or the colors changed. */
   function invalidate() {
     previous = null
@@ -767,7 +816,7 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
     previous = null
   }
 
-  return { invalidate, leave, render, resize, shapeBytes, shapeReset }
+  return { invalidate, leave, print, render, resize, shapeBytes, shapeReset }
 }
 
 /**
