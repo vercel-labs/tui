@@ -24,6 +24,9 @@ interface FieldApi {
 }
 
 const line: Rect = { x: 0, y: 0, columns: 12, rows: 1 }
+const press = (x: number, y = 0) => `\x1b[<0;${x + 1};${y + 1}M`
+const drag = (x: number, y = 0) => `\x1b[<32;${x + 1};${y + 1}M`
+const release = (x: number, y = 0) => `\x1b[<0;${x + 1};${y + 1}m`
 
 function input(props: InputProps, moves: Move[] = [], rect: Rect = line) {
   const ref: { api: FieldApi | null } = { api: null }
@@ -473,4 +476,66 @@ test("a read-only field moves its caret only when it is selectable", () => {
   assert.equal(plain.ref.api?.setCursor(1), false)
   plain.app.settle()
   assert.deepEqual(plain.app.frame.cursor, null)
+})
+
+test("a controlled click keeps its pointer capture for the drag that follows", () => {
+  const state = { cursor: 5 }
+  const app = createTestApp({
+    columns: 12,
+    rows: 1,
+    mouse: true,
+    view: (frame: Frame) =>
+      Input.Root(
+        frame,
+        {
+          defaultValue: "abcdef",
+          cursor: state.cursor,
+          selectable: true,
+          onCursorChange: (cursor) => {
+            state.cursor = cursor
+          },
+        },
+        (root) => Input.Field(root, frame.rect),
+      ),
+  })
+  app.input(press(1))
+  assert.deepEqual(app.frame.cursor, { x: 1, y: 0 })
+  app.input(drag(3))
+  assert.deepEqual(app.frame.cursor, { x: 3, y: 0 }, "the drag still reaches the field")
+  assert.deepEqual(highlighted(app), [1, 2])
+  app.input(release(3))
+  app.type("X")
+  assert.deepEqual(app.screen(), ["aXdef"])
+})
+
+test("onCursorChange can move the caret past the key that reported it", () => {
+  const moves: number[] = []
+  const ref: { api: FieldApi | null } = { api: null }
+  const app = createTestApp({
+    columns: 12,
+    rows: 1,
+    view: (frame: Frame) =>
+      Input.Root(
+        frame,
+        {
+          defaultValue: "abcdef",
+          defaultCursor: 2,
+          onCursorChange: (cursor) => {
+            moves.push(cursor)
+            if (cursor === 1) {
+              ref.api?.setCursor(5)
+            }
+          },
+        },
+        (root) => {
+          ref.api = root.api
+          Input.Field(root, frame.rect)
+        },
+      ),
+  })
+  app.press("left")
+  assert.deepEqual(moves, [1])
+  assert.deepEqual(app.frame.cursor, { x: 5, y: 0 }, "the callback's move stands")
+  app.press("home")
+  assert.deepEqual(app.frame.cursor, { x: 0, y: 0 })
 })

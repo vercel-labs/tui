@@ -57,6 +57,8 @@ function fieldState<Props extends InputProps>(context: PrimitiveContext<Props>) 
     proposal: null as CursorProposal | null,
     /** The caret being reported to `onCursorChange`, so its callback can move it without looping. */
     notifying: null as number | null,
+    /** Whether a move made while `onCursorChange` ran has already been placed. */
+    reentered: false,
     offset: 0,
   }
 }
@@ -86,9 +88,14 @@ function placeCursor<State extends ReturnType<typeof fieldState>>(
   key: Key | null,
   redraw: () => void,
 ) {
+  const nested = state.notifying !== null
+  if (nested) {
+    state.reentered = true
+  }
   const next = fieldCursor(value, cursor)
-  if (next !== state.cursor && props.onCursorChange && state.notifying === null) {
+  if (next !== state.cursor && props.onCursorChange && !nested) {
     state.notifying = next
+    state.reentered = false
     let accepted = false
     try {
       accepted = state.caret.set(next, reason, key)
@@ -97,6 +104,10 @@ function placeCursor<State extends ReturnType<typeof fieldState>>(
     }
     if (!accepted) {
       return false
+    }
+    if (state.reentered) {
+      state.reentered = false
+      return true
     }
   }
   if (props.cursor !== undefined) {
@@ -136,7 +147,8 @@ function syncCursor<State extends ReturnType<typeof fieldState>>(state: State, p
   const proposal = state.proposal
   state.proposal = null
   if (proposal && proposal.cursor === next) {
-    moveCursor(state, next, proposal.extend, 0, proposal.goal)
+    // A click's capture drives the drag that follows it, so adopting its move keeps it.
+    moveCursor(state, next, proposal.extend, 0, proposal.goal, true)
     return
   }
   if (next !== state.cursor) {
@@ -379,4 +391,4 @@ function defineTextField<
   })
 }
 
-export { defineTextField, fieldApi, fieldState, limitedText, takesFieldKeys }
+export { type CursorProposal, defineTextField, fieldApi, fieldState, limitedText, takesFieldKeys }

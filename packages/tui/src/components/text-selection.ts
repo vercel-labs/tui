@@ -40,11 +40,13 @@ function lineAt(source: TextSource, line: number) {
   return typeof source === "string" ? source : (source[line] ?? "")
 }
 
-function clearSelection(selection: TextSelection) {
-  if (selection.capture && selection.frame.captureKey === selection.capture) {
+function clearSelection(selection: TextSelection, keepCapture = false) {
+  if (!keepCapture && selection.capture && selection.frame.captureKey === selection.capture) {
     releasePointer(selection.frame)
   }
-  selection.capture = null
+  if (!keepCapture) {
+    selection.capture = null
+  }
   selection.anchor.cursor = -1
   selection.anchor.text = ""
 }
@@ -55,11 +57,12 @@ function moveCursor<State extends TextCursor>(
   extend: boolean,
   line = 0,
   goal = -1,
+  keepCapture = false,
 ) {
   const selection = state.selection
   if (selection) {
     if (!extend) {
-      clearSelection(selection)
+      clearSelection(selection, keepCapture)
     } else if (selection.anchor.cursor < 0) {
       selection.anchor.cursor = state.cursor
       selection.anchor.line = state.line
