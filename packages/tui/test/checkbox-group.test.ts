@@ -46,6 +46,47 @@ test("Space checks and unchecks; the values keep the items' order; Enter submits
   assert.deepEqual(app.screen()[1], "◼ Test")
 })
 
+/** Items whose reads by index are counted: how many a keystroke takes to look through them. */
+function countedItems(count: number) {
+  const list = Array.from({ length: count }, (_, index) => ({
+    value: `check-${index}`,
+    label: `Check ${index}`,
+  }))
+  let reads = 0
+  const proxied = new Proxy(list, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^[0-9]+$/.test(key)) {
+        reads++
+      }
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  return {
+    items: proxied,
+    reads: () => reads,
+    reset: () => {
+      reads = 0
+    },
+  }
+}
+
+test("a typeahead keystroke reads each checkbox item a few times, not once per candidate", () => {
+  const counted = countedItems(2000)
+  const app = createTestApp({
+    columns: 24,
+    rows: 3,
+    view: (frame) =>
+      CheckboxGroup.Root(frame, { items: counted.items }, (root) =>
+        CheckboxGroup.Content(root, frame.rect),
+      ),
+  })
+  assert.equal(app.screen()[0], "◻ Check 0")
+  counted.reset()
+  app.press("z")
+  assert.equal(app.screen()[0], "◻ Check 0", "nothing starts with z")
+  assert.ok(counted.reads() <= 2000 * 4, `one keystroke read the items ${counted.reads()} times`)
+})
+
 test("an in-place edit in the middle of a long checkbox group reaches the next arrow", () => {
   const live = Array.from({ length: 2000 }, (_, index) => ({
     value: `check-${index}`,

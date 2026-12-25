@@ -3,7 +3,7 @@ import { focusStyle, instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createNavigationState, navigationMoveIndex } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import type { ListKeysProps } from "../behaviors/list-keys.ts"
-import { createTypeaheadState, typeaheadFind } from "../behaviors/typeahead.ts"
+import { createTypeaheadState, typeaheadFindIndex } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
   type ChangeDetails,
@@ -73,9 +73,10 @@ function createRadioGroup() {
       function values() {
         return items().map((item) => item.value)
       }
-      function labelOf(value: string) {
-        const item = items().find((candidate) => candidate.value === value)
-        return item ? item.label || item.value : value
+      /** An item's label, which typeahead matches, by its index in the items in hand. */
+      function labelAt(index: number) {
+        const item = items()[index]
+        return item ? item.label || item.value : ""
       }
       /** The highlighted item, or the chosen one when none is. */
       function current() {
@@ -107,23 +108,20 @@ function createRadioGroup() {
         const at = current()
         // Navigation reads the items themselves, so an edit anywhere in an array
         // changed in place is seen on the next key, however long the group is.
-        const index = navigationMoveIndex(
-          navigation,
-          all.length,
-          all.findIndex((item) => item.value === at),
-          key,
-        )
-        if (index !== null) {
-          const moved = all[index]?.value
+        const index = all.findIndex((item) => item.value === at)
+        const movedIndex = navigationMoveIndex(navigation, all.length, index, key)
+        if (movedIndex !== null) {
+          const moved = all[movedIndex]?.value
           if (moved !== undefined) {
             moveTo(moved, key)
             return true
           }
         }
         if (context.props().typeahead !== false) {
-          const found = typeaheadFind(typeahead, values(), labelOf, at, key)
-          if (found !== null) {
-            moveTo(found, key)
+          const found = typeaheadFindIndex(typeahead, all.length, labelAt, index, key)
+          const foundValue = found === null ? undefined : all[found]?.value
+          if (foundValue !== undefined) {
+            moveTo(foundValue, key)
             return true
           }
         }

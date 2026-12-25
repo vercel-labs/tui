@@ -202,6 +202,33 @@ test("an in-place edit in the middle of a long radio group reaches the next arro
   assert.equal(value, "changed")
 })
 
+test("a typeahead keystroke reads each radio item a few times, not once per candidate", () => {
+  const list = Array.from({ length: 2000 }, (_, index) => ({
+    value: `radio-${index}`,
+    label: `Radio ${index}`,
+  }))
+  let reads = 0
+  const items = new Proxy(list, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^[0-9]+$/.test(key)) {
+        reads++
+      }
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  const app = createTestApp({
+    columns: 24,
+    rows: 3,
+    view: (frame) =>
+      RadioGroup.Root(frame, { items }, (root) => RadioGroup.Content(root, frame.rect)),
+  })
+  assert.equal(app.screen()[0], "○ Radio 0")
+  reads = 0
+  app.press("z")
+  assert.equal(app.screen()[0], "○ Radio 0", "nothing starts with z")
+  assert.ok(reads <= 2000 * 4, `one keystroke read the items ${reads} times`)
+})
+
 test("a controlled radio group reports a change but keeps the owner's value", () => {
   const changes: string[] = []
   const app = createTestApp({
