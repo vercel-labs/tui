@@ -279,6 +279,20 @@ test("a reply is kept whole across reads and never typed", () => {
   assert.equal(typed.alone, true)
 })
 
+test("zero sequence delay releases an oversize reply even without a held suffix", () => {
+  for (const [prefix, cap] of [
+    ["\x1b]", 256],
+    ["\x1b_", 4096],
+  ] as const) {
+    for (const length of [cap - 1, cap, cap + 1]) {
+      const reader = createKeyReader({ sequenceDelay: 0 })
+      assert.deepEqual(reader.read(prefix + "x".repeat(length - prefix.length)), [])
+      assert.equal(reader.flushDelay(), 0)
+      assert.deepEqual(keyNames(reader.read("go\r")), ["char", "char", "enter"])
+    }
+  }
+})
+
 test("an oversize OSC reply is discarded whole, not typed", () => {
   const { reader, keys } = fixedReply("\x1b]", "x".repeat(2000), 64, "\x07")
   assert.deepEqual(keys, [], "the body never becomes keys")

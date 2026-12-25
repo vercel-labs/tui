@@ -687,7 +687,9 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       // A held Esc, Alt+Escape or SS3 introducer is a key of its own when nothing else was typed.
       heldAlone = typed === 0
     }
-    if (held && heldDelay === 0) {
+    // Oversize replies can be waiting for a terminator with no held bytes.
+    // With a zero deadline no later flush will be scheduled for them.
+    if ((held && heldDelay === 0) || (discarding && sequenceDelay === 0)) {
       // A delay of zero has no deadline to wait for: what the read held back comes with it.
       for (const item of flush()) {
         keys.push(item)
