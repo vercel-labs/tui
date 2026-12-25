@@ -30,6 +30,17 @@ test("wrap keeps a no-break space in its word", () => {
   assert.deepEqual(wrap("Image⁠1", 8), ["Image⁠1"])
 })
 
+test("wrap keeps a trailing no-break space", () => {
+  assert.deepEqual(wrap("ab\u00a0", 4), ["ab\u00a0"])
+  assert.deepEqual(wrap("ab\u202f", 4), ["ab\u202f"])
+  assert.deepEqual(wrap("Hello\u00a0", 6), ["Hello\u00a0"])
+})
+
+test("wrap drops the ASCII spaces at the end of a line", () => {
+  assert.deepEqual(wrap("ab   cd", 3), ["ab", " cd"])
+  assert.deepEqual(wrap("a   b", 2), ["a", " b"])
+})
+
 test("textarea keeps a no-break space in its word", () => {
   const app = createTestApp({
     columns: 8,

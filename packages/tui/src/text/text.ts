@@ -213,6 +213,19 @@ function isBreakingSpace(char: string) {
   return char === " " || char === "\t" || char === "\n" || char === "\r"
 }
 
+/**
+ * `line` without the ASCII spaces at its end. A no-break space stays: it is part of the word it
+ * holds together, so a wrapped line keeps it.
+ * @internal
+ */
+function trimTrailingSpaces(line: string) {
+  let end = line.length
+  while (end > 0 && line.charCodeAt(end - 1) === 0x20) {
+    end--
+  }
+  return end === line.length ? line : line.slice(0, end)
+}
+
 /** Whether `codePoint` is a Chinese or Japanese character: kana, ideographs, and their blocks. */
 function isCjkLetter(codePoint: number) {
   return (
@@ -460,7 +473,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       index = end
       if (isBreakingSpace(cluster)) {
         if (used + 1 > room) {
-          lines.push(line)
+          lines.push(trimTrailingSpaces(line))
           line = ""
           used = 0
           breakAt = 0
@@ -481,7 +494,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       }
       previous = cluster
       if (used + width > room && breakAt > 0) {
-        lines.push(line.slice(0, breakAt).trimEnd())
+        lines.push(trimTrailingSpaces(line.slice(0, breakAt)))
         line = line.slice(breakAt)
         used -= breakUsed
         breakAt = 0
@@ -494,7 +507,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
       line += cluster
       used += width
     }
-    lines.push(line.trimEnd())
+    lines.push(trimTrailingSpaces(line))
   }
   return lines
 }
