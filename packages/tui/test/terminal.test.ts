@@ -727,6 +727,44 @@ test("a suspend whose stop is ignored takes the terminal back", async () => {
   }
 })
 
+test("a SIGCONT after a restore does not take the terminal back", async () => {
+  const stream = fakeTerminal()
+  const original = process.kill
+  let resumed = 0
+  process.kill = (pid, signal) => {
+    if (signal === "SIGTSTP") {
+      return true
+    }
+    return original.call(process, pid, signal)
+  }
+  try {
+    const terminal = bindTerminal({
+      input: stream.input,
+      output: stream.output,
+      mouse: true,
+      onKey: () => {},
+      onResume: () => {
+        resumed++
+      },
+    })
+    terminal.suspend()
+    assert.equal(stream.raw(), false, "the suspend gives the stream back")
+    terminal.restore()
+    const mark = stream.text().length
+    original.call(process, process.pid, "SIGCONT")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.doesNotMatch(
+      stream.text().slice(mark),
+      /\x1b\[\?1049h/,
+      "the alternate screen stays given back",
+    )
+    assert.equal(stream.raw(), false)
+    assert.equal(resumed, 0, "the app is not resumed after it stopped")
+  } finally {
+    process.kill = original
+  }
+})
+
 test("a restore during an ignored suspend does not restart the app", async () => {
   const stream = fakeTerminal()
   const original = process.kill
