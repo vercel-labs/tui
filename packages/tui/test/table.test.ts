@@ -54,6 +54,33 @@ test("an agent picks a row by its value", () => {
   assert.equal(table?.items[1]?.label, "test-unit-and-integration · failed · 41s")
 })
 
+test("a table fits its cells at the frame's ambiguous character width", () => {
+  const ambiguousRows: TableRow[] = [
+    { value: "a", cells: ["ΩΩ", "4528"] },
+    { value: "b", cells: ["ΩΩΩΩΩΩ", "4528"] },
+  ]
+  const app = createTestApp({
+    columns: 11,
+    rows: 3,
+    view: (frame) =>
+      Table.Root(
+        frame,
+        {
+          id: "ohms",
+          columns: [{ label: "Name" }, { label: "Value", align: "right" }],
+          rows: ambiguousRows,
+        },
+        (root) => Table.Content(root, frame.rect),
+      ),
+  })
+  // Ambiguous characters one column wide: every cell fits its column.
+  assert.deepEqual(app.screen(), ["Name  Value", "ΩΩ     4528", "ΩΩΩΩ…  4528"])
+  // Two columns wide, the cells still fit: the padding is measured as the cells draw it.
+  app.frame.cells.ambiguousWidth = 2
+  app.frame.redraw()
+  assert.deepEqual(app.screen(), ["Name  Value", "ΩΩ   4528", "Ω…   4528"])
+})
+
 test("typeahead reads each row's label once, so a miss on a large table stays quick", () => {
   const many: TableRow[] = []
   for (let index = 0; index < 20000; index++) {
