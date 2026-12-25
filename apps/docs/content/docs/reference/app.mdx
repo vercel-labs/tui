@@ -55,7 +55,9 @@ runApp({
 | `agent`         | `AppAgent`                                      | Lets AI agents use the app. `agentServer` from `tui/agent` makes one.                                                                           |
 | `onSignal`      | `(signal: SignalName) => void \| Promise<void>` | Runs when a signal ends the app. See [Signal cleanup](#signal-cleanup).                                                                         |
 
-`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, `screen()`, `focus(id)`, and `focused()`. `focus(id)` moves the focus to a component by its `id` or to a part by its id, and returns false when it takes no keys. `focused()` returns the focused part's id, or `""`.
+`runApp` returns an app object with `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `print(count, view)`, `setRows(rows)`, `settle()`, `press(shortcut)`, `type(text)`, `screen()`, `focus(id)`, and `focused()`. `focus(id)` moves the focus to a component by its `id` or to a part by its id, and returns false when it takes no keys. `focused()` returns the focused part's id, or `""`.
+
+An inline app can write into the terminal's scrollback above it: `print(count, view)` draws `count` rows at the screen's width with `view`, and they go above the app with the next frame, which draws on under them. They are drawn once and stay, as a command's output does, so a transcript can grow without bound while the app keeps its few rows. `setRows(rows)` changes how many rows an inline app takes from the next frame on, up to the screen's, for an app that grows with what it shows. A plain app writes printed rows as text; a full-screen app has no scrollback, and both return false there.
 
 `done()` returns a promise that settles when the app stops, with its code: 0 for `stop()`, the code given to `exit`, or 130 for an unhandled Ctrl+C. Awaiting it hands an unhandled Ctrl+C to the caller: the terminal is given back, the promise settles, and the process exits with 130 when the caller is done. Without `done()`, an unhandled Ctrl+C exits the process at once with code 130.
 
@@ -112,6 +114,8 @@ runApp({
 | `copied()`                       | What the app put on the clipboard, oldest first.                                                                                       |
 | `graphics()`                     | What images sent the terminal, and empties it.                                                                                         |
 | `settle()`                       | Draws now what changed.                                                                                                                |
+| `print(count, view)`             | Draws `count` rows into the scrollback, as an inline app's `print` does.                                                               |
+| `scrollback()`                   | The lines `print` wrote, oldest first.                                                                                                 |
 
 Each `input` is one read from the terminal: a key that types or acts draws before the next key, while a run that only moves draws once at the end.
 

@@ -1022,11 +1022,19 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     return lines
   }
 
+  /** Draws `rows` rows at the frame's width, off the screen, with the frame's look. */
+  function block(height: number, view: (frame: Frame) => void) {
+    const drawn = createCells(frame.rect.columns, Math.max(0, height | 0))
+    view(createFrame(drawn, styles, () => {}, frame.theme, frame.glyphs, frame.spacing))
+    return drawn
+  }
+
   return {
     frame,
     styles,
     surfaces,
     setBackground,
+    block,
     draw,
     key,
     keys,
@@ -1059,10 +1067,11 @@ function runApp(options: AppOptions) {
   const mcp = agent?.serve() ?? false
   let terminal: ReturnType<typeof bindTerminal> | null = null
   const inline = options.rows !== undefined
-  const height = (screen: number) =>
-    inline ? Math.max(1, Math.min(options.rows ?? 1, screen)) : screen
+  let inlineRows = options.rows ?? 1
+  const height = (screen: number) => (inline ? Math.max(1, Math.min(inlineRows, screen)) : screen)
+  const screenRows = () => (options.output ? options.output.rows || 24 : process.stdout.rows || 24)
   const columns = options.output ? options.output.columns || 80 : process.stdout.columns || 80
-  const rows = height(options.output ? options.output.rows || 24 : process.stdout.rows || 24)
+  const rows = height(screenRows())
   const started = performance.now()
   const clock = () => performance.now() - started
   const loop = createLoop(options, columns, rows, clock)
@@ -1293,6 +1302,37 @@ function runApp(options: AppOptions) {
     },
     redraw: () => loop.frame.redraw(),
     /**
+     * Inline, writes the `count` rows `view` draws into the scrollback above the app, with the
+     * next frame: drawn once at the screen's width, they stay as a command's output does, and
+     * the app draws on under them. A plain app writes their text. False in a full-screen app,
+     * which has no scrollback.
+     */
+    print: (count: number, view: (frame: Frame) => void) => {
+      if (!inline && !plain) {
+        return false
+      }
+      const drawn = loop.block(count, view)
+      if (plain) {
+        terminal?.write(renderer.plainRows(drawn))
+        return true
+      }
+      renderer.print(drawn)
+      loop.frame.redraw()
+      return true
+    },
+    /**
+     * Inline, takes `rows` rows from the next frame on, up to the screen's: for an app that grows
+     * and shrinks with what it shows. False in a full-screen app.
+     */
+    setRows: (next: number) => {
+      if (!inline) {
+        return false
+      }
+      inlineRows = Math.max(1, next | 0)
+      loop.resize(loop.frame.rect.columns, height(screenRows()))
+      return true
+    },
+    /**
      * Moves the focus to a part by its id, or to a component's id for its first part that takes
      * keys. False when it isn't drawn, takes no keys, or a dialog keeps it out.
      */
@@ -1490,8 +1530,20 @@ function createTestApp(
     settle()
   }
 
+  const printed: string[] = []
+
   return {
     frame: loop.frame,
+    /** Draws `height` rows into the scrollback, as an inline app's `print`: `scrollback` has them. */
+    print(height: number, view: (frame: Frame) => void) {
+      const drawn = loop.block(height, view)
+      for (let row = 0; row < drawn.rows; row++) {
+        printed.push(rowText(drawn, row).trimEnd())
+      }
+      return true
+    },
+    /** The lines `print` wrote, oldest first. */
+    scrollback: () => printed.slice(),
     /** Sends what the terminal would: `"\r"`, `"\x1b[B"`, a bracketed paste. */
     input,
     /** Presses one key by its shortcut: `"down"`, `"enter"`, `"space"`, `"ctrl+k"`, `"x"`. */
