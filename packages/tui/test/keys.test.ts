@@ -384,6 +384,34 @@ test("with every key's events: modifiers, the keypad, the focus, and what's neve
   assert.equal(typed.text, "a")
 })
 
+test("kitty's lock modifiers leave Enter the Enter key", () => {
+  // Caps Lock is 64 and Num Lock 128 added to the modifiers: neither is Shift, Alt or Ctrl.
+  for (const bytes of ["\x1b[13u", "\x1b[13;65u", "\x1b[13;129u", "\x1b[13;193u"]) {
+    assert.deepEqual(names(bytes), ["enter"], JSON.stringify(bytes))
+    const [enter] = read(bytes)
+    assert.ok(enter)
+    assert.ok(!enter.ctrl && !enter.alt && !enter.shift, JSON.stringify(bytes))
+  }
+  for (const bytes of ["\x1b[13;2u", "\x1b[13;3u", "\x1b[13;5u"]) {
+    assert.deepEqual(names(bytes), ["newline"], JSON.stringify(bytes))
+  }
+})
+
+test("a kitty key's code point has to be one a character can have", () => {
+  const reader = createKeyReader()
+  // A zero or missing code, a surrogate, and past the last code point: no key at all.
+  assert.deepEqual(reader.read("\x1b[0u\x1b[;1u\x1b[55296u\x1b[56319u\x1b[1114112u"), [])
+  // A bare introducer has no code to read: the reader types its final byte, never a NUL.
+  const [bare] = reader.read("\x1b[u")
+  assert.notEqual(bare?.text, "\x00")
+  const [typed] = reader.read("\x1b[97;1;55296u")
+  assert.ok(typed)
+  assert.equal(typed.name, "char")
+  assert.equal(typed.text, "a", "a typed surrogate is left out")
+  const [pair] = reader.read("\x1b[97;1;97:55296:98u")
+  assert.equal(pair?.text, "ab", "a surrogate among the typed code points is left out")
+})
+
 test("the space bar matches the shortcut space, with its modifiers", () => {
   const reader = createKeyReader()
   const space = reader.read(" ")[0]

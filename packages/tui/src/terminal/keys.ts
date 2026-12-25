@@ -220,7 +220,11 @@ function fromCodePoint(
   typed = "",
 ): Key {
   if (code === 13) {
-    return modifiers > 1 ? newlineKey(modifiers, "cr", event) : key("enter", "", 1, event)
+    // Only Shift, Alt or Ctrl turn Enter into a newline: the lock bits, which the protocol also
+    // sets, leave it the Enter key.
+    return ((modifiers - 1) & 7) !== 0
+      ? newlineKey(modifiers, "cr", event)
+      : key("enter", "", 1, event)
   }
   if (code === 9) {
     return key("tab", "", modifiers, event)
@@ -286,7 +290,14 @@ function codeKey(parts: string[], modifiers: number, event: KeyEvent): Key | nul
   if (keypad) {
     return key(keypad, "", modifiers, event)
   }
-  if ((code >= PRIVATE_START && code <= PRIVATE_END) || code > 0x10ffff) {
+  // A character a key can't have: a missing field, zero, a surrogate, or the kitty protocol's
+  // private use area. Skip the sequence as an unknown one rather than typing a broken character.
+  if (
+    code <= 0 ||
+    code > 0x10ffff ||
+    (code >= 0xd800 && code <= 0xdfff) ||
+    (code >= PRIVATE_START && code <= PRIVATE_END)
+  ) {
     return null
   }
   const typed = parts[2]
@@ -294,7 +305,12 @@ function codeKey(parts: string[], modifiers: number, event: KeyEvent): Key | nul
   if (typed) {
     for (const unit of typed.split(":")) {
       const point = parseInt(unit, 10)
-      if (point > 0x1f && point <= 0x10ffff && (point < PRIVATE_START || point > PRIVATE_END)) {
+      if (
+        point > 0x1f &&
+        point <= 0x10ffff &&
+        (point < 0xd800 || point > 0xdfff) &&
+        (point < PRIVATE_START || point > PRIVATE_END)
+      ) {
         text += String.fromCodePoint(point)
       }
     }
