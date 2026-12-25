@@ -580,7 +580,12 @@ function createRenderer(styles: Styles, options: RendererOptions = {}) {
           }
           ahead++
         }
-        if (ahead === GAP || x + ahead >= columns) {
+        // Moving across a short gap can save a style change and the change back.
+        if (
+          ahead === GAP ||
+          x + ahead >= columns ||
+          (ahead > 0 && cellStyles[start + x] !== style && cellStyles[start + x + ahead] === style)
+        ) {
           x += ahead
           break
         }
