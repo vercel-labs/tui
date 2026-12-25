@@ -25,6 +25,13 @@ import {
   textCursor,
 } from "./text-selection.ts"
 
+/** A caret move the `cursor` prop may adopt: where it goes, and whether it extends a selection. */
+interface CursorProposal {
+  cursor: number
+  extend: boolean
+  goal: number
+}
+
 function fieldState<Props extends InputProps>(context: PrimitiveContext<Props>) {
   const value = controllable(
     context,
@@ -33,11 +40,120 @@ function fieldState<Props extends InputProps>(context: PrimitiveContext<Props>) 
     context.props().defaultValue ?? "",
     (props, next, details) => props.onValueChange?.(next, details),
   )
-  return { value, ...textCursor(value.get()), offset: 0 }
+  const start = value.get()
+  const cursor = fieldCursor(start, context.props().defaultCursor ?? start.length)
+  return {
+    value,
+    caret: controllable(
+      context,
+      "cursor",
+      (props) => props.cursor,
+      cursor,
+      (props, next, details) => props.onCursorChange?.(next, details),
+    ),
+    ...textCursor(start),
+    cursor,
+    /** The move the `cursor` prop hasn't adopted yet, or null. */
+    proposal: null as CursorProposal | null,
+    /** The caret being reported to `onCursorChange`, so its callback can move it without looping. */
+    notifying: null as number | null,
+    /** Whether a move made while `onCursorChange` ran has already been placed. */
+    reentered: false,
+    offset: 0,
+  }
 }
 
 function takesFieldKeys(props: InputProps) {
   return !props.disabled && (!props.readOnly || props.selectable === true)
+}
+
+/** Where a caret index falls in `value`, kept to a whole character. NaN is the end. */
+function fieldCursor(value: string, cursor: number) {
+  return textBoundary(value, Number.isNaN(cursor) ? value.length : Math.trunc(cursor))
+}
+
+/**
+ * Puts the caret at `cursor` in `value`, kept to a whole character, and tells `onCursorChange`.
+ * False when the callback canceled it. A `cursor` prop keeps the move as a proposal until the
+ * owner adopts it, and a move that changes the caret or the selection draws again.
+ */
+function placeCursor<State extends ReturnType<typeof fieldState>>(
+  state: State,
+  props: InputProps,
+  value: string,
+  cursor: number,
+  extend: boolean,
+  goal: number,
+  reason: string,
+  key: Key | null,
+  redraw: () => void,
+) {
+  const nested = state.notifying !== null
+  if (nested) {
+    state.reentered = true
+  }
+  const next = fieldCursor(value, cursor)
+  if (next !== state.cursor && props.onCursorChange && !nested) {
+    state.notifying = next
+    state.reentered = false
+    let accepted = false
+    try {
+      accepted = state.caret.set(next, reason, key)
+    } finally {
+      state.notifying = null
+    }
+    if (!accepted) {
+      return false
+    }
+    if (state.reentered) {
+      state.reentered = false
+      return true
+    }
+  }
+  if (props.cursor !== undefined) {
+    state.proposal = { cursor: next, extend, goal }
+    redraw()
+    return true
+  }
+  const before = state.cursor
+  const selection = state.selection
+  const anchor = selection?.anchor.cursor ?? -1
+  const line = selection?.anchor.line ?? 0
+  moveCursor(state, next, extend, 0, goal)
+  if (
+    state.cursor !== before ||
+    (state.selection?.anchor.cursor ?? -1) !== anchor ||
+    (state.selection?.anchor.line ?? 0) !== line
+  ) {
+    redraw()
+  }
+  return true
+}
+
+/**
+ * Puts the caret where the `cursor` prop says, and keeps it on a whole character after the value
+ * changed. A proposal the prop adopts moves the caret and the selection; one it doesn't is
+ * discarded, so a controlled caret never takes a move its owner refused.
+ */
+function syncCursor<State extends ReturnType<typeof fieldState>>(state: State, props: InputProps) {
+  const value = state.value.get()
+  const given = props.cursor
+  if (given === undefined) {
+    state.proposal = null
+    state.cursor = fieldCursor(value, state.cursor)
+    return
+  }
+  const next = fieldCursor(value, given)
+  const proposal = state.proposal
+  state.proposal = null
+  if (proposal && proposal.cursor === next) {
+    // A click's capture drives the drag that follows it, so adopting its move keeps it.
+    moveCursor(state, next, proposal.extend, 0, proposal.goal, true)
+    return
+  }
+  if (next !== state.cursor) {
+    moveCursor(state, next, false, 0, -1)
+  }
 }
 
 function limitedText(value: string, max: number | undefined) {
@@ -65,19 +181,21 @@ function fieldApi<
   apply: (state: MultilineEditingState, key: Key) => Edit | null,
   modEnter?: () => boolean,
 ) {
-  function afterChange(value: string, cursor: number) {
+  function afterChange(value: string, cursor: number, reason: string, key: Key | null = null) {
     if (state.selection) {
       state.selection.source = value
     }
-    moveCursor(state, textBoundary(value, cursor), false)
+    placeCursor(state, context.props(), value, cursor, false, -1, reason, key, () =>
+      context.redraw(),
+    )
   }
 
-  function set(value: string, reason: string) {
+  function set(value: string, reason: string, cursor?: number) {
     const props = context.props()
     if (props.disabled || props.readOnly || !state.value.set(value, reason, null)) {
       return false
     }
-    afterChange(value, value.length)
+    afterChange(value, cursor ?? value.length, reason)
     return true
   }
 
@@ -103,7 +221,17 @@ function fieldApi<
       return false
     }
     if (next.reason === "cursor") {
-      moveCursor(state, next.cursor, key.shift && props.selectable === true, 0, next.goal)
+      placeCursor(
+        state,
+        props,
+        value,
+        next.cursor,
+        key.shift && props.selectable === true,
+        next.goal ?? -1,
+        "cursor",
+        key,
+        () => context.redraw(),
+      )
       context.redraw()
       return true
     }
@@ -131,19 +259,39 @@ function fieldApi<
       next.cursor = clusterBoundary(clamped, start + keep)
     }
     if (next.value === value || state.value.set(next.value, next.reason, key)) {
-      afterChange(next.value, next.cursor)
+      afterChange(next.value, next.cursor, "input-change", key)
       context.redraw()
     }
     return true
   }
 
   return {
-    /** Replaces the text and puts the cursor at its end. */
-    setValue: (value: string) => {
-      set(limitedText(value, context.props().maxLength), "imperative")
+    /**
+     * Replaces the text and puts the caret at its end, or at `cursor` when given, in one change.
+     */
+    setValue: (value: string, cursor?: number) => {
+      set(limitedText(value, context.props().maxLength), "imperative", cursor)
     },
     /** Empties the text. False when it was already empty or the change was canceled. */
     clear: () => state.value.get() !== "" && set("", "clear-press"),
+    /**
+     * Moves the caret to an index in the value, kept to a whole character. With a `cursor` prop,
+     * the caret moves when the prop follows it. False in a disabled or read-only field that isn't
+     * `selectable`, or when `onCursorChange` canceled it.
+     */
+    setCursor: (cursor: number) =>
+      takesFieldKeys(context.props()) &&
+      placeCursor(
+        state,
+        context.props(),
+        state.value.get(),
+        cursor,
+        false,
+        -1,
+        "imperative",
+        null,
+        () => context.redraw(),
+      ),
     /** Calls `onSubmit` with the text, as Enter does. False when there's no `onSubmit`. */
     submit: () => {
       const submit = context.props().onSubmit
@@ -193,18 +341,31 @@ function defineTextField<
       const Field = slot("field", {
         fill: true,
         focusable: (field) => takesFieldKeys(field.props),
-        keys: (key, field) => field.api.edit(key) || (field.props.onKey?.(key) ?? false),
+        keys: (key, field) =>
+          (field.props.onKeyFirst?.(key) ?? false) ||
+          field.api.edit(key) ||
+          (field.props.onKey?.(key) ?? false),
         mouse: (key, field) =>
           takesFieldKeys(field.props) &&
           startSelection(field, key, (column, row, extend) => {
-            moveCursor(field.state, definition.indexAt(field, column, row, extend), extend)
+            placeCursor(
+              field.state,
+              field.props,
+              field.state.value.get(),
+              definition.indexAt(field, column, row, extend),
+              extend,
+              -1,
+              "cursor",
+              key,
+              () => field.frame.redraw(),
+            )
           }),
         draw: (field) => {
           const { frame, state, rect, props, theme } = field
           const value = state.value.get()
           const error = props.error ? theme.destructive : undefined
+          syncCursor(state, props)
           prepareSelection(field, value, error ?? props.style)
-          state.cursor = Math.max(0, Math.min(value.length, state.cursor))
           if (!value && props.placeholder) {
             const muted = props.disabled ? theme.disabled : theme.muted
             const style = props.style ? instanceStyle(muted, props.style) : muted
@@ -230,4 +391,4 @@ function defineTextField<
   })
 }
 
-export { defineTextField, fieldApi, fieldState, limitedText, takesFieldKeys }
+export { type CursorProposal, defineTextField, fieldApi, fieldState, limitedText, takesFieldKeys }
