@@ -542,7 +542,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     // Not drawn in the last frame: it starts over.
     if (!instance || instance.core.generation < frame.generation - 1) {
       instance = create(id, frame, props)
-      instances.set(key, instance)
+      // A frame drawn once and dropped keeps nothing: a printed block's parts go with it.
+      if (!frame.once) {
+        instances.set(key, instance)
+      }
     }
     const { core } = instance
     core.props = props

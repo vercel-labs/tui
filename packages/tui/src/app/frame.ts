@@ -276,6 +276,11 @@ interface Frame {
   focused: string
   /** @internal Tells frames apart, for the components drawn in each. */
   serial: number
+  /**
+   * @internal Whether the frame is drawn once and dropped, as a printed block's is: the components
+   * drawn in it keep nothing for a frame that comes again.
+   */
+  once: boolean
   /** @internal Counts the frames drawn. */
   generation: number
   /** @internal The components drawn this frame, by id. */
@@ -368,6 +373,7 @@ function createFrame(
     focusables: [],
     focused: "",
     serial: serials++,
+    once: false,
     generation: 0,
     seen: new Set(),
     suffixes: new Map(),

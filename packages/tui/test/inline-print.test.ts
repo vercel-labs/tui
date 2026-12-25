@@ -1,10 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import v8 from "node:v8"
+import vm from "node:vm"
 import { createFrame, type Frame } from "../src/app/frame.ts"
 import { type Cells, createCells } from "../src/cells/cells.ts"
 import { createRenderer } from "../src/cells/renderer.ts"
 import { createStyles, type Styles } from "../src/cells/style.ts"
 import {
+  Button,
+  CheckboxGroup,
   createTestApp,
   runApp,
   text,
@@ -23,6 +27,13 @@ function block(styles: Styles, columns: number, lines: string[], style = 0): Cel
     text(frame, 0, y, lines[y] ?? "", style)
   }
   return cells
+}
+
+/** A button drawn at the top left of a frame, on the surface it rests on. */
+function button(frame: Frame) {
+  Button.Root(frame, { id: "ok", label: "OK" }, (root) =>
+    Button.Content(root, { x: 0, y: 0, columns: 10, rows: 1 }),
+  )
 }
 
 /** A terminal that keeps what it was written, as an inline app needs one. */
@@ -180,6 +191,67 @@ test("a full-screen app has no scrollback and takes the screen's rows", () => {
   } finally {
     app.stop()
   }
+})
+
+test("a printed component draws on the app's surface, as the frame does", () => {
+  const stream = fakeTerminal(24, 6)
+  let showsButton = true
+  const app = runApp({
+    output: stream.output,
+    input: stream.input,
+    colors: "truecolor",
+    rows: 2,
+    view: (frame) => (showsButton ? button(frame) : text(frame, 0, 0, "frame")),
+  })
+  try {
+    // The terminal says what its background is: an "auto" surface is a tint of it.
+    stream.send("\x1b]11;rgb:1010/1010/1010\x1b\\")
+    app.settle()
+    const shades = stream.text().match(/48;2;[0-9]+;[0-9]+;[0-9]+/g) ?? []
+    assert.ok(shades.length > 0, "the frame draws its surface")
+    const shade = shades[shades.length - 1] ?? ""
+    // The frame rests nothing on the surface now, so only the block can draw it.
+    showsButton = false
+    app.settle()
+    const before = stream.text().length
+    app.print(1, button)
+    const printed = stream.text().slice(before)
+    assert.ok(
+      printed.includes(shade),
+      `the printed block draws the frame's surface, ${shade}: ${printed}`,
+    )
+  } finally {
+    app.stop()
+  }
+})
+
+test("printing a component over and over does not keep its frames", () => {
+  // The gc hook is a Node.js flag's global, not part of the typed program.
+  v8.setFlagsFromString("--expose-gc")
+  const collect = vm.runInNewContext("gc") as () => void
+  const app = createTestApp({
+    columns: 40,
+    rows: 2,
+    view: (frame) => text(frame, 0, 0, "> "),
+  })
+  const items = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ]
+  const print = () =>
+    app.print(2, (frame) => {
+      CheckboxGroup.Root(frame, { items }, (root) => CheckboxGroup.Content(root, frame.rect))
+      text(frame, 0, 0, "printed")
+    })
+  print()
+  collect()
+  const before = process.memoryUsage().heapUsed
+  for (let count = 0; count < 2000; count++) {
+    print()
+  }
+  collect()
+  const growth = process.memoryUsage().heapUsed - before
+  assert.ok(growth < 4 * 1024 * 1024, `retained ${(growth / 1024 / 1024).toFixed(1)} MiB`)
 })
 
 test("the test app keeps what it printed as its scrollback", () => {

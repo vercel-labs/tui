@@ -323,17 +323,23 @@ function blockLines(cells: Cells) {
 
 /**
  * A block of cells to print above these frames: `rows` of them at `columns`, drawn by `view` in
- * the app's styles, theme, glyphs and spacing, so a printed line looks like the frame's.
+ * the app's styles, theme, glyphs and spacing, so a printed line looks like the frame's. It takes
+ * the app's background and surface tint too, so a raised component draws on the same surface.
  */
 function printedCells(
   styles: Styles,
-  shown: { theme: Theme; glyphs: Glyphs; spacing: Spacing },
+  shown: Frame,
   columns: number,
   rows: number,
   view: (frame: Frame) => void,
 ) {
   const cells = createCells(columns, rows)
   const frame = createFrame(cells, styles, () => {}, shown.theme, shown.glyphs, shown.spacing)
+  frame.background = shown.background
+  frame.tint = shown.tint
+  frame.surfaces = shown.surfaces
+  // Drawn once: the components in it keep nothing, and nothing of it is kept.
+  frame.once = true
   view(frame)
   return cells
 }
