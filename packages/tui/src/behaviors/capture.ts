@@ -7,8 +7,11 @@ import type { Key } from "../terminal/keys.ts"
  * it. Call it from a part's `mouse` handler while it takes the press. `handler` gets each
  * report and returns whether it took it; the capture ends after the release reaches it.
  * Losing the terminal's focus ends it, and with `cancelOnEscape` Escape ends it before an
- * open dialog or the app sees the key. `onCancel` runs for either. Starting a capture cancels
- * the one in force first, and gives way to a capture that cancel starts.
+ * open dialog or the app sees the key. `onCancel` runs for either and when a modal opens over the
+ * part, unless an agent step's policy doesn't reach the capture owner: then it ends with no
+ * callback. Starting a capture cancels the one in force first, and gives way to a capture that
+ * cancel starts.
+ * @experimental
  */
 function startCapture(
   frame: Frame,
@@ -17,9 +20,18 @@ function startCapture(
 ) {
   const attempt = (frame.captureId ?? 0) + 1
   frame.captureId = attempt
+  const cancelPrevious = frame.cancelPointer
   const previous = frame.captureEnd
-  if (previous) {
-    previous(true)
+  if (cancelPrevious || previous) {
+    frame.captureEnd = null
+    frame.captureKey = null
+    frame.cancelPointer = undefined
+    frame.captureTrap = ""
+    if (cancelPrevious) {
+      cancelPrevious()
+    } else {
+      previous?.(true)
+    }
     if (frame.captureId !== attempt || frame.captureEnd) {
       return
     }
@@ -39,13 +51,17 @@ function startCapture(
       return
     }
     active = false
-    frame.captureEnd = null
-    frame.captureKey = null
+    if (frame.captureId === attempt) {
+      frame.captureEnd = null
+      frame.captureKey = null
+      frame.cancelPointer = undefined
+      frame.captureTrap = ""
+    }
     if (cancel) {
       onCancel?.()
     }
   }
-  frame.captureKey = (key) => {
+  const captureKey = (key: Key) => {
     if (!active) {
       return 0
     }
@@ -71,6 +87,9 @@ function startCapture(
     }
     return 0
   }
+  frame.captureTrap = frame.pointerTrap
+  frame.cancelPointer = () => end(allowed())
+  frame.captureKey = captureKey
   frame.captureEnd = end
 }
 
@@ -109,6 +128,8 @@ function releasePointer(frame: Frame) {
     return
   }
   frame.captureKey = null
+  frame.cancelPointer = undefined
+  frame.captureTrap = ""
 }
 
 export { capturePointer, installPointerCapture, releasePointer }

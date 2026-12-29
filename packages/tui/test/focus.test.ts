@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  Button,
+  capturePointer,
   createTestApp,
   definePrimitive,
   Dialog,
+  type Frame,
   Input,
   type PrimitiveContext,
   type RootProps,
@@ -545,4 +548,205 @@ test("a non-modal layer that moves the focus gives it back when it closes", () =
   app.frame.redraw()
   app.settle()
   assert.equal(app.focused(), "editor/field", "closing gave the focus back")
+})
+
+test("a dialog inside a dialog keeps Tab in the inner one, which gives the focus back", () => {
+  const state = { inner: false }
+  const app = createTestApp({
+    columns: 26,
+    rows: 8,
+    view: (frame) => {
+      Dialog.Root(frame, { id: "outer", defaultOpen: true }, (outer) =>
+        Dialog.Content(outer, frame.rect, (content) => {
+          const [top, middle, bottom] = split(content.rect, "rows", [1, -1, 1])
+          Input.Root(frame, { id: "before" }, (root) => Input.Field(root, top))
+          Dialog.Root(frame, { id: "inner", open: state.inner }, (inner) =>
+            Dialog.Content(inner, middle, (inside) => {
+              const [first, second] = split(inside.rect, "rows", [1, -1])
+              Input.Root(frame, { id: "first" }, (root) => Input.Field(root, first))
+              Input.Root(frame, { id: "second" }, (root) => Input.Field(root, second))
+            }),
+          )
+          Input.Root(frame, { id: "after" }, (root) => Input.Field(root, bottom))
+        }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "before/field")
+  state.inner = true
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "first/field")
+  app.press("tab")
+  assert.equal(app.focused(), "second/field")
+  app.press("tab")
+  assert.equal(app.focused(), "first/field", "Tab wraps inside the inner dialog")
+  state.inner = false
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "before/field", "the outer dialog gets the focus back")
+  app.press("tab")
+  assert.equal(app.focused(), "after/field", "a part drawn after the inner dialog is back in Tab")
+})
+
+test("a part whose id changes on every draw settles instead of drawing forever", () => {
+  let drawn = 0
+  const app = createTestApp({
+    columns: 12,
+    rows: 1,
+    view: (frame) => {
+      Input.Root(frame, { id: `field-${++drawn}` }, (root) => Input.Field(root, frame.rect))
+    },
+  })
+  assert.equal(app.focused(), "", "the focus is cleared instead of drawing on")
+  assert.ok(drawn < 10, `drew ${drawn} frames`)
+  for (let frame = 0; frame < 50; frame++) {
+    app.frame.redraw()
+    app.settle()
+  }
+  assert.ok(app.frame.primitiveCount < 10, `kept ${app.frame.primitiveCount} instances`)
+})
+
+const press = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}M`
+
+test("a modal that opens over a captured part ends the capture and draws what its cancel changed", () => {
+  let dragging = false
+  let inner = false
+  const Scrub = definePrimitive({
+    name: "scrub",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => ({
+      Root,
+      Content: slot("content", {
+        mouse: (key, part) => {
+          if (key.mouse?.action !== "press") {
+            return false
+          }
+          dragging = true
+          capturePointer(part.frame, () => true, { onCancel: () => (dragging = false) })
+          return true
+        },
+        draw: (content) =>
+          text(content.frame, content.rect.x, content.rect.y, dragging ? "dragging" : "idle"),
+      }),
+    }),
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) => {
+      Dialog.Root(frame, { id: "outer", defaultOpen: true }, (outer) =>
+        Dialog.Content(outer, { ...frame.rect, rows: 4 }, (content) => {
+          const [top, bottom] = split(content.rect, "rows", [1, -1])
+          Scrub.Root(frame, { id: "scrub" }, (root) => Scrub.Content(root, top))
+          Button.Root(frame, { id: "open", onPress: () => (inner = true) }, (root) =>
+            Button.Content(root, bottom),
+          )
+        }),
+      )
+      Dialog.Root(frame, { id: "inner", open: inner }, (dialog) =>
+        Dialog.Content(dialog, { ...frame.rect, y: 4, rows: 2 }),
+      )
+    },
+  })
+  app.input(press(2, 1))
+  assert.ok(app.screen().join("").includes("dragging"), "the press took the pointer")
+  app.press("enter")
+  assert.equal(app.frame.captureKey, null, "the inner modal ends the capture")
+  assert.ok(app.screen().join("").includes("idle"), "the state its cancel changed drew")
+})
+
+test("a part that throws leaves no registration for the parts drawn after it", () => {
+  const Boom = definePrimitive({
+    name: "boom",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => ({
+      Root,
+      Content: slot("content", {
+        focusable: true,
+        trap: true,
+        disabled: true,
+        keys: (key) => key.name === "enter",
+        draw: () => {
+          throw new Error("boom")
+        },
+      }),
+    }),
+  })
+  const app = createTestApp({
+    columns: 12,
+    rows: 2,
+    view: (frame) => {
+      try {
+        Boom.Root(frame, { id: "boom" }, (root) => Boom.Content(root, { ...frame.rect, rows: 1 }))
+      } catch {
+        text(frame, 0, 0, "gone")
+      }
+      Input.Root(frame, { id: "field" }, (root) => Input.Field(root, { ...frame.rect, rows: 1 }))
+    },
+  })
+  assert.equal(app.focused(), "field/field", "the trap it threw out of holds no part back")
+  assert.equal(app.frame.focusables.length, 1, "the part that threw registered none")
+  assert.equal(app.frame.blocked, false, "no block carries over")
+  assert.equal(app.frame.keysHandler, null, "no keys handler carries over")
+})
+
+test("a modal takes none of the keys of the part that draws it", () => {
+  let open = true
+  const Owner = definePrimitive({
+    name: "owner",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => ({
+      Root,
+      Content: slot("content", {
+        keys: (key, content) => {
+          if (key.text !== "x") {
+            return false
+          }
+          open = false
+          content.frame.redraw()
+          return true
+        },
+        draw: (content) => {
+          Panel.Root(content.frame, { id: "panel", open }, (root) =>
+            Panel.Content(root, content.rect),
+          )
+        },
+      }),
+    }),
+  })
+  const app = createTestApp({
+    columns: 12,
+    rows: 2,
+    view: (frame) => Owner.Root(frame, { id: "owner" }, (root) => Owner.Content(root, frame.rect)),
+  })
+  app.press("x")
+  assert.equal(app.frame.layers.length, 1, "the part the modal covers took no key")
+})
+
+const fieldView = (frame: Frame) =>
+  Input.Root(frame, { id: "field" }, (root) => Input.Field(root, frame.rect))
+
+test("each app keeps its own state, and an abandoned app's frame is collected", async () => {
+  const first = createTestApp({ columns: 4, rows: 1, view: fieldView })
+  const second = createTestApp({ columns: 4, rows: 1, view: fieldView })
+  first.type("a")
+  assert.deepEqual([first.screen(), second.screen()], [["a"], [""]], "each keeps its own field")
+  if (typeof globalThis.gc !== "function") {
+    return
+  }
+  const refs: WeakRef<Frame>[] = []
+  for (let app = 0; app < 20; app++) {
+    refs.push(new WeakRef(createTestApp({ columns: 4, rows: 1, view: fieldView }).frame))
+  }
+  await new Promise((resolve) => setImmediate(resolve))
+  globalThis.gc()
+  await new Promise((resolve) => setImmediate(resolve))
+  for (const ref of refs) {
+    assert.equal(ref.deref(), undefined, "an abandoned app's frame was collected")
+  }
 })

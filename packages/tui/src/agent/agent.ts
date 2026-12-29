@@ -326,36 +326,28 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
 
   /** Delivers a step's keys one at a time, judging the component that takes each one. */
   function deliver(step: AgentStep, mayTake: (root: string) => boolean) {
-    // A dialog's own keys run before the focused part, so a key's route is judged by the same
-    // step policy: a component the step doesn't allow doesn't see the key first.
-    const outer = app.frame.keysFirstAllowed
-    app.frame.keysFirstAllowed = mayTake
-    try {
-      if (step.action === "type") {
-        for (const char of step.args.join("")) {
-          if (!mayTake(focusedRoot())) {
-            return "refused"
-          }
-          app.type(char)
-          app.settle()
-        }
-        return ""
-      }
-      for (const shortcut of step.args) {
-        const name = shortcut.split("+").pop() ?? ""
-        if (name === "focus" || name === "blur") {
-          return `not a key an agent can press: "${shortcut}"`
-        }
+    if (step.action === "type") {
+      for (const char of step.args.join("")) {
         if (!mayTake(focusedRoot())) {
           return "refused"
         }
-        app.press(shortcut)
+        app.type(char)
         app.settle()
       }
       return ""
-    } finally {
-      app.frame.keysFirstAllowed = outer
     }
+    for (const shortcut of step.args) {
+      const name = shortcut.split("+").pop() ?? ""
+      if (name === "focus" || name === "blur") {
+        return `not a key an agent can press: "${shortcut}"`
+      }
+      if (!mayTake(focusedRoot())) {
+        return "refused"
+      }
+      app.press(shortcut)
+      app.settle()
+    }
+    return ""
   }
 
   function runHeld(step: AgentStep, entry: AgentEntry | null, mayTake: (root: string) => boolean) {
@@ -382,17 +374,27 @@ function createAgent(app: AgentApp, options: { allow?: (action: AgentAction) => 
     return error
   }
 
-  /** Runs one step as a focus transaction: callbacks stay queued until the policy checks them. */
+  /**
+   * Runs one step as a focus transaction: callbacks stay queued until the policy checks them.
+   * The policy holds for the whole step, so a dialog's own keys, a custom action and the modal
+   * cleanup that follows all judge the component and the capture they reach.
+   */
   function transact(step: AgentStep, entry: AgentEntry | null, mayTake: (root: string) => boolean) {
-    app.frame.beginFocusTransaction()
-    let error = ""
+    const outer = app.frame.keysFirstAllowed
+    app.frame.keysFirstAllowed = mayTake
     try {
-      error = runHeld(step, entry, mayTake)
-    } catch (failure) {
-      app.frame.endFocusTransaction(mayTake, app.settle)
-      throw failure
+      app.frame.beginFocusTransaction()
+      let error = ""
+      try {
+        error = runHeld(step, entry, mayTake)
+      } catch (failure) {
+        app.frame.endFocusTransaction(mayTake, app.settle)
+        throw failure
+      }
+      return app.frame.endFocusTransaction(mayTake, app.settle) ? error : "refused"
+    } finally {
+      app.frame.keysFirstAllowed = outer
     }
-    return app.frame.endFocusTransaction(mayTake, app.settle) ? error : "refused"
   }
 
   function run(step: AgentStep) {

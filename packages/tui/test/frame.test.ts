@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { align, center, type Rect, split } from "../src/index.ts"
+import { align, center, type Rect, split, type SplitSize } from "../src/index.ts"
 
 const rect = (columns: number, rows = 4): Rect => ({ x: 0, y: 0, columns, rows })
 
@@ -265,6 +265,27 @@ test("align on an odd gap keeps every cell inside the parent", () => {
       assert.ok(part.x + part.columns <= parent.x + parent.columns, `${horizontal} ${width} right`)
     }
   }
+})
+
+test("a gap or size that isn't a whole number keeps every rect whole and inside its parent", () => {
+  const parent: Rect = { x: 3, y: 2, columns: 10, rows: 6 }
+  const forms: readonly SplitSize[][] = [
+    [1, 1],
+    [-1, -1],
+    [2.5, -0.5, { grow: 1 }],
+  ]
+  for (const gap of [1000, NaN, Infinity, -Infinity, -4, 1.6]) {
+    for (const form of forms) {
+      for (const part of split(parent, "columns", form, gap)) {
+        const inside = part.x >= parent.x && part.x + part.columns <= parent.x + parent.columns
+        const whole = Number.isInteger(part.x) && Number.isInteger(part.columns)
+        assert.ok(whole && inside, `${JSON.stringify(form)} at gap ${gap}`)
+      }
+    }
+  }
+  assert.deepEqual(sizes(split(rect(12), "columns", [-0.5, -1]), "columns"), [4, 8])
+  assert.deepEqual(sizes(split(rect(10), "columns", [2.7, -1]), "columns"), [2, 8])
+  assert.deepEqual(sizes(split(rect(10), "columns", [NaN, -1]), "columns"), [0, 10])
 })
 
 test("center clips, floors and clamps sizes the way align does", () => {
