@@ -145,6 +145,8 @@ console.log(app.screen().join("\n"))
 
 `markdown.lines(source, columns)` returns the rows for a source at a width. `drawLines(frame, rect, lines, offset?)` draws them, from row `offset`.
 
+By default (`linkAddress: "suffix"`), `[docs](https://example.com)` draws as `docs (https://example.com)`. Pass `{ linkAddress: "none" }` to show only the link text or image alt text. The text stays clickable in terminals that support hyperlinks. Links and images with no text still show their address.
+
 Tables are boxed by default: a border around the table, a rule under the header, and a rule between body rows, so a wrapped cell stays inside its row. The border is included in the width, and a table fits the columns it is drawn in. Pass `{ tables: { border: "open" } }` to keep the earlier open style, with the header rule and `│` separators only.
 
 ```ts

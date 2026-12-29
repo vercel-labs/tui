@@ -39,6 +39,8 @@ interface MarkdownTableOptions {
 interface MarkdownOptions {
   /** How tables are drawn. `"box"` unless set. */
   tables?: MarkdownTableOptions
+  /** Show the address after link text or image alt text. `"suffix"` by default. */
+  linkAddress?: "suffix" | "none"
 }
 
 // What a run of text is, as flags: a style is made once for each mix of them.
@@ -711,10 +713,16 @@ function linkAt(source: string, open: number, label: number, ahead: Ahead) {
 }
 
 /**
- * Draws a link or image: its text links to the address, and the address follows in muted text.
+ * Draws a link or image: its text links to the address, which can follow in muted text.
  * With no text, the address is the linked text. A `#fragment` has no target.
  */
-function emitLink(link: LinkParts, flags: number, out: Piece[], depth: number) {
+function emitLink(
+  link: LinkParts,
+  flags: number,
+  out: Piece[],
+  showSuffix: boolean,
+  depth: number,
+) {
   const { text: label, url } = link
   const linked = url !== "" && !url.startsWith("#")
   if (label === "") {
@@ -726,7 +734,7 @@ function emitLink(link: LinkParts, flags: number, out: Piece[], depth: number) {
     return
   }
   const first = out.length
-  inline(label, flags | LINK, out, depth + 1)
+  inline(label, flags | LINK, out, showSuffix, depth + 1)
   if (!linked) {
     return
   }
@@ -736,7 +744,7 @@ function emitLink(link: LinkParts, flags: number, out: Piece[], depth: number) {
       piece.url = url
     }
   }
-  if (url !== label) {
+  if (showSuffix && url !== label) {
     out.push({ text: ` (${url})`, flags: flags | MUTED })
   }
 }
@@ -746,7 +754,7 @@ function emitLink(link: LinkParts, flags: number, out: Piece[], depth: number) {
  * strikethrough, links and autolinks, and backslash escapes. What doesn't close is text.
  * Nesting is capped: deeper text shows as it is, so hostile input cannot exhaust the stack.
  */
-function inline(source: string, flags: number, out: Piece[], depth = 0) {
+function inline(source: string, flags: number, out: Piece[], showSuffix: boolean, depth = 0) {
   if (depth >= MAX_INLINE_DEPTH) {
     if (source) {
       out.push({ text: source, flags })
@@ -897,7 +905,7 @@ function inline(source: string, flags: number, out: Piece[], depth = 0) {
           flush()
           const added =
             char === "~" ? STRIKE : run === 1 ? EMPHASIS : run === 2 ? STRONG : STRONG | EMPHASIS
-          inline(source.slice(index + run, close), flags | added, out, depth + 1)
+          inline(source.slice(index + run, close), flags | added, out, showSuffix, depth + 1)
           index = close + run
           continue
         }
@@ -912,7 +920,7 @@ function inline(source: string, flags: number, out: Piece[], depth = 0) {
       const link = label >= 0 ? linkAt(source, open, label, ahead) : null
       if (link) {
         flush()
-        emitLink(link, flags, out, depth)
+        emitLink(link, flags, out, showSuffix, depth)
         index = link.end + 1
         continue
       }
@@ -995,14 +1003,6 @@ function paragraphs(lines: readonly string[]) {
 }
 
 /**
- * Turns Markdown into rows of styled text that fit a width, for a chat's messages or a document.
- * It reads what agents write: paragraphs, headings, lists and task lists, quotes, code blocks,
- * tables, rules, and the inline code, strong, emphasis, strikethrough and links in them. A link
- * shows its address after its text. Each source is laid out once for each width it's drawn at.
- * Its styles come from `theme`: pass the frame's, `frame.theme`, to match the app.
- * @experimental
- */
-/**
  * Shrinks columns until their sum fits `room`, keeping every column at or above its floor.
  * The old one-cell-at-a-time loop is equivalent to a water level `cap` plus a partial row of
  * the highest indices, computed here in O(columns * log(widest)) instead of O(columns^2).
@@ -1046,12 +1046,21 @@ function fitWidths(widths: readonly number[], floors: readonly number[], room: n
   return out
 }
 
+/**
+ * Turns Markdown into rows of styled text that fit a width, for a chat's messages or a document.
+ * It reads what agents write: paragraphs, headings, lists and task lists, quotes, code blocks,
+ * tables, rules, and the inline code, strong, emphasis, strikethrough and links in them.
+ * By default, links show their address after their text. Each source is laid out once per width.
+ * Its styles come from `theme`: pass the frame's, `frame.theme`, to match the app.
+ * @experimental
+ */
 function createMarkdown(
   styles: Styles,
   theme: Theme = defaultTheme,
   options: MarkdownOptions = {},
 ) {
   const tableBorder = options.tables?.border ?? "box"
+  const showSuffix = options.linkAddress !== "none"
   const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
   const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
   const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
@@ -1244,7 +1253,7 @@ function createMarkdown(
     const pieces = rows.map((row, at) =>
       Array.from({ length: count }, (_, column) => {
         const out: Piece[] = []
-        inline(row[column] ?? "", at === 0 ? STRONG : 0, out)
+        inline(row[column] ?? "", at === 0 ? STRONG : 0, out, showSuffix)
         return out
       }),
     )
@@ -1408,7 +1417,7 @@ function createMarkdown(
       // Lay the rest out as text, markers and all, so the words still show.
       for (const part of paragraphs(source)) {
         const pieces: Piece[] = []
-        inline(part, 0, pieces)
+        inline(part, 0, pieces, showSuffix)
         append(out, flow(pieces, columns))
       }
       return out
@@ -1481,7 +1490,12 @@ function createMarkdown(
       if (heading) {
         gap()
         const pieces: Piece[] = []
-        inline(heading[2] ?? "", HEADING | ((heading[1] ?? "").length === 1 ? ACCENT : 0), pieces)
+        inline(
+          heading[2] ?? "",
+          HEADING | ((heading[1] ?? "").length === 1 ? ACCENT : 0),
+          pieces,
+          showSuffix,
+        )
         append(out, flow(pieces, columns))
         index++
         continue
@@ -1606,7 +1620,7 @@ function createMarkdown(
       gap()
       for (const part of paragraphs(body)) {
         const pieces: Piece[] = []
-        inline(part, 0, pieces)
+        inline(part, 0, pieces, showSuffix)
         append(out, flow(pieces, columns))
       }
     }

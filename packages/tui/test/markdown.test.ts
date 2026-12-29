@@ -246,6 +246,19 @@ test("an unmatched bracket still ends the address at the first close, as before"
   assert.deepEqual(rows(unbalanced), ["a (https://x.dev/a(b) tail"])
 })
 
+test("linkAddress hides the suffix without losing the link or image target", () => {
+  const source = "**[docs](https://x.dev)** ![logo](https://x.dev/logo.png)"
+  const compact = createMarkdown(styles, undefined, { linkAddress: "none" })
+  const lines = compact.lines(source, 9)
+  assert.deepEqual(rows(lines), ["docs logo"])
+  assert.equal(targetOf(lines, "docs"), "https://x.dev")
+  assert.equal(targetOf(lines, "logo"), "https://x.dev/logo.png")
+  assert.deepEqual(rows(compact.lines("[](https://x.dev)", 80)), ["https://x.dev"])
+
+  const suffix = createMarkdown(styles, undefined, { linkAddress: "suffix" })
+  assert.deepEqual(suffix.lines(source, 80), markdown.lines(source, 80))
+})
+
 test("a link or image with no text shows its address", () => {
   const link = markdown.lines("[](https://x.dev)", 80)
   assert.deepEqual(rows(link), ["https://x.dev"])
