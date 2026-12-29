@@ -3,11 +3,21 @@ import { test } from "node:test"
 import {
   controllable,
   createScroll,
+  createTestApp,
   type Key,
   type KeyName,
   type MouseAction,
   type PrimitiveContext,
+  ScrollArea,
 } from "../src/index.ts"
+import {
+  createScrollState,
+  SCROLL_IGNORED,
+  SCROLL_MOVED,
+  SCROLL_REQUESTED,
+  SCROLL_VETOED,
+  scrollConsumed,
+} from "../src/behaviors/scroll.ts"
 
 function key(
   name: KeyName,
@@ -308,4 +318,139 @@ test("an end anchor keeps the distance to the end as rows arrive", () => {
   assert.equal(scroll.scrollTo(13), true)
   total = 25
   assert.equal(scroll.settle(4), 18)
+})
+
+/** The screen without the scroll bar a `ScrollArea` draws in its last column. */
+function plain(screen: readonly string[]) {
+  return screen.map((line) => line.replace(/[│┃]$/, "").trimEnd())
+}
+
+test("an attempt reports ignored, vetoed, requested or moved", () => {
+  const still = createScrollState({ total: () => 20, offset: held().offset })
+  assert.equal(still.view.settle(5), 0)
+  assert.equal(still.view.scrollTo(0), false)
+  assert.equal(still.lastOutcome(), SCROLL_IGNORED, "already at the row")
+
+  const vetoing = createScrollState({ total: () => 20, offset: owned(10, true).offset })
+  assert.equal(vetoing.view.settle(5), 10)
+  assert.equal(vetoing.view.scrollTo(15), false)
+  assert.equal(vetoing.lastOutcome(), SCROLL_VETOED)
+  assert.equal(vetoing.view.offset(), 10, "a veto leaves the row in view")
+
+  const holding = createScrollState({ total: () => 20, offset: owned(10, false).offset })
+  assert.equal(holding.view.settle(5), 10)
+  assert.equal(holding.view.scrollTo(15), false, "its owner hasn't passed the row back")
+  assert.equal(holding.lastOutcome(), SCROLL_REQUESTED)
+  assert.equal(holding.view.offset(), 10, "so the row in view stays")
+
+  const moving = createScrollState({ total: () => 20, offset: owned(10, false, 15).offset })
+  assert.equal(moving.view.settle(5), 10)
+  assert.equal(moving.view.scrollTo(15), true)
+  assert.equal(moving.lastOutcome(), SCROLL_MOVED)
+
+  assert.deepEqual(
+    [SCROLL_IGNORED, SCROLL_VETOED, SCROLL_REQUESTED, SCROLL_MOVED].map(scrollConsumed),
+    [false, false, true, true],
+    "a moved row or an accepted request takes the event",
+  )
+})
+
+test("boundary input at a sticky end leaves a stale offset alone", () => {
+  const owner = owned(8, false)
+  const scroll = createScrollState({
+    total: () => 20,
+    offset: owner.offset,
+    stickToEnd: () => true,
+  })
+  assert.equal(scroll.view.settle(5), 15, "the end is drawn from a stale offset")
+  assert.equal(owner.offset.get(), 8, "the offset is still the caller's")
+  assert.equal(scroll.view.keys(key("down")), false)
+  assert.equal(scroll.lastOutcome(), SCROLL_IGNORED, "no row is below the drawn one")
+  assert.equal(scroll.view.wheel(wheel("scroll-down"), 3), false)
+  assert.equal(scroll.lastOutcome(), SCROLL_IGNORED, "so the wheel goes on")
+  assert.deepEqual(owner.changes, [], "boundary input writes nothing")
+  assert.equal(scroll.view.keys(key("home")), false)
+  assert.equal(scroll.lastOutcome(), SCROLL_REQUESTED, "Home asks for a row above")
+  assert.equal(scroll.view.offset(), 15, "the drawn row waits for its owner")
+  assert.deepEqual(owner.changes, [{ next: 0, reason: "keyboard" }])
+  assert.equal(scroll.view.scrollToEnd(), false, "the drawn row doesn't move")
+  assert.deepEqual(
+    owner.changes,
+    [
+      { next: 0, reason: "keyboard" },
+      { next: 15, reason: "imperative" },
+    ],
+    "an explicit request syncs the stale offset",
+  )
+})
+
+test("a scroll area at its drawn end lets the wheel and the keys go on", () => {
+  let inner = 0
+  let outer = 0
+  const heard: string[] = []
+  const app = createTestApp({
+    mouse: true,
+    columns: 10,
+    rows: 4,
+    keys: (pressed) => {
+      heard.push(pressed.name)
+      return false
+    },
+    view: (frame) =>
+      ScrollArea.Root(
+        frame,
+        { id: "outer", total: 30, focusable: false, onOffsetChange: (value) => (outer = value) },
+        (outerRoot) =>
+          ScrollArea.Viewport(outerRoot, frame.rect, () => {
+            ScrollArea.Root(
+              frame,
+              {
+                id: "inner",
+                lines: ["a", "b", "c"],
+                offset: inner,
+                stickToEnd: true,
+                onOffsetChange: (value) => (inner = value),
+              },
+              (root) => ScrollArea.Viewport(root, { x: 0, y: 0, columns: 10, rows: 2 }),
+            )
+          }),
+      ),
+  })
+  assert.equal(app.focused(), "inner/viewport")
+  assert.deepEqual(plain(app.screen()).slice(0, 2), ["b", "c"], "the end of a stale offset")
+  app.wheel(1, 1, "down")
+  assert.equal(inner, 0, "the inner view left its stale offset alone")
+  assert.equal(outer, 3, "and the wheel went on to the view around it")
+  app.press("down")
+  app.press("end")
+  assert.deepEqual(heard, ["down", "end"], "no row is below the drawn one")
+  assert.equal(inner, 0, "and the keys left the stale offset alone")
+  app.press("home")
+  assert.deepEqual(heard, ["down", "end"], "Home asked for a row above, so the view took it")
+  assert.equal(inner, 0)
+  assert.deepEqual(plain(app.screen()).slice(0, 2), ["a", "b"])
+  app.press("down")
+  assert.equal(inner, 1, "a row is below the drawn one now")
+})
+
+test("a scroll area whose body draws itself still knows how tall it is", () => {
+  const heard: string[] = []
+  const changes: number[] = []
+  const app = createTestApp({
+    columns: 10,
+    rows: 5,
+    keys: (pressed) => {
+      heard.push(pressed.name)
+      return false
+    },
+    view: (frame) =>
+      ScrollArea.Root(frame, { total: 3, onOffsetChange: (value) => changes.push(value) }, (root) =>
+        ScrollArea.Viewport(root, frame.rect, () => {}),
+      ),
+  })
+  app.press("down")
+  assert.deepEqual(heard, ["down"], "the key went on: all of the content fits")
+  assert.deepEqual(changes, [], "the view asked for no row")
+  app.press("end")
+  assert.deepEqual(heard, ["down", "end"])
 })

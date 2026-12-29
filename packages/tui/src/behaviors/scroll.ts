@@ -1,6 +1,15 @@
 import type { Controllable } from "../primitive/primitive.ts"
 import type { Key, KeyName } from "../terminal/keys.ts"
 
+/** No change asked for: already at the target, an empty viewport, or a key that doesn't scroll. @internal */
+const SCROLL_IGNORED = 0
+/** A change the offset's owner canceled. @internal */
+const SCROLL_VETOED = 1
+/** A request a controlled owner took without passing the row back yet. @internal */
+const SCROLL_REQUESTED = 2
+/** The first row in view moved. @internal */
+const SCROLL_MOVED = 3
+
 /**
  * What a view keeps in place as its content changes: the first row, or its distance from the
  * last possible row.
@@ -114,6 +123,15 @@ function wheelKey(key: Key): Key | null {
       }
 }
 
+/**
+ * Whether an attempt took the event: it moved the first row, or a controlled owner took the
+ * request without passing the row back yet.
+ * @internal
+ */
+function scrollConsumed(outcome: number) {
+  return outcome === SCROLL_REQUESTED || outcome === SCROLL_MOVED
+}
+
 /** @experimental */
 interface ScrollOptions {
   /** How many rows the content has. */
@@ -146,6 +164,15 @@ interface ScrollThumb {
  * @experimental
  */
 function createScroll(options: ScrollOptions) {
+  return createScrollState(options).view
+}
+
+/**
+ * The controller a view runs on: what `createScroll` returns, and the outcome of its last
+ * attempt, for a component that takes an event before its owner passes the row back.
+ * @internal
+ */
+function createScrollState(options: ScrollOptions) {
   /** How many rows were in view when it was last drawn. */
   let rows = 0
   /** The first row drawn, kept across content changes by the anchor. */
@@ -160,6 +187,8 @@ function createScroll(options: ScrollOptions) {
   let reported = 0
   /** The row the next settle must reveal, or -1. */
   let revealAt = -1
+  /** What the last attempt at moving the view did. */
+  let outcome = SCROLL_IGNORED
   const thumbValue: ScrollThumb = { top: 0, height: 0 }
 
   function limitOf(total: number) {
@@ -239,32 +268,33 @@ function createScroll(options: ScrollOptions) {
   }
 
   /**
-   * Scrolls to `offset`, clamped to the content. Returns false when the view didn't move or its
-   * controlled owner canceled the change.
+   * Moves the first row to `offset`, clamped to the content, and reports the transition: ignored
+   * when the drawn row asked for no other, vetoed when the offset's owner canceled it, requested
+   * when a controlled owner took a row it hasn't passed back yet, and moved when the first row in
+   * view changed. It asks whenever the drawn row or the stored offset moves, since `stickToEnd`
+   * draws the end row without storing it; `sync` false leaves a stale offset alone when the drawn
+   * row asked for no other.
    */
-  function scrollTo(
-    offset: number,
-    key: Key | null = null,
-    reason = key === null ? "imperative" : "keyboard",
-  ) {
+  function moveTo(offset: number, key: Key | null, reason: string, sync = true) {
     const before = current()
     const total = options.total()
     const limit = limitOf(total)
     const next = Math.max(0, Math.min(limit, offset))
+    if (!sync && next === before) {
+      return SCROLL_IGNORED
+    }
     const stored = options.offset.get()
-    // `stickToEnd` draws the end row without storing it, so the row drawn can be ahead of the
-    // stored offset: report the target whenever either one moves. Writing the row it already
-    // holds returns false without a veto, and a veto leaves the view where it is.
+    let asked = false
     if (next !== before || next !== stored) {
       const changed = options.offset.set(next, reason, key)
       if (options.offset.canceled?.() === true) {
-        return false
+        return SCROLL_VETOED
       }
       if (!changed && next !== stored) {
-        return false
+        return SCROLL_VETOED
       }
+      asked = true
     }
-    // The owner can answer with a row of its own: leave `given` behind so settling follows it.
     const after = options.offset.get()
     if (after === next) {
       shown = next
@@ -274,85 +304,120 @@ function createScroll(options: ScrollOptions) {
       given = after
     }
     revealAt = -1
-    return current() !== before
+    if (current() !== before) {
+      return SCROLL_MOVED
+    }
+    return asked && next !== before && after !== next ? SCROLL_REQUESTED : SCROLL_IGNORED
+  }
+
+  /**
+   * Scrolls to `offset`, clamped to the content. Returns false when the view didn't move or its
+   * controlled owner canceled the change.
+   */
+  function scrollTo(
+    offset: number,
+    key: Key | null = null,
+    reason = key === null ? "imperative" : "keyboard",
+  ) {
+    outcome = moveTo(offset, key, reason)
+    return outcome === SCROLL_MOVED
+  }
+
+  /** Moves for a key or wheel input, leaving a stale offset alone when the drawn row is asked for. */
+  function inputTo(offset: number, key: Key, reason: string) {
+    outcome = moveTo(offset, key, reason, false)
+    return outcome === SCROLL_MOVED
+  }
+
+  /** Records an attempt that asked for nothing, and reports it as one that didn't move. */
+  function ignored() {
+    outcome = SCROLL_IGNORED
+    return false
   }
 
   return {
-    /** Settles the first row for a view `viewportRows` tall and returns it. */
-    settle,
-    /** The first row in view. */
-    offset: current,
-    /** Reveals an item on the next settle, even when it didn't move the highlight. */
-    reveal(index: number) {
-      revealAt = index < 0 ? -1 : index
+    view: {
+      /** Settles the first row for a view `viewportRows` tall and returns it. */
+      settle,
+      /** The first row in view. */
+      offset: current,
+      /** Reveals an item on the next settle, even when it didn't move the highlight. */
+      reveal(index: number) {
+        revealAt = index < 0 ? -1 : index
+      },
+      /** Scrolls so an item is visible now, and returns the first row in view. */
+      scrollToIndex(index: number, viewportRows?: number) {
+        const height = viewportRows === undefined ? rows : Math.max(0, Math.floor(viewportRows))
+        const start = settle(height)
+        if (index < 0) {
+          return start
+        }
+        const next = scrollIntoView(start, index, height, options.total())
+        if (next !== start) {
+          scrollTo(next, null, "imperative")
+        }
+        return current()
+      },
+      /** Scrolls so `offset` is the first row in view, clamped to the content. */
+      scrollTo,
+      /** Scrolls to the first row. */
+      scrollToStart() {
+        return scrollTo(0, null, "imperative")
+      },
+      /** Scrolls to the last page: the newest row of a log. */
+      scrollToEnd() {
+        return scrollTo(options.total(), null, "imperative")
+      },
+      /** Whether the first row is in view. */
+      isAtStart() {
+        return current() === 0
+      },
+      /** Whether the last row is in view. */
+      isAtEnd() {
+        return current() >= limitOf(options.total())
+      },
+      /** What a key does to the view: arrows by a row, page keys by a page, End to the end. */
+      keys(key: Key) {
+        const next = scrollByKey(current(), key, rows, options.total())
+        return next === null ? ignored() : inputTo(next, key, "keyboard")
+      },
+      /**
+       * What a wheel report does: `wheelRows` rows, or one row as an arrow when `wheelAsArrows`
+       * is set. Returns false at a boundary, so the wheel can bubble to an outer view.
+       */
+      wheel(key: Key, fallbackStep: number) {
+        const ticks = wheelSteps(key)
+        if (ticks === 0) {
+          return ignored()
+        }
+        if (options.wheelAsArrows?.() === true) {
+          return inputTo(current() + ticks, key, "wheel")
+        }
+        const step = options.wheelRows ? options.wheelRows() : fallbackStep
+        return inputTo(wheelOffset(current(), ticks, rows, options.total(), step), key, "wheel")
+      },
+      /**
+       * The scrollbar thumb in viewport rows, or null when the content fits. The returned object
+       * is reused: read `top` and `height` before the next call. It settles the view even when
+       * the content fits, so a view that draws itself still knows how tall it is.
+       */
+      thumb(viewportRows: number) {
+        const height = Math.max(0, Math.floor(viewportRows))
+        const offset = settle(height)
+        const total = options.total()
+        if (total <= height) {
+          return null
+        }
+        const most = total - height
+        const size = Math.max(1, Math.round((height * height) / total))
+        thumbValue.top = most === 0 ? 0 : Math.max(0, Math.round(((height - size) * offset) / most))
+        thumbValue.height = size
+        return thumbValue
+      },
     },
-    /** Scrolls so an item is visible now, and returns the first row in view. */
-    scrollToIndex(index: number, viewportRows?: number) {
-      const height = viewportRows === undefined ? rows : Math.max(0, Math.floor(viewportRows))
-      const start = settle(height)
-      if (index < 0) {
-        return start
-      }
-      const next = scrollIntoView(start, index, height, options.total())
-      if (next !== start) {
-        scrollTo(next, null, "imperative")
-      }
-      return current()
-    },
-    /** Scrolls so `offset` is the first row in view, clamped to the content. */
-    scrollTo,
-    /** Scrolls to the first row. */
-    scrollToStart() {
-      return scrollTo(0, null, "imperative")
-    },
-    /** Scrolls to the last page: the newest row of a log. */
-    scrollToEnd() {
-      return scrollTo(options.total(), null, "imperative")
-    },
-    /** Whether the first row is in view. */
-    isAtStart() {
-      return current() === 0
-    },
-    /** Whether the last row is in view. */
-    isAtEnd() {
-      return current() >= limitOf(options.total())
-    },
-    /** What a key does to the view: arrows by a row, page keys by a page, End to the end. */
-    keys(key: Key) {
-      const next = scrollByKey(current(), key, rows, options.total())
-      return next === null ? false : scrollTo(next, key, "keyboard")
-    },
-    /**
-     * What a wheel report does: `wheelRows` rows, or one row as an arrow when `wheelAsArrows`
-     * is set. Returns false at a boundary, so the wheel can bubble to an outer view.
-     */
-    wheel(key: Key, fallbackStep: number) {
-      const ticks = wheelSteps(key)
-      if (ticks === 0) {
-        return false
-      }
-      if (options.wheelAsArrows?.() === true) {
-        return scrollTo(current() + ticks, key, "wheel")
-      }
-      const step = options.wheelRows ? options.wheelRows() : fallbackStep
-      return scrollTo(wheelOffset(current(), ticks, rows, options.total(), step), key, "wheel")
-    },
-    /**
-     * The scrollbar thumb in viewport rows, or null when the content fits. The returned object
-     * is reused: read `top` and `height` before the next call.
-     */
-    thumb(viewportRows: number) {
-      const height = Math.max(0, Math.floor(viewportRows))
-      const total = options.total()
-      if (total <= height) {
-        return null
-      }
-      const offset = settle(height)
-      const most = total - height
-      const size = Math.max(1, Math.round((height * height) / total))
-      thumbValue.top = most === 0 ? 0 : Math.max(0, Math.round(((height - size) * offset) / most))
-      thumbValue.height = size
-      return thumbValue
+    /** What the last `scrollTo`, `keys` or `wheel` did, for a component that takes an event. */
+    lastOutcome() {
+      return outcome
     },
   }
 }
@@ -360,7 +425,13 @@ function createScroll(options: ScrollOptions) {
 export {
   anchoredOffset,
   createScroll,
+  createScrollState,
+  SCROLL_IGNORED,
+  SCROLL_MOVED,
+  SCROLL_REQUESTED,
+  SCROLL_VETOED,
   scrollByKey,
+  scrollConsumed,
   scrollIntoView,
   type ScrollAnchor,
   type ScrollOptions,
