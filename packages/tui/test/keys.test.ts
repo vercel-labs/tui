@@ -73,6 +73,22 @@ test("a newline says which byte it came from", () => {
   assert.equal(read("\r")[0]?.newline, undefined, "Enter isn't a newline")
 })
 
+test("CRLF in one read is a single Enter", () => {
+  assert.deepEqual(read("\r\n"), read("\r"))
+  assert.deepEqual(names("a\r\n\r\n\n"), ["char", "enter", "enter", "newline"])
+})
+
+test("the application keypad sends digits and Enter as SS3 sequences", () => {
+  for (const [digit, final] of Array.from("pqrstuvwxy").entries()) {
+    assert.deepEqual(read(`\x1bO${final}`), read(String(digit)))
+  }
+  assert.deepEqual(read("\x1bOM"), read("\r"))
+  const reader = createKeyReader()
+  assert.deepEqual(reader.read("\x1bO"), [])
+  assert.deepEqual(reader.read("u"), read("5"))
+  assert.deepEqual(read("\x1b[p\x1b[M"), read("pM"), "CSI finals keep their meaning")
+})
+
 test("a held ESC O that times out is Alt+Shift+O", () => {
   const reader = createKeyReader()
   assert.deepEqual(reader.read("\x1bO"), [], "an SS3 introducer waits for its rest")

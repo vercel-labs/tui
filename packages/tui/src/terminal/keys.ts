@@ -400,6 +400,17 @@ function csiKey(params: string, final: string): Key | null {
   return name ? key(name, "", modifiers, event) : null
 }
 
+function ss3Key(final: string) {
+  if (final === "M") {
+    return key("enter")
+  }
+  const digit = "pqrstuvwxy".indexOf(final)
+  if (digit >= 0) {
+    return key("char", KEYPAD_TEXT[digit])
+  }
+  return csiKey("", final)
+}
+
 /** A keystroke or a paste: not a reply, a release, a modifier alone, or the focus. */
 function isTyped(item: Key) {
   if (item.event === "release") {
@@ -591,7 +602,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
           }
         }
         const symbol = chunk[at + 1]
-        if (symbol === "[" || symbol === "O") {
+        if (symbol === "[" || symbol === SS3) {
           let end = at + 2
           while (
             end < chunk.length &&
@@ -615,7 +626,11 @@ function createKeyReader(options: KeyReaderOptions = {}) {
             index = end
             continue
           }
-          const parsed = csiKey(chunk.slice(at + 2, end), chunk[end] ?? "")
+          const final = chunk[end] ?? ""
+          const parsed =
+            symbol === SS3 && end === at + 2
+              ? ss3Key(final)
+              : csiKey(chunk.slice(at + 2, end), final)
           if (parsed) {
             if (alt) {
               parsed.alt = true
@@ -661,7 +676,7 @@ function createKeyReader(options: KeyReaderOptions = {}) {
       const code = chunk.charCodeAt(index)
       if (code < 0x20 || code === 0x7f) {
         keys.push(controlKey(code, false))
-        index += 1
+        index += code === 0x0d && chunk[index + 1] === "\n" ? 2 : 1
         continue
       }
       const point = chunk.codePointAt(index) ?? code
