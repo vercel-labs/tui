@@ -22,7 +22,7 @@ import { typecheckCommand } from "../src/cli/check.ts"
 import { scaffold } from "../src/cli/init.ts"
 import { doctorReport, programVersion } from "../src/cli/doctor.ts"
 import { outputWriter } from "../src/cli/text.ts"
-import { findScriptc } from "../src/cli/scriptc.ts"
+import { findScriptc, SCRIPTC_VERSION } from "../src/cli/scriptc.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const packageRoot = resolve(here, "..")
@@ -724,6 +724,14 @@ test("doctor --json reports the compiler, toolchain, and project", { skip: !posi
   assert.match(report.toolchain.linker, /ld\.lld 18\.1\.0/)
   assert.equal(report.project.moduleType, true)
   assert.equal(report.project.entry, "app.ts")
+})
+
+test("doctor distinguishes the selected compiler from the version tui was tested with", () => {
+  const directory = project("doctor-version")
+  const compiler = join(directory, "scriptc.mjs")
+  writeFileSync(compiler, 'console.log("1.2.3")\n')
+  const result = cli(["doctor"], { cwd: directory, env: { TUI_SCRIPTC: compiler } })
+  assert.ok(result.stdout.includes(`1.2.3 (tested with ${SCRIPTC_VERSION})`), result.stdout)
 })
 
 test("doctor prints a project name without its control characters", { skip: !posix }, () => {

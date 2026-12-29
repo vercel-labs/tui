@@ -50,7 +50,7 @@ $ cd my-app
 $ npm install
 ```
 
-`npx tui init` writes `app.ts` and `package.json`, with `tui` as a dependency and a pinned `scriptc` for native builds. To start from an example, pass its name: `npx tui init my-app --example dashboard`.
+`npx tui init` writes `app.ts` and lists `tui` as a dependency in `package.json`. To start from an example, run `npx tui init my-app --example dashboard`.
 
 ## Build an app
 

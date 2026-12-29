@@ -32,7 +32,7 @@ Writes `app.ts` and `package.json` to the directory, which defaults to the curre
 | `check` | `tui check`   |
 | `start` | `tui run`     |
 
-The manifest lists `tui` as a dependency and pins `scriptc` as a development dependency. `src/app.ts`, `src/index.ts`, `index.ts`, and `main.ts` are found when the project does not use `app.ts`.
+The manifest lists `tui` as a dependency. When you run `npm install`, npm also installs `scriptc` as a dependency of `tui`.
 
 | Option             | Description                     |
 | ------------------ | ------------------------------- |
@@ -115,13 +115,13 @@ A project does not need `typescript` installed to run `check`. scriptc typecheck
 $ npx tui doctor [--json]
 ```
 
-Reports the versions in use and the state of the project. It checks the compiler, the native toolchain, and the project, and exits with code 1 when a required check fails.
+Reports the versions in use and the state of the project. It checks the compiler, the native toolchain, and the project, and exits with code 1 when a required check fails. The `scriptc` line shows the compiler version in use and the version tui was tested with.
 
 ```text
 tui doctor
 
   tui        0.4.1
-  scriptc    0.6.0 (pinned 0.6.0)
+  scriptc    0.6.0 (tested with 0.6.0)
              /path/to/node_modules/scriptc/bin/scriptc.exe
   Node.js    v24.24.0
   Toolchain  clang 21.1.8, ld.lld 21.1.8 (linux-x64)

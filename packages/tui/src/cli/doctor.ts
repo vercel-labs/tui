@@ -230,7 +230,7 @@ function printReport(report: ReturnType<typeof doctorReport>) {
   const download = report.scriptc.download ? ", downloaded on first build" : ""
   lines.push([
     "scriptc",
-    `${printable(scriptcVersionText)} (pinned ${report.scriptc.expected}${download})`,
+    `${printable(scriptcVersionText)} (tested with ${report.scriptc.expected}${download})`,
   ])
   if (report.scriptc.path) {
     lines.push(["", printable(report.scriptc.path)])

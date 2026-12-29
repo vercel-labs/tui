@@ -13,7 +13,7 @@ import {
 import { jsonWriter, outputWriter } from "./text.ts"
 import { hostPackageName, provisionToolchain, type Registry } from "./toolchain.ts"
 
-// The compiler release a new project gets pinned to, and the one this command was tested against.
+// The compiler release this command was tested against.
 const SCRIPTC_VERSION = "0.6.0"
 // scriptc 0.5's bin is a shell stub until its install script copies the compiler in, about 455
 // bytes. scriptc 0.6 ships a launcher instead, which materializes the compiler on first use.
