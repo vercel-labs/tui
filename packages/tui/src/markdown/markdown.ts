@@ -105,6 +105,46 @@ function cellsOf(line: string) {
 }
 
 /**
+ * An ATX heading's level and content, or `null`. Hand-written so a whitespace-heavy line is
+ * scanned once, and a closing `#` sequence is stripped only when a space or tab precedes it.
+ */
+function headingOf(line: string) {
+  let at = 0
+  while (at < 3 && line[at] === " ") {
+    at++
+  }
+  const hashes = at
+  while (at < line.length && at - hashes <= 6 && line[at] === "#") {
+    at++
+  }
+  const level = at - hashes
+  if (level < 1 || level > 6) {
+    return null
+  }
+  if (at < line.length && line[at] !== " " && line[at] !== "\t") {
+    return null
+  }
+  while (at < line.length && (line[at] === " " || line[at] === "\t")) {
+    at++
+  }
+  let end = line.length
+  while (end > at && (line[end - 1] === " " || line[end - 1] === "\t")) {
+    end--
+  }
+  let close = end
+  while (close > at && line[close - 1] === "#") {
+    close--
+  }
+  if (close < end && (close === at || line[close - 1] === " " || line[close - 1] === "\t")) {
+    end = close
+    while (end > at && (line[end - 1] === " " || line[end - 1] === "\t")) {
+      end--
+    }
+  }
+  return { level, text: line.slice(at, end) }
+}
+
+/**
  * Whether a line is one complete HTML open or closing tag, with nothing else on it: CommonMark's
  * seventh HTML block kind. Hand-written so a malformed, whitespace-heavy tag is scanned once.
  */
@@ -1053,7 +1093,6 @@ function createMarkdown(
 ) {
   const tableBorder = options.tables?.border ?? "box"
   const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-  const HEADING_LINE = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$/
   const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
   const QUOTE_LINE = /^ {0,3}> ?(.*)$/
   const ITEM = /^( {0,12})([-*+]|\d{1,9}[.)])(\s+(.*))?$/
@@ -1477,11 +1516,11 @@ function createMarkdown(
         }
         continue
       }
-      const heading = HEADING_LINE.exec(line)
+      const heading = headingOf(line)
       if (heading) {
         gap()
         const pieces: Piece[] = []
-        inline(heading[2] ?? "", HEADING | ((heading[1] ?? "").length === 1 ? ACCENT : 0), pieces)
+        inline(heading.text, HEADING | (heading.level === 1 ? ACCENT : 0), pieces)
         append(out, flow(pieces, columns))
         index++
         continue
@@ -1592,7 +1631,7 @@ function createMarkdown(
         if (
           !next.trim() ||
           FENCE.test(next) ||
-          HEADING_LINE.test(next) ||
+          headingOf(next) !== null ||
           QUOTE_LINE.test(next) ||
           RULE.test(next) ||
           ITEM.test(next) ||

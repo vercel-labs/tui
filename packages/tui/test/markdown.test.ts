@@ -30,6 +30,38 @@ test("paragraphs wrap and join their lines; blocks are a row apart", () => {
   assert.deepEqual(render("# Title\nText\n\n---"), ["Title", "", "Text", "", "─".repeat(40)])
 })
 
+test("headings keep literal hashes and ignore invalid opening markers", () => {
+  const h1 = styleOf(markdown.lines("# Title", 40), "Title")
+  const h2 = styleOf(markdown.lines("## Sub", 40), "Sub")
+  assert.notEqual(h1, 0)
+  assert.notEqual(h2, 0)
+
+  assert.deepEqual(render("# C#"), ["C#"])
+  assert.equal(styleOf(markdown.lines("# C#", 40), "C#"), h1)
+  assert.deepEqual(render("## F#"), ["F#"])
+  assert.equal(styleOf(markdown.lines("## F#", 40), "F#"), h2)
+  assert.deepEqual(render("## F# ##"), ["F#"])
+  assert.deepEqual(render("# foo \\#"), ["foo #"])
+  assert.deepEqual(render("## Title ##   "), ["Title"])
+  assert.deepEqual(render("#\tTitle\t#\t"), ["Title"])
+  assert.deepEqual(render("   ###### Six"), ["Six"])
+  assert.deepEqual(render("# 你好😀 #"), ["你好😀"])
+  assert.deepEqual(render("#"), [""])
+  assert.deepEqual(render("## ###"), [""])
+
+  assert.deepEqual(render("#######"), ["#######"])
+  assert.equal(styleOf(markdown.lines("#######", 40), "#######"), 0)
+  assert.deepEqual(render("####### foo"), ["####### foo"])
+  assert.equal(styleOf(markdown.lines("####### foo", 40), "####### foo"), 0)
+  assert.deepEqual(render("#hashtag"), ["#hashtag"])
+  assert.equal(styleOf(markdown.lines("#hashtag", 40), "#hashtag"), 0)
+  assert.deepEqual(render("    # Indented"), ["# Indented"])
+  assert.equal(styleOf(markdown.lines("    # Indented", 40), "# Indented"), 0)
+
+  assert.deepEqual(render("para\n# C#"), ["para", "", "C#"])
+  assert.deepEqual(render("para\n#######"), ["para #######"])
+})
+
 test("inline code, strong, emphasis, strikethrough, links, and escapes", () => {
   const lines = markdown.lines(
     "Run `pnpm test` **now**, _please_, ~~not~~ [docs](https://example.com) \\*a\\* snake_case_name",
@@ -458,6 +490,19 @@ test("a whitespace-heavy table divider is tested once", () => {
     "|x\n" + " ".repeat(80_000),
     "|x\n-" + " ".repeat(80_000) + "x",
     "|a|\n|:-:|\n" + "|x|\n".repeat(20_000),
+  ]
+  for (const source of shapes) {
+    timedRender(source)
+  }
+})
+
+test("a whitespace-heavy heading is parsed once", () => {
+  const shapes = [
+    "# a" + " ".repeat(40_000) + "#x",
+    "# " + "#".repeat(40_000) + "x",
+    "para\n# a" + " ".repeat(40_000) + "#x",
+    "# a" + " ".repeat(40_000) + "#".repeat(40_000) + " ".repeat(40_000),
+    "#".repeat(40_000) + " x",
   ]
   for (const source of shapes) {
     timedRender(source)
