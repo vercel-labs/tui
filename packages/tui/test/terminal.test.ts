@@ -792,3 +792,22 @@ test("a restore during an ignored suspend does not restart the app", async () =>
     process.kill = original
   }
 })
+
+test("restore removes default stdin and stdout listeners so repeated binds do not leak", () => {
+  const originalWrite = process.stdout.write
+  process.stdout.write = (() => true) as typeof process.stdout.write
+  try {
+    const beforeIn = process.stdin.listenerCount("data")
+    const beforeOut = process.stdout.listenerCount("resize")
+    for (let i = 0; i < 3; i++) {
+      const terminal = bindTerminal({ onKey: () => {}, plain: false })
+      assert.equal(process.stdin.listenerCount("data"), beforeIn + 1)
+      assert.equal(process.stdout.listenerCount("resize"), beforeOut + 1)
+      terminal.restore()
+      assert.equal(process.stdin.listenerCount("data"), beforeIn)
+      assert.equal(process.stdout.listenerCount("resize"), beforeOut)
+    }
+  } finally {
+    process.stdout.write = originalWrite
+  }
+})
