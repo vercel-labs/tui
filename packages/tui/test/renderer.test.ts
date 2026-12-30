@@ -40,6 +40,20 @@ test("the first frame draws everything; the next only what changed", () => {
   assert.equal(text(renderer.render(cells)), "\x1b[?2026h\x1b[?25l\x1b[?2026l", "nothing changed")
 })
 
+test("a short gap in another style is skipped when the same style resumes", () => {
+  const styles = createStyles()
+  const accent = styles.style({ fg: "#3291ff" })
+  const cells = createCells(5, 1)
+  const renderer = createRenderer(styles)
+  write(cells, 0, 0, "1   2")
+  write(cells, 1, 0, " | ", accent)
+  renderer.render(cells)
+  write(cells, 0, 0, "3")
+  write(cells, 4, 0, "4")
+  const update = text(renderer.render(cells))
+  assert.ok(update.includes("3\x1b[1;5H4"), update)
+})
+
 test("the cursor's shape is written when it changes, and given back on leave", () => {
   const renderer = createRenderer(createStyles())
   const cells = createCells(10, 3)
