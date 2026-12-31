@@ -189,9 +189,9 @@ function rangeKey(value: number, key: Key, min: number, max: number, step: numbe
   } else if (key.name === "end") {
     next = high
   } else if (key.name === "pageup") {
-    next = current - size * 10
-  } else if (key.name === "pagedown") {
     next = current + size * 10
+  } else if (key.name === "pagedown") {
+    next = current - size * 10
   } else {
     return null
   }

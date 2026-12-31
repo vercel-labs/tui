@@ -415,8 +415,12 @@ test("a slider steps, jumps to either end, and clamps", () => {
   app.press("right")
   assert.equal(app.screen()[0], track(29, 0, "10"))
   app.press("pageup")
-  assert.equal(app.screen()[0], track(0, 30, "0"))
-  assert.deepEqual(values, [4, 5, 10, 0])
+  assert.equal(app.screen()[0], track(29, 0, "10"), "PageUp at the maximum stays")
+  app.press("pagedown")
+  assert.equal(app.screen()[0], track(0, 30, "0"), "PageDown moves down ten steps")
+  app.press("pageup")
+  assert.equal(app.screen()[0], track(29, 0, "10"), "PageUp moves up ten steps")
+  assert.deepEqual(values, [4, 5, 10, 0, 10])
 })
 
 test("a slider sets its value from a click on the track, and a controlled one stays", () => {
