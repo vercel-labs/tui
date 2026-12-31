@@ -224,6 +224,27 @@ test("a chart draws each series as a line, with the axis labeled by the top and 
   assert.equal(app.frame.cells.styles[3], styles[1])
 })
 
+test("a chart aligns formatted labels in terminal columns", () => {
+  const chart = createChart()
+  const draw = (columns: number, high: string) =>
+    createTestApp({
+      columns,
+      rows: 2,
+      view: (frame) =>
+        chart.draw(frame, frame.rect, {
+          series: [],
+          format: (value) => (value === 1 ? high : "e\u0301"),
+        }),
+    })
+  assert.deepEqual(draw(8, "上限").screen(), ["上限┤", "   e\u0301┤"])
+  assert.deepEqual(draw(6, "上限").screen(), ["", ""])
+  const app = draw(8, "Ω")
+  assert.deepEqual(app.screen(), ["Ω┤", "e\u0301┤"])
+  app.frame.cells.ambiguousWidth = 2
+  app.frame.redraw()
+  assert.deepEqual(app.screen(), ["Ω┤", " e\u0301┤"])
+})
+
 test("a chart with nothing to show, or one value, still draws its axis", () => {
   const chart = createChart()
   const app = createTestApp({

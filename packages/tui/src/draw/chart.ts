@@ -1,6 +1,7 @@
 import { type Frame, text } from "../app/frame.ts"
 import { type Rect, setCell } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
+import { widthOf } from "../text/text.ts"
 import { createCanvas } from "./canvas.ts"
 
 const BRAILLE = 0x2800
@@ -67,14 +68,16 @@ function createChart() {
     const format = options.format ?? formatValue
     const top = format(max)
     const bottom = format(min)
-    const gutter = Math.max(top.length, bottom.length)
+    const topWidth = widthOf(top, frame.cells.ambiguousWidth)
+    const bottomWidth = widthOf(bottom, frame.cells.ambiguousWidth)
+    const gutter = Math.max(topWidth, bottomWidth)
     const labeled = rect.columns > gutter + 2 && rect.rows > 1
     const left = labeled ? gutter + 1 : 0
     const area = { x: rect.x + left, y: rect.y, columns: rect.columns - left, rows: rect.rows }
     if (labeled) {
       const muted = frame.styles.style(frame.theme.muted)
-      text(frame, rect.x + gutter - top.length, rect.y, top, muted, rect)
-      text(frame, rect.x + gutter - bottom.length, rect.y + rect.rows - 1, bottom, muted, rect)
+      text(frame, rect.x + gutter - topWidth, rect.y, top, muted, rect)
+      text(frame, rect.x + gutter - bottomWidth, rect.y + rect.rows - 1, bottom, muted, rect)
       for (let row = 0; row < rect.rows; row++) {
         const tick = row === 0 || row === rect.rows - 1
         setCell(frame.cells, rect.x + gutter, rect.y + row, tick ? TICK : AXIS, muted)
