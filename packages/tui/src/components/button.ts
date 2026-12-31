@@ -54,16 +54,19 @@ function createButton() {
       function drawButton(part: ButtonPart) {
         const theme = part.theme
         const { buttonStart, buttonEnd } = part.glyphs
+        const ambiguous = part.frame.cells.ambiguousWidth
         const pad = " ".repeat(part.spacing.padding)
         const label = truncate(
           part.props.label ?? "",
           Math.max(
             0,
             part.rect.columns -
-              widthOf(buttonStart) -
-              widthOf(buttonEnd) -
+              widthOf(buttonStart, ambiguous) -
+              widthOf(buttonEnd, ambiguous) -
               part.spacing.padding * 2,
           ),
+          "…",
+          ambiguous,
         )
         const base =
           part.props.disabled === true
@@ -77,11 +80,11 @@ function createButton() {
           part.rect.x,
           part.rect.y,
           // On a surface the fill says it's a button: the brackets leave their room empty.
-          (part.raised ? " ".repeat(widthOf(buttonStart)) : buttonStart) +
+          (part.raised ? " ".repeat(widthOf(buttonStart, ambiguous)) : buttonStart) +
             pad +
             label +
             pad +
-            (part.raised ? " ".repeat(widthOf(buttonEnd)) : buttonEnd),
+            (part.raised ? " ".repeat(widthOf(buttonEnd, ambiguous)) : buttonEnd),
           style,
           part.rect,
         )

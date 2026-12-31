@@ -103,7 +103,7 @@ function createSwitch() {
           part.frame,
           part.rect.x,
           part.rect.y,
-          truncate(mark + label, part.rect.columns),
+          truncate(mark + label, part.rect.columns, "…", part.frame.cells.ambiguousWidth),
           style,
           part.rect,
         )

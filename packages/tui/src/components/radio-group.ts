@@ -182,7 +182,12 @@ function createRadioGroup() {
             item.frame,
             mark,
             y,
-            truncate(item.label, Math.max(0, x + columns - mark)),
+            truncate(
+              item.label,
+              Math.max(0, x + columns - mark),
+              "…",
+              item.frame.cells.ambiguousWidth,
+            ),
             item.style,
             item.rect,
           )

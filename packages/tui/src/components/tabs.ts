@@ -167,7 +167,9 @@ function createTabs() {
           const right = list.rect.x + list.rect.columns
           let column = list.rect.x
           for (const item of list.api.items()) {
-            const width = widthOf(item.label || item.value) + list.spacing.padding * 2
+            const width =
+              widthOf(item.label || item.value, list.frame.cells.ambiguousWidth) +
+              list.spacing.padding * 2
             if (column + width > right) {
               break
             }
@@ -186,7 +188,9 @@ function createTabs() {
           // In a rect with no rows there are no tabs to draw or to click.
           const items = list.rect.rows > 0 ? list.api.items() : []
           for (const item of items) {
-            const width = widthOf(item.label || item.value) + list.spacing.padding * 2
+            const width =
+              widthOf(item.label || item.value, list.frame.cells.ambiguousWidth) +
+              list.spacing.padding * 2
             if (column + width > right) {
               break
             }

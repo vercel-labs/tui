@@ -300,7 +300,7 @@ function drawHelp(
     frame,
     rect.x,
     rect.y,
-    truncate(value, rect.columns),
+    truncate(value, rect.columns, "…", frame.cells.ambiguousWidth),
     options.style ?? frame.theme.muted,
     rect,
   )

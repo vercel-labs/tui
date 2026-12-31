@@ -331,9 +331,10 @@ function createListbox() {
           const { x, y, columns } = item.rect
           const pad = item.spacing.padding
           const check = item.api.isSelected(item.value) ? item.glyphs.check : ""
-          const mark = check ? widthOf(check) + 1 : 0
-          const line = truncate(item.label, Math.max(0, columns - pad * 2 - mark))
-          const rest = " ".repeat(Math.max(0, columns - pad * 2 - mark - widthOf(line)))
+          const ambiguous = item.frame.cells.ambiguousWidth
+          const mark = check ? widthOf(check, ambiguous) + 1 : 0
+          const line = truncate(item.label, Math.max(0, columns - pad * 2 - mark), "…", ambiguous)
+          const rest = " ".repeat(Math.max(0, columns - pad * 2 - mark - widthOf(line, ambiguous)))
           const end = check ? ` ${check}` : ""
           text(
             item.frame,

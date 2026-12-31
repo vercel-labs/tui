@@ -461,7 +461,10 @@ function createTree() {
           const marker = item.rect.x + onRow.depth * item.spacing.indent
           const across = Math.max(
             1,
-            widthOf(onRow.expanded ? item.glyphs.expanded : item.glyphs.collapsed),
+            widthOf(
+              onRow.expanded ? item.glyphs.expanded : item.glyphs.collapsed,
+              item.frame.cells.ambiguousWidth,
+            ),
           )
           const mouse = key?.mouse
           if (
@@ -482,14 +485,20 @@ function createTree() {
             return
           }
           const { expanded, collapsed } = item.glyphs
+          const ambiguous = item.frame.cells.ambiguousWidth
           const marker = onRow.hasChildren
             ? (onRow.expanded ? expanded : collapsed) + " ".repeat(item.spacing.gap)
-            : " ".repeat(Math.max(widthOf(expanded), widthOf(collapsed)) + item.spacing.gap)
+            : " ".repeat(
+                Math.max(widthOf(expanded, ambiguous), widthOf(collapsed, ambiguous)) +
+                  item.spacing.gap,
+              )
           const prefix = " ".repeat(onRow.depth * item.spacing.indent) + marker
           const { x, y, columns } = item.rect
-          const room = Math.max(0, columns - widthOf(prefix))
-          const label = truncate(onRow.label, room)
-          const padding = " ".repeat(Math.max(0, columns - widthOf(prefix) - widthOf(label)))
+          const room = Math.max(0, columns - widthOf(prefix, ambiguous))
+          const label = truncate(onRow.label, room, "…", ambiguous)
+          const padding = " ".repeat(
+            Math.max(0, columns - widthOf(prefix, ambiguous) - widthOf(label, ambiguous)),
+          )
           text(item.frame, x, y, prefix + label + padding, item.style, item.rect)
         },
       })
@@ -515,7 +524,10 @@ function createTree() {
           const marker = content.rect.x + row.depth * content.spacing.indent
           const across = Math.max(
             1,
-            widthOf(row.expanded ? content.glyphs.expanded : content.glyphs.collapsed),
+            widthOf(
+              row.expanded ? content.glyphs.expanded : content.glyphs.collapsed,
+              content.frame.cells.ambiguousWidth,
+            ),
           )
           if (row.hasChildren && mouse.x >= marker && mouse.x < marker + across) {
             content.api.toggle(row.value, key)

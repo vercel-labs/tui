@@ -306,11 +306,21 @@ function createSelect() {
         },
         draw: (item) => {
           const { selected } = item.glyphs
+          const ambiguous = item.frame.cells.ambiguousWidth
           const mark =
-            item.api.drawnValue() === item.value ? selected : " ".repeat(widthOf(selected))
+            item.api.drawnValue() === item.value
+              ? selected
+              : " ".repeat(widthOf(selected, ambiguous))
           const { columns } = item.rect
-          const row = truncate(mark + " ".repeat(item.spacing.gap) + item.label, columns)
-          const line = item.raised ? row.padEnd(row.length + columns - widthOf(row)) : row
+          const row = truncate(
+            mark + " ".repeat(item.spacing.gap) + item.label,
+            columns,
+            "…",
+            ambiguous,
+          )
+          const line = item.raised
+            ? row.padEnd(row.length + columns - widthOf(row, ambiguous))
+            : row
           text(item.frame, item.rect.x, item.rect.y, line, item.style, item.rect)
         },
       })
@@ -359,10 +369,13 @@ function createSelect() {
         const columns = Math.max(0, part.rect.columns)
         const arrow = open ? part.glyphs.selectOpen : part.glyphs.selectClosed
         const gap = " ".repeat(part.spacing.gap)
-        const room = Math.max(0, columns - part.spacing.gap - widthOf(arrow))
-        const field = truncate(label + shown, room) + gap + arrow
+        const ambiguous = part.frame.cells.ambiguousWidth
+        const room = Math.max(0, columns - part.spacing.gap - widthOf(arrow, ambiguous))
+        const field = truncate(label + shown, room, "…", ambiguous) + gap + arrow
         // On a surface, the field is as wide as its rect.
-        const line = part.raised ? field.padEnd(field.length + columns - widthOf(field)) : field
+        const line = part.raised
+          ? field.padEnd(field.length + columns - widthOf(field, ambiguous))
+          : field
         const base = disabled
           ? theme.disabled
           : part.focused

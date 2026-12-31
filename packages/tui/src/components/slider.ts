@@ -252,7 +252,8 @@ function createSlider() {
         const label = part.props.label ? part.props.label + gap : ""
         const { x, y } = part.rect
         const columns = Math.max(0, part.rect.columns)
-        const labelWidth = Math.min(widthOf(label), columns)
+        const ambiguous = part.frame.cells.ambiguousWidth
+        const labelWidth = Math.min(widthOf(label, ambiguous), columns)
         const valueRoom = Math.max(0, columns - labelWidth)
         // The value takes the room the label leaves it: drawn whole it would overdraw the label,
         // and one wider than the rect would lose its own first characters to the left edge. The
@@ -261,14 +262,14 @@ function createSlider() {
         let valueText = ""
         let valueWidth = 0
         if (part.props.showValue !== false) {
-          const shownWidth = widthOf(shown)
+          const shownWidth = widthOf(shown, ambiguous)
           const wholeWidth = gap.length + shownWidth
           if (wholeWidth <= valueRoom) {
             valueText = gap + shown
             valueWidth = wholeWidth
           } else {
-            valueText = truncate(shown, valueRoom)
-            valueWidth = widthOf(valueText)
+            valueText = truncate(shown, valueRoom, "…", ambiguous)
+            valueWidth = widthOf(valueText, ambiguous)
           }
         }
         text(part.frame, x, y, label, styleOf(disabled ? theme.disabled : theme.muted), part.rect)

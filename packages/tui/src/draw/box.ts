@@ -38,7 +38,7 @@ function drawBox(
     write(cells, right - 1, row, down, style, right, 0)
   }
   if (options.title && rect.columns > 4) {
-    const title = ` ${truncate(options.title, rect.columns - 4)} `
+    const title = ` ${truncate(options.title, rect.columns - 4, "…", cells.ambiguousWidth)} `
     write(cells, rect.x + 1, rect.y, title, options.titleStyle ?? style, right - 1, 0)
   }
   return { x: rect.x + 1, y: rect.y + 1, columns: rect.columns - 2, rows: rect.rows - 2 }
