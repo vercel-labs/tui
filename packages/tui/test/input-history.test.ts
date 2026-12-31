@@ -113,6 +113,24 @@ test("an empty history and a refused write take nothing", () => {
   assert.equal(refused.value, "third")
 })
 
+test("Down can restore the draft after history is cleared during recall", () => {
+  const entries = ["one", "two"]
+  const run = harness(entries)
+  run.history.keys(key("up"))
+  entries.length = 0
+  assert.equal(run.history.keys(key("up")), false)
+  run.refuse = true
+  assert.equal(run.history.keys(key("down")), false)
+  assert.equal(run.value, "two")
+  run.refuse = false
+  assert.equal(run.history.keys(key("down")), true)
+  assert.equal(run.value, "draft")
+  assert.equal(run.history.keys(key("down")), false)
+  entries.push("new")
+  assert.equal(run.history.keys(key("up")), true)
+  assert.equal(run.value, "new")
+})
+
 test("reset forgets the position and keeps a new draft", () => {
   const run = harness()
   run.history.keys(key("up"))

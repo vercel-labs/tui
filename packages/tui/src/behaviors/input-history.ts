@@ -47,10 +47,10 @@ function createInputHistory(options: InputHistoryOptions) {
       return false
     }
     const entries = options.entries()
-    if (!entries.length) {
+    if (!entries.length && direction === "up") {
       return false
     }
-    if (index >= entries.length) {
+    if (entries.length && index >= entries.length) {
       index = entries.length - 1
     }
     if (direction === "up") {
