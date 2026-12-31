@@ -678,11 +678,21 @@ function bindTerminal(options: TerminalOptions) {
 
   const onExit = () => leave()
 
-  function onCrash(error: unknown) {
+  function onCrash(error: Error | string | number | boolean | bigint | null | undefined) {
     leave()
-    process.stderr.write(
-      `${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-    )
+    let text = "Unknown error"
+    if (typeof error === "object" && error !== null) {
+      text = error.stack ?? error.message
+    } else if (typeof error === "string") {
+      text = error
+    } else if (error === null) {
+      text = "null"
+    } else if (error === undefined) {
+      text = "undefined"
+    } else {
+      text = `${error}`
+    }
+    process.stderr.write(`${text}\n`)
     process.exit(1)
   }
 

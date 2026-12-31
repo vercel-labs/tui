@@ -111,6 +111,49 @@ test("an app draws on the stream it's given, such as stderr", () => {
   assert.match(drawn, /\x1b\[\?1049l/, "and given back")
 })
 
+test("a crash puts the terminal back and prints the thrown value", () => {
+  const printed: string[] = []
+  const exits: (number | undefined)[] = []
+  const write = mock.method(process.stderr, "write", (text: string) => {
+    printed.push(text)
+    return true
+  })
+  const exit = mock.method(process, "exit", (code?: number) => {
+    exits.push(code)
+  })
+  try {
+    for (const [thrown, expected] of [
+      [new Error("boom"), /Error: boom/],
+      ["plain", /^plain\n$/],
+      [null, /^null\n$/],
+    ] as const) {
+      const stream = fakeTerminal()
+      const before = new Set(process.listeners("uncaughtException"))
+      const terminal = bindTerminal({
+        input: stream.input,
+        output: stream.output,
+        plain: true,
+        onKey: () => {},
+      })
+      const crash = process
+        .listeners("uncaughtException")
+        .find((listener) => !before.has(listener))
+      assert.ok(crash, "the terminal listens for a crash")
+      try {
+        crash(thrown)
+      } finally {
+        terminal.restore()
+      }
+      assert.equal(stream.raw(), false, "raw mode is given back")
+      assert.match(printed.at(-1) ?? "", expected)
+    }
+  } finally {
+    write.mock.restore()
+    exit.mock.restore()
+  }
+  assert.deepEqual(exits, [1, 1, 1])
+})
+
 test("a lone Esc reaches the app when its deadline passes", () => {
   mock.timers.enable({ apis: ["setTimeout"] })
   const stream = fakeTerminal()
